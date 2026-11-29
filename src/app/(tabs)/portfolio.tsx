@@ -15,7 +15,8 @@ import {
 } from "../../components/AddPortfolioSheet";
 import { AssetCategoryCard } from "../../components/AssetCategoryCard";
 import { InstrumentCard } from "../../components/InstrumentCard";
-import { PANEL_HEADER_HEIGHT, PanelHeader } from "../../components/PanelHeader";
+import { PanelHeader, PANEL_HEADER_HEIGHT } from "../../components/PanelHeader";
+import { PendingOrdersSection } from "../../components/PendingOrdersSection";
 import { PortfolioCashSheet } from "../../components/PortfolioCashSheet";
 import { PortfolioCategoryModal } from "../../components/PortfolioCategoryModal";
 import {
@@ -33,9 +34,11 @@ import {
   transferBetweenWallets,
   withdrawFromWallet,
 } from "../../database/database";
+import { cancelOrder } from "../../database/orders";
 import { resolveMarketCategory } from "../../instrumentCategories";
 import { NOTIFICATION_GROUPS, notify } from "../../notificationBus";
 import { usePortfolios } from "../../portfolio/PortfolioProvider";
+import type { PendingOrderItem } from "../../portfolio/types";
 import { useTheme } from "../../theme";
 import { useLayoutMode } from "../../useLayoutMode";
 import { useResetOnPanelBlur } from "../../useResetOnPanelBlur";
@@ -59,6 +62,9 @@ export default function PortfolioScreen() {
   const [creatingPortfolio, setCreatingPortfolio] = useState(false);
   const creatingPortfolioRef = useRef(false);
   const [cashSheetOpen, setCashSheetOpen] = useState(false);
+  const [cancellingOrderId, setCancellingOrderId] = useState<number | null>(
+    null,
+  );
   const [selectedCategoryId, setSelectedCategoryId] = useState<number | null>(
     null,
   );
@@ -282,6 +288,27 @@ export default function PortfolioScreen() {
     }
   };
 
+  const handleCancelOrder = async (order: PendingOrderItem) => {
+    if (cancellingOrderId !== null) return;
+    setCancellingOrderId(order.id);
+    try {
+      await cancelOrder(order.id);
+      await reload();
+    } catch (error) {
+      notify({
+        variant: "error",
+        title: "Nie udało się anulować zlecenia",
+        category: NOTIFICATION_GROUPS.transactions,
+        message:
+          error instanceof Error
+            ? error.message
+            : "Spróbuj ponownie za chwilę.",
+      });
+    } finally {
+      setCancellingOrderId(null);
+    }
+  };
+
   return (
     <View style={[styles.root, { backgroundColor: colors.background }]}>
       <PanelHeader
@@ -351,6 +378,13 @@ export default function PortfolioScreen() {
           {activePortfolio ? (
             <>
               <SinglePortfolioCard portfolio={activePortfolio} />
+
+              <PendingOrdersSection
+                orders={activePortfolio.pendingOrders}
+                portfolioCurrency={activePortfolio.currency}
+                cancellingOrderId={cancellingOrderId}
+                onCancelOrder={handleCancelOrder}
+              />
 
               <Section label="Filary portfela">
                 <View style={styles.categoriesGrid}>

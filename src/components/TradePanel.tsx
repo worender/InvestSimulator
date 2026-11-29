@@ -1,9 +1,10 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   ActivityIndicator,
   Modal,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -22,7 +23,12 @@ import {
   FX_FEE_PERCENT,
   parseAmountInput,
 } from "../currency";
-import { createCategory, createTransaction } from "../database/database";
+import { createCategory } from "../database/database";
+import {
+  createOrder,
+  executeOrder,
+  type OrderExecutionResult,
+} from "../database/orders";
 import { useDisplayCurrency } from "../displayCurrency";
 import { NOTIFICATION_GROUPS, notify } from "../notificationBus";
 import { NotificationHost } from "../notifications";
@@ -36,6 +42,12 @@ import {
 } from "../pricing";
 import { useInstrumentQuote } from "../quotes";
 import { useTheme } from "../theme";
+import {
+  formatMarketDateTime,
+  getMarketSchedule,
+  isMarketOpenAt,
+  resolveNextMarketOpen,
+} from "../trading/marketHours";
 import { useLayoutMode } from "../useLayoutMode";
 
 interface TradePanelProps {
@@ -72,6 +84,13 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
     "missing-pillar" | "confirmation" | null
   >(null);
   const [busy, setBusy] = useState(false);
+  const [toleranceStr, setToleranceStr] = useState("2");
+  const [marketNow, setMarketNow] = useState(Date.now);
+
+  useEffect(() => {
+    const interval = setInterval(() => setMarketNow(Date.now()), 60_000);
+    return () => clearInterval(interval);
+  }, []);
 
   const modeRotation = useSharedValue(0);
   const modeRotationStyle = useAnimatedStyle(() => ({
@@ -118,10 +137,33 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
   const buyTotal = parsedQuantity * buyUnitPrice;
   const sellTotal = parsedQuantity * sellUnitPrice;
   const cashBalance = activePortfolio?.cashBalance ?? 0;
+  const marketSchedule = getMarketSchedule(
+    instrument.exchange,
+    instrument.symbol,
+    instrument.quoteType,
+  );
+  const marketOpenNow =
+    instrument.isMarketOpen || isMarketOpenAt(marketNow, marketSchedule);
+  const scheduledAt = marketOpenNow
+    ? marketNow
+    : resolveNextMarketOpen(marketNow, marketSchedule);
+  const executionLabel = marketOpenNow
+    ? "teraz (rynek otwarty)"
+    : formatMarketDateTime(
+        scheduledAt,
+        instrument.exchange,
+        instrument.symbol,
+        instrument.quoteType,
+      );
+  const toleranceValue = Math.min(
+    20,
+    Math.max(0.1, parseFloat(toleranceStr.replace(",", ".")) || 0),
+  );
+  const buyReserveFactor = marketOpenNow ? 1 : 1 + toleranceValue / 100;
   const hasEnoughCash =
     effectiveInstrumentPrice > 0 &&
     parsedQuantity > 0 &&
-    buyTotal <= cashBalance + 0.000001;
+    buyTotal * buyReserveFactor <= cashBalance + 0.000001;
   const hasEnoughUnits =
     effectiveInstrumentPrice > 0 &&
     ownedQuantity >= parsedQuantity &&
@@ -129,6 +171,10 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
     ownedQuantity > 0;
   const orderDraftTotal = orderDraft?.total ?? 0;
   const orderDraftUnitPrice = orderDraft?.unitPrice ?? 0;
+  const orderDraftCharge =
+    orderDraft?.type === "BUY" && !marketOpenNow
+      ? orderDraftTotal * (1 + toleranceValue / 100)
+      : orderDraftTotal;
 
   const formatNumber = (num: number, maxDecimals = 2) =>
     num.toLocaleString("pl-PL", {
@@ -174,13 +220,14 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
 
   const handleSetMaxForBuy = () => {
     if (buyUnitPrice <= 0) return;
+    const maxBudget = cashBalance / buyReserveFactor;
 
     if (inputMode === "amount") {
-      setAmountStr(formatAmountInput(cashBalance.toFixed(2)));
+      setAmountStr(formatAmountInput(maxBudget.toFixed(2)));
       return;
     }
 
-    const maxQty = cashBalance / buyUnitPrice;
+    const maxQty = maxBudget / buyUnitPrice;
     setQuantityStr(
       isCrypto
         ? (Math.floor(maxQty * 100) / 100).toFixed(2)
@@ -352,38 +399,74 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
     setBusy(true);
 
     try {
-      await createTransaction({
-        symbol: instrument.symbol,
-        type: orderDraft.type,
-        quantity: orderDraft.quantity,
-        price: orderDraft.nativePrice,
+      const confirmNow = Date.now();
+      const confirmSchedule = getMarketSchedule(
+        instrument.exchange,
+        instrument.symbol,
+        instrument.quoteType,
+      );
+      const openNow =
+        instrument.isMarketOpen || isMarketOpenAt(confirmNow, confirmSchedule);
+      const orderScheduledAt = openNow
+        ? confirmNow
+        : resolveNextMarketOpen(confirmNow, confirmSchedule);
+
+      const order = await createOrder({
         id_wallet: activePortfolio.walletId,
         category_id:
           orderDraft.type === "BUY" ? orderDraft.categoryId : undefined,
+        symbol: instrument.symbol,
         name: instrument.name,
         exchange: instrument.exchange,
         currency: instrumentCurrency,
-        fxRate: orderDraft.fxRate,
+        type: orderDraft.type,
+        quantity: orderDraft.quantity,
+        reference_price: orderDraft.nativePrice,
+        tolerance_percent: toleranceValue,
+        fx_rate: orderDraft.fxRate,
+        scheduled_at: orderScheduledAt,
       });
+
+      let result: OrderExecutionResult | null = null;
+      if (orderScheduledAt <= confirmNow + 60_000) {
+        result = await executeOrder(order, {
+          immediate: true,
+          price: effectiveInstrumentPrice,
+        });
+      }
+
       await reload();
       setTradeModal(null);
       setOrderDraft(null);
-      notify({
-        variant: "success",
-        title:
-          orderDraft.type === "BUY"
-            ? "Zlecenie kupna zrealizowane"
-            : "Zlecenie sprzedaży zrealizowane",
-        category: NOTIFICATION_GROUPS.transactions,
-        message:
-          orderDraft.type === "BUY"
-            ? `Kupiono ${orderDraft.quantity} szt. ${instrument.symbol} za ${formatNativeMoney(orderDraftTotal, portfolioCurrency)}.`
-            : `Sprzedano ${orderDraft.quantity} szt. ${instrument.symbol} za ${formatNativeMoney(orderDraftTotal, portfolioCurrency)}.`,
-      });
+
+      if (!result) {
+        const reservedText =
+          orderDraft.type === "BUY" && order.reserved_amount > 0
+            ? ` Zarezerwowano ${formatNativeMoney(order.reserved_amount, portfolioCurrency)}.`
+            : "";
+        notify({
+          variant: "info",
+          title:
+            orderDraft.type === "BUY"
+              ? "Zlecenie kupna przyjęte"
+              : "Zlecenie sprzedaży przyjęte",
+          category: NOTIFICATION_GROUPS.transactions,
+          message: `Zlecenie ${orderDraft.type === "BUY" ? "kupna" : "sprzedaży"} ${orderDraft.quantity} szt. ${instrument.symbol} zostanie zrealizowane ${formatMarketDateTime(orderScheduledAt, instrument.exchange, instrument.symbol, instrument.quoteType)}. Widełki cenowe: ±${toleranceValue.toLocaleString("pl-PL")}%.${reservedText}`,
+        });
+      } else if (result.status === "PENDING") {
+        notify({
+          variant: "warning",
+          title: "Zlecenie oczekuje",
+          category: NOTIFICATION_GROUPS.transactions,
+          message:
+            result.reason ??
+            `Zlecenie ${orderDraft.type === "BUY" ? "kupna" : "sprzedaży"} ${orderDraft.quantity} szt. ${instrument.symbol} zostanie zrealizowane ${formatMarketDateTime(orderScheduledAt, instrument.exchange, instrument.symbol, instrument.quoteType)}.`,
+        });
+      }
     } catch (error) {
       notify({
         variant: "error",
-        title: "Transakcja nie została zrealizowana",
+        title: "Zlecenie nie zostało złożone",
         category: NOTIFICATION_GROUPS.transactions,
         message:
           error instanceof Error
@@ -395,9 +478,7 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
     }
   };
 
-  const marketStatusColor = instrument.isMarketOpen
-    ? colors.positive
-    : colors.negative;
+  const marketStatusColor = marketOpenNow ? colors.positive : colors.negative;
   const pillar = getPillarOption(instrument.pillarKey);
 
   return (
@@ -431,7 +512,7 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
             <Text
               style={[styles.marketStatusText, { color: marketStatusColor }]}
             >
-              {instrument.isMarketOpen ? "Otwarty" : "Zamknięty"}
+              {marketOpenNow ? "Otwarty" : "Zamknięty"}
             </Text>
           </View>
         </View>
@@ -568,7 +649,7 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
             onPress={handleExecuteBuy}
             disabled={!hasEnoughCash || busy}
             accessibilityRole="button"
-            accessibilityLabel={`Kup ${parsedQuantity} szt. ${instrument.symbol}`}
+            accessibilityLabel={`Zleć kupno ${parsedQuantity} szt. ${instrument.symbol}`}
             style={({ pressed }) => [
               styles.tradeBtn,
               {
@@ -590,7 +671,7 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
                 { color: hasEnoughCash ? "#ffffff" : colors.textMuted },
               ]}
             >
-              Kup po {formatNativeMoney(buyUnitPrice, portfolioCurrency)}
+              Zleć kupno po {formatNativeMoney(buyUnitPrice, portfolioCurrency)}
             </Text>
           </Pressable>
 
@@ -615,7 +696,7 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
             onPress={handleExecuteSell}
             disabled={!hasEnoughUnits || busy}
             accessibilityRole="button"
-            accessibilityLabel={`Sprzedaj ${parsedQuantity} szt. ${instrument.symbol}`}
+            accessibilityLabel={`Zleć sprzedaż ${parsedQuantity} szt. ${instrument.symbol}`}
             style={({ pressed }) => [
               styles.tradeBtn,
               {
@@ -637,7 +718,8 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
                 { color: hasEnoughUnits ? "#ffffff" : colors.textMuted },
               ]}
             >
-              Sprzedaj po {formatNativeMoney(sellUnitPrice, portfolioCurrency)}
+              Zleć sprzedaż po{" "}
+              {formatNativeMoney(sellUnitPrice, portfolioCurrency)}
             </Text>
           </Pressable>
 
@@ -693,267 +775,427 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
               },
             ]}
           >
-            {tradeModal === "missing-pillar" ? (
-              <>
-                <View
-                  style={[
-                    styles.modalIcon,
-                    { backgroundColor: pillar.color + "22" },
-                  ]}
-                >
-                  <Ionicons name={pillar.icon} size={28} color={pillar.color} />
-                </View>
-                <Text style={[styles.modalTitle, { color: colors.text }]}>
-                  Brak filaru {pillar.title}
-                </Text>
-                <Text style={[styles.modalText, { color: colors.textMuted }]}>
-                  Instrument {instrument.symbol} trafia automatycznie do filaru{" "}
-                  {pillar.title}, którego nie ma jeszcze w portfelu{" "}
-                  {activePortfolio?.name ?? ""}.
-                </Text>
-                <Text style={[styles.modalText, { color: colors.textMuted }]}>
-                  Czy chcesz dodać ten filar i kontynuować zakup?
-                </Text>
-                <View style={styles.modalActions}>
-                  <Pressable
-                    onPress={() => setTradeModal(null)}
-                    disabled={busy}
+            <ScrollView
+              style={styles.modalScroll}
+              contentContainerStyle={styles.modalScrollContent}
+              showsVerticalScrollIndicator={false}
+            >
+              {tradeModal === "missing-pillar" ? (
+                <>
+                  <View
                     style={[
-                      styles.modalAction,
+                      styles.modalIcon,
+                      { backgroundColor: pillar.color + "22" },
+                    ]}
+                  >
+                    <Ionicons
+                      name={pillar.icon}
+                      size={28}
+                      color={pillar.color}
+                    />
+                  </View>
+                  <Text style={[styles.modalTitle, { color: colors.text }]}>
+                    Brak filaru {pillar.title}
+                  </Text>
+                  <Text style={[styles.modalText, { color: colors.textMuted }]}>
+                    Instrument {instrument.symbol} trafia automatycznie do
+                    filaru {pillar.title}, którego nie ma jeszcze w portfelu{" "}
+                    {activePortfolio?.name ?? ""}.
+                  </Text>
+                  <Text style={[styles.modalText, { color: colors.textMuted }]}>
+                    Czy chcesz dodać ten filar i kontynuować zakup?
+                  </Text>
+                  <View style={styles.modalActions}>
+                    <Pressable
+                      onPress={() => setTradeModal(null)}
+                      disabled={busy}
+                      style={[
+                        styles.modalAction,
+                        {
+                          backgroundColor: "transparent",
+                          borderColor: colors.textMuted + "55",
+                          borderWidth: StyleSheet.hairlineWidth,
+                        },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.modalActionText,
+                          { color: colors.textMuted },
+                        ]}
+                      >
+                        Anuluj
+                      </Text>
+                    </Pressable>
+                    <Pressable
+                      onPress={handleConfirmMissingPillar}
+                      disabled={busy}
+                      style={[
+                        styles.modalAction,
+                        { backgroundColor: colors.accent },
+                      ]}
+                    >
+                      {busy ? (
+                        <ActivityIndicator color="#ffffff" />
+                      ) : (
+                        <Text style={styles.modalActionTextWhite}>
+                          Dodaj i kontynuuj
+                        </Text>
+                      )}
+                    </Pressable>
+                  </View>
+                </>
+              ) : (
+                <>
+                  <View
+                    style={[
+                      styles.modalIcon,
                       {
-                        backgroundColor: "transparent",
-                        borderColor: colors.textMuted + "55",
-                        borderWidth: StyleSheet.hairlineWidth,
+                        backgroundColor:
+                          orderDraft?.type === "BUY"
+                            ? colors.positiveGlass
+                            : colors.negativeGlass,
                       },
                     ]}
                   >
-                    <Text
-                      style={[
-                        styles.modalActionText,
-                        { color: colors.textMuted },
-                      ]}
-                    >
-                      Anuluj
-                    </Text>
-                  </Pressable>
-                  <Pressable
-                    onPress={handleConfirmMissingPillar}
-                    disabled={busy}
-                    style={[
-                      styles.modalAction,
-                      { backgroundColor: colors.accent },
-                    ]}
-                  >
-                    {busy ? (
-                      <ActivityIndicator color="#ffffff" />
-                    ) : (
-                      <Text style={styles.modalActionTextWhite}>
-                        Dodaj i kontynuuj
-                      </Text>
-                    )}
-                  </Pressable>
-                </View>
-              </>
-            ) : (
-              <>
-                <View
-                  style={[
-                    styles.modalIcon,
-                    {
-                      backgroundColor:
+                    <Ionicons
+                      name={
                         orderDraft?.type === "BUY"
-                          ? colors.positiveGlass
-                          : colors.negativeGlass,
-                    },
-                  ]}
-                >
-                  <Ionicons
-                    name={
-                      orderDraft?.type === "BUY"
-                        ? "arrow-up-outline"
-                        : "arrow-down-outline"
-                    }
-                    size={28}
-                    color={
-                      orderDraft?.type === "BUY"
-                        ? colors.positive
-                        : colors.negative
-                    }
-                  />
-                </View>
-                <Text style={[styles.modalTitle, { color: colors.text }]}>
-                  Potwierdź {orderDraft?.type === "BUY" ? "kupno" : "sprzedaż"}
-                </Text>
-
-                <View style={styles.summaryMetaRow}>
-                  <View style={styles.summaryMetaColumn}>
-                    <Text
-                      style={[styles.summaryKey, { color: colors.textMuted }]}
-                    >
-                      INSTRUMENT
-                    </Text>
-                    <Text style={[styles.summaryVal, { color: colors.text }]}>
-                      {instrument.symbol}
-                    </Text>
+                          ? "arrow-up-outline"
+                          : "arrow-down-outline"
+                      }
+                      size={28}
+                      color={
+                        orderDraft?.type === "BUY"
+                          ? colors.positive
+                          : colors.negative
+                      }
+                    />
                   </View>
-                  <View style={styles.summaryMetaColumn}>
-                    <Text
-                      style={[styles.summaryKey, { color: colors.textMuted }]}
-                    >
-                      PORTFEL
-                    </Text>
-                    <Text style={[styles.summaryVal, { color: colors.text }]}>
-                      {activePortfolio?.name ?? "-"}
-                    </Text>
-                  </View>
-                </View>
+                  <Text style={[styles.modalTitle, { color: colors.text }]}>
+                    Zlecenie{" "}
+                    {orderDraft?.type === "BUY" ? "kupna" : "sprzedaży"}
+                  </Text>
 
-                <View style={styles.summaryMetaRow}>
-                  {orderDraft?.type === "BUY" ? (
-                    <View style={styles.summaryMetaColumn}>
-                      <Text
-                        style={[styles.summaryKey, { color: colors.textMuted }]}
-                      >
-                        FILAR
-                      </Text>
-                      <Text style={[styles.summaryVal, { color: colors.text }]}>
-                        {pillar.title}
-                      </Text>
-                    </View>
-                  ) : null}
-                  <View style={styles.summaryMetaColumn}>
-                    <Text
-                      style={[styles.summaryKey, { color: colors.textMuted }]}
-                    >
-                      SPREAD
-                    </Text>
-                    <Text style={[styles.summaryVal, { color: colors.text }]}>
-                      {spreadPercent.toLocaleString("pl-PL")}% (
-                      {instrumentCurrency})
-                    </Text>
-                  </View>
-                </View>
-
-                {mismatch ? (
                   <View style={styles.summaryMetaRow}>
                     <View style={styles.summaryMetaColumn}>
                       <Text
                         style={[styles.summaryKey, { color: colors.textMuted }]}
                       >
-                        PRZEWALUTOWANIE
+                        INSTRUMENT
                       </Text>
                       <Text style={[styles.summaryVal, { color: colors.text }]}>
-                        {instrumentCurrency} → {portfolioCurrency} ·{" "}
-                        {FX_FEE_PERCENT.toLocaleString("pl-PL")}%
+                        {instrument.symbol}
+                      </Text>
+                    </View>
+                    <View style={styles.summaryMetaColumn}>
+                      <Text
+                        style={[styles.summaryKey, { color: colors.textMuted }]}
+                      >
+                        PORTFEL
+                      </Text>
+                      <Text style={[styles.summaryVal, { color: colors.text }]}>
+                        {activePortfolio?.name ?? "-"}
                       </Text>
                     </View>
                   </View>
-                ) : null}
-                <View style={styles.summaryMetaRow}>
-                  <View style={styles.summaryMetaColumn}>
-                    <Text
-                      style={[styles.summaryKey, { color: colors.textMuted }]}
-                    >
-                      CENA
-                    </Text>
-                    <Text style={[styles.summaryVal, { color: colors.text }]}>
-                      {formatNativeMoney(
-                        orderDraftUnitPrice,
-                        portfolioCurrency,
-                      )}
-                    </Text>
-                  </View>
-                  <View style={styles.summaryMetaColumn}>
-                    <Text
-                      style={[styles.summaryKey, { color: colors.textMuted }]}
-                    >
-                      WARTOŚĆ
-                    </Text>
-                    <Text style={[styles.summaryVal, { color: colors.text }]}>
-                      {formatNativeMoney(orderDraftTotal, portfolioCurrency)}
-                    </Text>
-                  </View>
-                </View>
 
-                <View style={styles.summaryHighlightRow}>
-                  <View style={styles.summaryHighlightColumn}>
-                    <Text
-                      style={[styles.summaryKey, { color: colors.textMuted }]}
-                    >
-                      ILOŚĆ
-                    </Text>
-                    <Text
-                      style={[styles.summaryHighlight, { color: colors.text }]}
-                    >
-                      {orderDraft?.quantity ?? 0} szt.
-                    </Text>
+                  <View style={styles.summaryMetaRow}>
+                    {orderDraft?.type === "BUY" ? (
+                      <View style={styles.summaryMetaColumn}>
+                        <Text
+                          style={[
+                            styles.summaryKey,
+                            { color: colors.textMuted },
+                          ]}
+                        >
+                          FILAR
+                        </Text>
+                        <Text
+                          style={[styles.summaryVal, { color: colors.text }]}
+                        >
+                          {pillar.title}
+                        </Text>
+                      </View>
+                    ) : null}
+                    <View style={styles.summaryMetaColumn}>
+                      <Text
+                        style={[styles.summaryKey, { color: colors.textMuted }]}
+                      >
+                        SPREAD
+                      </Text>
+                      <Text style={[styles.summaryVal, { color: colors.text }]}>
+                        {spreadPercent.toLocaleString("pl-PL")}% (
+                        {instrumentCurrency})
+                      </Text>
+                    </View>
                   </View>
-                  <View style={styles.summaryHighlightColumn}>
+
+                  {mismatch ? (
+                    <View style={styles.summaryMetaRow}>
+                      <View style={styles.summaryMetaColumn}>
+                        <Text
+                          style={[
+                            styles.summaryKey,
+                            { color: colors.textMuted },
+                          ]}
+                        >
+                          PRZEWALUTOWANIE
+                        </Text>
+                        <Text
+                          style={[styles.summaryVal, { color: colors.text }]}
+                        >
+                          {instrumentCurrency} → {portfolioCurrency} ·{" "}
+                          {FX_FEE_PERCENT.toLocaleString("pl-PL")}%
+                        </Text>
+                      </View>
+                    </View>
+                  ) : null}
+                  <View style={styles.summaryMetaRow}>
+                    <View style={styles.summaryMetaColumn}>
+                      <Text
+                        style={[styles.summaryKey, { color: colors.textMuted }]}
+                      >
+                        CENA
+                      </Text>
+                      <Text style={[styles.summaryVal, { color: colors.text }]}>
+                        {formatNativeMoney(
+                          orderDraftUnitPrice,
+                          portfolioCurrency,
+                        )}
+                      </Text>
+                    </View>
+                    <View style={styles.summaryMetaColumn}>
+                      <Text
+                        style={[styles.summaryKey, { color: colors.textMuted }]}
+                      >
+                        WARTOŚĆ
+                      </Text>
+                      <Text style={[styles.summaryVal, { color: colors.text }]}>
+                        {formatNativeMoney(orderDraftTotal, portfolioCurrency)}
+                      </Text>
+                    </View>
+                  </View>
+
+                  <View style={styles.summaryHighlightRow}>
+                    <View style={styles.summaryHighlightColumn}>
+                      <Text
+                        style={[styles.summaryKey, { color: colors.textMuted }]}
+                      >
+                        ILOŚĆ
+                      </Text>
+                      <Text
+                        style={[
+                          styles.summaryHighlight,
+                          { color: colors.text },
+                        ]}
+                      >
+                        {orderDraft?.quantity ?? 0} szt.
+                      </Text>
+                    </View>
+                    <View style={styles.summaryHighlightColumn}>
+                      <Text
+                        style={[styles.summaryKey, { color: colors.textMuted }]}
+                      >
+                        {orderDraft?.type === "BUY"
+                          ? marketOpenNow
+                            ? "OBCIĄŻENIE"
+                            : "REZERWACJA (Z WIDEŁKAMI)"
+                          : "WPŁYW"}
+                      </Text>
+                      <Text
+                        style={[
+                          styles.summaryHighlight,
+                          {
+                            color:
+                              orderDraft?.type === "BUY"
+                                ? colors.negative
+                                : colors.positive,
+                          },
+                        ]}
+                      >
+                        {formatNativeMoney(orderDraftCharge, portfolioCurrency)}
+                      </Text>
+                    </View>
+                  </View>
+
+                  <View style={styles.executionRow}>
+                    <View style={styles.summaryMetaColumn}>
+                      <Text
+                        style={[styles.summaryKey, { color: colors.textMuted }]}
+                      >
+                        REALIZACJA
+                      </Text>
+                      <Text style={[styles.summaryVal, { color: colors.text }]}>
+                        {executionLabel}
+                      </Text>
+                    </View>
+                    <View style={styles.summaryMetaColumn}>
+                      <Text
+                        style={[styles.summaryKey, { color: colors.textMuted }]}
+                      >
+                        CENA REFERENCYJNA
+                      </Text>
+                      <Text style={[styles.summaryVal, { color: colors.text }]}>
+                        {formatNativeMoney(
+                          orderDraft?.nativePrice ?? 0,
+                          instrumentCurrency,
+                        )}
+                      </Text>
+                    </View>
+                  </View>
+
+                  <View style={styles.toleranceBlock}>
                     <Text
                       style={[styles.summaryKey, { color: colors.textMuted }]}
                     >
-                      {orderDraft?.type === "BUY" ? "OBCIĄŻENIE" : "WPŁYW"}
+                      WIDEŁKI CENOWE
                     </Text>
+                    <View style={styles.toleranceRow}>
+                      {[0.5, 1, 2, 5].map((value) => {
+                        const selected = toleranceValue === value;
+                        return (
+                          <Pressable
+                            key={value}
+                            onPress={() =>
+                              setToleranceStr(String(value).replace(".", ","))
+                            }
+                            style={[
+                              styles.toleranceChip,
+                              {
+                                borderColor: selected
+                                  ? colors.accent
+                                  : colors.borderGlass,
+                                backgroundColor: selected
+                                  ? colors.accent + "22"
+                                  : "transparent",
+                              },
+                            ]}
+                          >
+                            <Text
+                              style={[
+                                styles.toleranceChipText,
+                                {
+                                  color: selected
+                                    ? colors.accent
+                                    : colors.textMuted,
+                                },
+                              ]}
+                            >
+                              ±{String(value).replace(".", ",")}%
+                            </Text>
+                          </Pressable>
+                        );
+                      })}
+                      <View
+                        style={[
+                          styles.toleranceInputWrapper,
+                          {
+                            borderColor: colors.borderGlass,
+                            backgroundColor: colors.surfaceMuted,
+                          },
+                        ]}
+                      >
+                        <TextInput
+                          value={toleranceStr}
+                          onChangeText={(value) =>
+                            setToleranceStr(
+                              value.replace(/[^0-9,.]/g, "").slice(0, 4),
+                            )
+                          }
+                          keyboardType="numeric"
+                          maxLength={4}
+                          onBlur={() =>
+                            setToleranceStr(
+                              String(toleranceValue).replace(".", ","),
+                            )
+                          }
+                          style={[
+                            styles.toleranceInput,
+                            { color: colors.text },
+                          ]}
+                          textAlign="center"
+                        />
+                        <Text
+                          style={[
+                            styles.toleranceUnit,
+                            { color: colors.textMuted },
+                          ]}
+                        >
+                          %
+                        </Text>
+                      </View>
+                    </View>
                     <Text
                       style={[
-                        styles.summaryHighlight,
-                        {
-                          color:
-                            orderDraft?.type === "BUY"
-                              ? colors.negative
-                              : colors.positive,
-                        },
-                      ]}
-                    >
-                      {formatNativeMoney(orderDraftTotal, portfolioCurrency)}
-                    </Text>
-                  </View>
-                </View>
-
-                <View style={styles.modalActions}>
-                  <Pressable
-                    onPress={() => setTradeModal(null)}
-                    disabled={busy}
-                    style={[
-                      styles.modalAction,
-                      {
-                        backgroundColor: "transparent",
-                        borderColor: colors.textMuted + "55",
-                        borderWidth: StyleSheet.hairlineWidth,
-                      },
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.modalActionText,
+                        styles.toleranceHint,
                         { color: colors.textMuted },
                       ]}
                     >
-                      Odrzuć
+                      Jeśli cena realizacji odbiegnie od ceny referencyjnej o
+                      więcej niż {toleranceValue.toLocaleString("pl-PL")}%,
+                      zlecenie zostanie anulowane, a Ty otrzymasz powiadomienie
+                      z powodem.
                     </Text>
-                  </Pressable>
-                  <Pressable
-                    onPress={handleConfirmOrder}
-                    disabled={busy}
-                    style={[
-                      styles.modalAction,
-                      {
-                        backgroundColor:
-                          orderDraft?.type === "BUY"
-                            ? colors.positive
-                            : colors.negative,
-                      },
-                    ]}
-                  >
-                    {busy ? (
-                      <ActivityIndicator color="#ffffff" />
-                    ) : (
-                      <Text style={styles.modalActionTextWhite}>Potwierdź</Text>
-                    )}
-                  </Pressable>
-                </View>
-              </>
-            )}
+                    <Text
+                      style={[
+                        styles.toleranceHint,
+                        { color: colors.textMuted },
+                      ]}
+                    >
+                      {marketOpenNow
+                        ? "Zlecenie zostanie wykonane od razu po potwierdzeniu."
+                        : "Rynek jest zamknięty. Zlecenie zostanie zapisane i wykonane przy najbliższym otwarciu."}
+                    </Text>
+                  </View>
+
+                  <View style={styles.modalActions}>
+                    <Pressable
+                      onPress={() => setTradeModal(null)}
+                      disabled={busy}
+                      style={[
+                        styles.modalAction,
+                        {
+                          backgroundColor: "transparent",
+                          borderColor: colors.textMuted + "55",
+                          borderWidth: StyleSheet.hairlineWidth,
+                        },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.modalActionText,
+                          { color: colors.textMuted },
+                        ]}
+                      >
+                        Odrzuć
+                      </Text>
+                    </Pressable>
+                    <Pressable
+                      onPress={handleConfirmOrder}
+                      disabled={busy}
+                      style={[
+                        styles.modalAction,
+                        {
+                          backgroundColor:
+                            orderDraft?.type === "BUY"
+                              ? colors.positive
+                              : colors.negative,
+                        },
+                      ]}
+                    >
+                      {busy ? (
+                        <ActivityIndicator color="#ffffff" />
+                      ) : (
+                        <Text style={styles.modalActionTextWhite}>
+                          Złóż zlecenie
+                        </Text>
+                      )}
+                    </Pressable>
+                  </View>
+                </>
+              )}
+            </ScrollView>
           </View>
         </View>
       </Modal>
@@ -1148,6 +1390,7 @@ const styles = StyleSheet.create({
   modalCard: {
     width: "100%",
     maxWidth: 380,
+    maxHeight: "88%",
     borderRadius: 28,
     paddingHorizontal: 22,
     paddingTop: 20,
@@ -1158,6 +1401,12 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.28,
     shadowRadius: 24,
     elevation: 12,
+  },
+  modalScroll: {
+    width: "100%",
+  },
+  modalScrollContent: {
+    alignItems: "center",
   },
   modalIcon: {
     width: 58,
@@ -1233,5 +1482,57 @@ const styles = StyleSheet.create({
     fontSize: 22,
     lineHeight: 28,
     fontWeight: "800",
+  },
+  executionRow: {
+    width: "100%",
+    flexDirection: "row",
+    gap: 12,
+    marginBottom: 16,
+  },
+  toleranceBlock: {
+    width: "100%",
+    marginBottom: 16,
+  },
+  toleranceRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
+    gap: 6,
+    marginTop: 6,
+    marginBottom: 8,
+  },
+  toleranceChip: {
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    borderRadius: 10,
+    borderWidth: 1,
+  },
+  toleranceChipText: {
+    fontSize: 11,
+    fontWeight: "700",
+  },
+  toleranceInputWrapper: {
+    width: 62,
+    height: 32,
+    borderRadius: 10,
+    borderWidth: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    paddingHorizontal: 6,
+  },
+  toleranceInput: {
+    flex: 1,
+    fontSize: 12,
+    fontWeight: "700",
+    paddingVertical: 0,
+  },
+  toleranceUnit: {
+    fontSize: 11,
+    fontWeight: "600",
+  },
+  toleranceHint: {
+    fontSize: 11,
+    lineHeight: 16,
+    marginBottom: 4,
   },
 });

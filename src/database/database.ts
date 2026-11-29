@@ -171,6 +171,7 @@ export interface CreateTransactionInput {
   exchange?: string;
   currency?: string;
   fxRate?: number;
+  prepaidAmount?: number;
 }
 
 export interface Settings {
@@ -289,6 +290,32 @@ export async function initializeDatabase(): Promise<void> {
           category_id INTEGER,
           FOREIGN KEY (id_wallet) REFERENCES wallet (id)
         );
+
+        CREATE TABLE IF NOT EXISTS orders (
+          id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+          id_wallet INTEGER NOT NULL,
+          category_id INTEGER,
+          symbol TEXT NOT NULL,
+          name TEXT,
+          exchange TEXT,
+          currency TEXT,
+          type TEXT NOT NULL,
+          quantity REAL NOT NULL,
+          reference_price REAL NOT NULL,
+          tolerance_percent REAL NOT NULL,
+          fx_rate REAL,
+          reserved_amount REAL NOT NULL DEFAULT 0,
+          status TEXT NOT NULL DEFAULT 'PENDING',
+          scheduled_at INTEGER NOT NULL,
+          created_at INTEGER NOT NULL,
+          executed_at INTEGER,
+          execution_price REAL,
+          failure_reason TEXT,
+          FOREIGN KEY (id_wallet) REFERENCES wallet (id)
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_orders_status_scheduled
+          ON orders (status, scheduled_at);
 
         CREATE TABLE IF NOT EXISTS favorite_assets (
           id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
@@ -418,6 +445,12 @@ async function migrateDatabase(database: SQLite.SQLiteDatabase): Promise<void> {
   await ensureColumn(database, "transactions", "fee", "REAL");
   await ensureColumn(database, "transactions", "total_wallet", "REAL");
   await ensureColumn(database, "transactions", "category_id", "INTEGER");
+  await ensureColumn(
+    database,
+    "orders",
+    "reserved_amount",
+    "REAL NOT NULL DEFAULT 0",
+  );
 }
 
 async function ensureDefaultWallet(
@@ -1299,6 +1332,12 @@ export async function deleteWallet(
     );
 
     await database.runAsync(
+      `DELETE FROM orders
+       WHERE id_wallet = ?`,
+      walletId,
+    );
+
+    await database.runAsync(
       `DELETE FROM transactions
        WHERE id_wallet = ?`,
       walletId,
@@ -1546,9 +1585,17 @@ export async function createTransaction(
   const price = validateNumberReal(input.price);
   const createdAt =
     input.createdAt !== undefined ? validateDate(input.createdAt) : Date.now();
+  const prepaidAmount =
+    input.prepaidAmount !== undefined
+      ? validateNumberReal(input.prepaidAmount)
+      : 0;
 
   if (quantity <= 0 || price <= 0) {
     throw new Error("Ilość i cena muszą być większe od zera");
+  }
+
+  if (prepaidAmount < 0) {
+    throw new Error("Nieprawidłowa kwota przedpłaty");
   }
 
   if (input.type === "BUY") {
@@ -1588,7 +1635,7 @@ export async function createTransaction(
     const buyPriceWallet = totalValue / quantity;
 
     if (input.type === "BUY") {
-      if (wallet.balance < totalValue) {
+      if (wallet.balance + prepaidAmount + 1e-9 < totalValue) {
         throw new Error("Niewystarczające środki w portfelu");
       }
 
@@ -1636,7 +1683,7 @@ export async function createTransaction(
         `UPDATE wallet
          SET balance = balance - ?
          WHERE id = ?`,
-        totalValue,
+        totalValue - prepaidAmount,
         input.id_wallet,
       );
     } else {
@@ -2006,6 +2053,7 @@ export async function clearLocalDatabase(): Promise<void> {
 
     await database.runAsync("DELETE FROM portfolio_snapshots");
     await database.runAsync("DELETE FROM positions");
+    await database.runAsync("DELETE FROM orders");
     await database.runAsync("DELETE FROM transactions");
     await database.runAsync("DELETE FROM category_assets");
     await database.runAsync("DELETE FROM wallet");

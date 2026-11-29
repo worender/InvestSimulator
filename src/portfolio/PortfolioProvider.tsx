@@ -25,10 +25,12 @@ import {
   type Transaction,
   type Wallet,
 } from "../database/database";
+import { getPendingOrders, processPendingOrders } from "../database/orders";
 import { MARKET_INSTRUMENT_INFO } from "../instrumentCategories";
 import { useTheme } from "../theme";
 import { getPillarOption, resolvePillarKey } from "./pillars";
 import type {
+  PendingOrderItem,
   Portfolio,
   PortfolioAssetItem,
   PortfolioCategory,
@@ -205,13 +207,14 @@ function buildCategory(
 }
 
 export function PortfolioProvider({ children }: PropsWithChildren) {
-  const { activeAccount, rates } = useTheme();
+  const { activeAccount, rates, loggedIn } = useTheme();
   const [portfolios, setPortfolios] = useState<Portfolio[]>([]);
   const [activeWalletId, setActiveWalletIdState] = useState<number | null>(
     null,
   );
   const [loading, setLoading] = useState(true);
   const requestId = useRef(0);
+  const pendingOrdersProcessed = useRef<number | null>(null);
 
   const load = useCallback(
     async (options?: {
@@ -224,16 +227,32 @@ export function PortfolioProvider({ children }: PropsWithChildren) {
 
       try {
         const userId = activeAccount?.id ?? 1;
+
+        if (
+          loggedIn &&
+          !options?.background &&
+          pendingOrdersProcessed.current !== userId
+        ) {
+          pendingOrdersProcessed.current = userId;
+          try {
+            await processPendingOrders(userId);
+          } catch (error) {
+            console.error("Nie udało się przetworzyć zleceń oczekujących:", error);
+          }
+        }
+
         const wallets = await getWallets(userId);
 
         const snapshots = await Promise.all(
           wallets.map(async (wallet: Wallet) => {
-            const [categories, positions, transactions] = await Promise.all([
-              getCategories(wallet.id),
-              getPositions(wallet.id),
-              getTransactions(wallet.id),
-            ]);
-            return { wallet, categories, positions, transactions };
+            const [categories, positions, transactions, orders] =
+              await Promise.all([
+                getCategories(wallet.id),
+                getPositions(wallet.id),
+                getTransactions(wallet.id),
+                getPendingOrders(wallet.id),
+              ]);
+            return { wallet, categories, positions, transactions, orders };
           }),
         );
 
@@ -283,6 +302,27 @@ export function PortfolioProvider({ children }: PropsWithChildren) {
             0,
           );
 
+          const pendingOrders: PendingOrderItem[] = snapshot.orders.map(
+            (order) => ({
+              id: order.id,
+              type: order.type,
+              symbol: order.symbol,
+              name: order.name ?? order.symbol,
+              exchange: order.exchange ?? "",
+              currency: order.currency ?? snapshot.wallet.currency,
+              quantity: order.quantity,
+              referencePrice: order.reference_price,
+              tolerancePercent: order.tolerance_percent,
+              scheduledAt: order.scheduled_at,
+              createdAt: order.created_at,
+              reservedAmount: order.reserved_amount,
+            }),
+          );
+          const reservedCash = pendingOrders.reduce(
+            (sum, order) => sum + order.reservedAmount,
+            0,
+          );
+
           return {
             id: String(snapshot.wallet.id),
             walletId: snapshot.wallet.id,
@@ -290,11 +330,14 @@ export function PortfolioProvider({ children }: PropsWithChildren) {
             currency: snapshot.wallet.currency,
             currencySymbol: currencySymbol(snapshot.wallet.currency),
             cashBalance: snapshot.wallet.balance,
-            totalValue: snapshot.wallet.balance + assetsValue,
+            reservedCash,
+            assetsValue,
+            totalValue: snapshot.wallet.balance + reservedCash + assetsValue,
             profitCurrency,
             profitPercent:
               costValue > 0 ? (profitCurrency / costValue) * 100 : 0,
             categories,
+            pendingOrders,
           };
         });
 
@@ -314,7 +357,7 @@ export function PortfolioProvider({ children }: PropsWithChildren) {
         }
       }
     },
-    [activeAccount, rates],
+    [activeAccount, loggedIn, rates],
   );
 
   useEffect(() => {

@@ -14,6 +14,21 @@ export interface TransactionHistoryItem {
   total: number;
 }
 
+export interface PendingOrderItem {
+  id: number;
+  type: "BUY" | "SELL";
+  symbol: string;
+  name: string;
+  exchange: string;
+  currency: string;
+  quantity: number;
+  referencePrice: number;
+  tolerancePercent: number;
+  scheduledAt: number;
+  createdAt: number;
+  reservedAmount: number;
+}
+
 export interface PortfolioAssetItem {
   id: string;
   symbol: string;
@@ -64,10 +79,13 @@ export interface Portfolio {
   currency: string;
   currencySymbol: string;
   cashBalance: number;
+  reservedCash: number;
+  assetsValue: number;
   totalValue: number;
   profitCurrency: number;
   profitPercent: number;
   categories: PortfolioCategory[];
+  pendingOrders: PendingOrderItem[];
 }
 
 export interface TradeInstrument {
