@@ -1,6 +1,13 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { useState } from "react";
-import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import {
+  ActivityIndicator,
+  Pressable,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from "react-native";
 import type { Currency } from "../theme";
 import { useTheme } from "../theme";
 import {
@@ -18,11 +25,16 @@ export interface AddPortfolioInput {
 interface AddPortfolioSheetProps {
   onClose: () => void;
   onAdd: (input: AddPortfolioInput) => void;
+  submitting?: boolean;
 }
 
 const CURRENCIES: Currency[] = ["PLN", "EUR", "USD"];
 
-export function AddPortfolioSheet({ onClose, onAdd }: AddPortfolioSheetProps) {
+export function AddPortfolioSheet({
+  onClose,
+  onAdd,
+  submitting = false,
+}: AddPortfolioSheetProps) {
   const { colors } = useTheme();
   const [name, setName] = useState("");
   const [currency, setCurrency] = useState<Currency>("PLN");
@@ -38,7 +50,7 @@ export function AddPortfolioSheet({ onClose, onAdd }: AddPortfolioSheetProps) {
 
   const submit = () => {
     const trimmedName = name.trim();
-    if (!trimmedName) return;
+    if (!trimmedName || submitting) return;
 
     onAdd({
       name: trimmedName,
@@ -47,7 +59,7 @@ export function AddPortfolioSheet({ onClose, onAdd }: AddPortfolioSheetProps) {
     });
   };
 
-  const canSubmit = name.trim().length > 0;
+  const canSubmit = name.trim().length > 0 && !submitting;
 
   return (
     <SettingsSheet
@@ -165,7 +177,11 @@ export function AddPortfolioSheet({ onClose, onAdd }: AddPortfolioSheetProps) {
           },
         ]}
       >
-        <Text style={styles.submitText}>Dodaj portfel</Text>
+        {submitting ? (
+          <ActivityIndicator color="#ffffff" />
+        ) : (
+          <Text style={styles.submitText}>Dodaj portfel</Text>
+        )}
       </Pressable>
     </SettingsSheet>
   );

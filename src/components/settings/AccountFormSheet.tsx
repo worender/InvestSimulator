@@ -1,5 +1,5 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   ActivityIndicator,
   Pressable,
@@ -7,11 +7,12 @@ import {
   Text,
   TextInput,
   View,
+  type TextInputInstance,
 } from "react-native";
 import { pickAvatar } from "../../settings/avatars";
 import { useTheme } from "../../theme";
 import { AccountAvatar } from "./AccountAvatar";
-import { SettingsSheet } from "./SettingsSheet";
+import { SettingsSheet, useSettingsSheetKeyboard } from "./SettingsSheet";
 
 type AccountFormSheetProps = {
   title: string;
@@ -33,6 +34,8 @@ export function AccountFormSheet({
   onSaved,
 }: AccountFormSheetProps) {
   const { colors } = useTheme();
+  const { scrollToInput } = useSettingsSheetKeyboard();
+  const nameInputRef = useRef<TextInputInstance | null>(null);
   const [name, setName] = useState(initialName);
   const [avatarUri, setAvatarUri] = useState<string | null>(initialAvatar);
   const [saving, setSaving] = useState(false);
@@ -115,6 +118,8 @@ export function AccountFormSheet({
         NAZWA KONTA
       </Text>
       <TextInput
+        ref={nameInputRef}
+        onFocus={() => scrollToInput(nameInputRef.current)}
         value={name}
         onChangeText={setName}
         placeholder="np. Konto inwestora"

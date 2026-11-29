@@ -7,6 +7,7 @@ import {
 } from "../api/marketService";
 import { useDisplayCurrency } from "../displayCurrency";
 import { usePortfolios } from "../portfolio/PortfolioProvider";
+import { useQuoteDetailsVersion } from "../quotes";
 import { useTheme } from "../theme";
 import { useWatchlist, type WatchlistInstrument } from "../watchlist";
 import { InstrumentCard } from "./InstrumentCard";
@@ -31,6 +32,7 @@ export function WatchedInstrumentsSection() {
   const display = useDisplayCurrency();
   const { instruments } = useWatchlist();
   const { activePortfolio } = usePortfolios();
+  useQuoteDetailsVersion();
 
   const holdings = useMemo(() => {
     const map: Record<string, Holding> = {};
@@ -116,7 +118,9 @@ export function WatchedInstrumentsSection() {
   return (
     <View>
       {instruments.map((instrument, index) => {
-        const quote = quotes[instrument.symbol];
+        const quote =
+          getCachedQuoteDetails(instrument.symbol, instrument.exchange) ??
+          quotes[instrument.symbol];
         const holding = findHolding(instrument.symbol);
         const holdingCurrency =
           holding?.currency ?? quote?.currency ?? instrument.currency;

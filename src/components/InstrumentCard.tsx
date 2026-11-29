@@ -29,6 +29,7 @@ import Reanimated, {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   getInstrumentQuote,
+  getStockQuoteDetails,
   StockFinancialData,
 } from "../api/marketService";
 import {
@@ -40,6 +41,7 @@ import { useLockScreenWhileActive } from "../interactionLock";
 import { NotificationHost } from "../notifications";
 import { resolvePillarFromQuoteType } from "../portfolio/pillars";
 import { usePortfolios } from "../portfolio/PortfolioProvider";
+import { useInstrumentQuote } from "../quotes";
 import type { TradeInstrument } from "../portfolio/types";
 import { useTheme } from "../theme";
 import { useWatchlist } from "../watchlist";
@@ -169,14 +171,27 @@ export function InstrumentCard({
     };
   }, [activeExchange, activeSymbol]);
 
+  const liveQuote = useInstrumentQuote(activeSymbol, activeExchange);
+
+  useEffect(() => {
+    if (!activeSymbol) return;
+    void getStockQuoteDetails(activeSymbol, activeExchange);
+  }, [activeExchange, activeSymbol]);
+
+  const currentPrice =
+    liveQuote && liveQuote.price > 0 ? liveQuote.price : (financialData?.price ?? 0);
+  const currentCurrency = liveQuote?.currency ?? activeCurrency;
+  const currentChangePercent =
+    liveQuote?.changePercent ?? financialData?.changePercent ?? 0;
+
   const tradeInstrument = useMemo<TradeInstrument>(
     () => ({
       symbol: activeSymbol,
       name: activeName,
       exchange: activeExchange,
-      currency: activeCurrency,
-      price: financialData?.price ?? 0,
-      changePercent: financialData?.changePercent ?? 0,
+      currency: currentCurrency,
+      price: currentPrice,
+      changePercent: currentChangePercent,
       isMarketOpen,
       categoryLabel: `${MARKET_CATEGORY_LABELS[marketCategory]} · ${activeExchange}`,
       pillarKey,
@@ -184,11 +199,12 @@ export function InstrumentCard({
       marketOpenTimeInfo: "Rynek jest obecnie zamknięty.",
     }),
     [
-      activeCurrency,
       activeExchange,
       activeName,
       activeSymbol,
-      financialData,
+      currentChangePercent,
+      currentCurrency,
+      currentPrice,
       instrument.quoteType,
       isMarketOpen,
       marketCategory,

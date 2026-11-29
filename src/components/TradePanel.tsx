@@ -23,13 +23,18 @@ import {
   parseAmountInput,
 } from "../currency";
 import { createCategory, createTransaction } from "../database/database";
-import { getStockQuoteDetails } from "../api/marketService";
 import { useDisplayCurrency } from "../displayCurrency";
 import { NOTIFICATION_GROUPS, notify } from "../notificationBus";
 import { NotificationHost } from "../notifications";
 import { getPillarOption, type PortfolioPillarKey } from "../portfolio/pillars";
 import { usePortfolios } from "../portfolio/PortfolioProvider";
 import type { TradeInstrument } from "../portfolio/types";
+import {
+  getAssetSpreadPercent,
+  getEffectiveUnitPrice,
+  isFxMismatch,
+} from "../pricing";
+import { useInstrumentQuote } from "../quotes";
 import { useTheme } from "../theme";
 import { useLayoutMode } from "../useLayoutMode";
 
@@ -44,16 +49,15 @@ type OrderType = "BUY" | "SELL";
 interface OrderDraft {
   type: OrderType;
   quantity: number;
-  price: number;
+  nativePrice: number;
+  unitPrice: number;
   total: number;
+  fxRate: number;
   pillarKey: PortfolioPillarKey;
   categoryId?: number;
 }
 
-export function TradePanel({
-  instrument,
-  ownedQuantity,
-}: TradePanelProps) {
+export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
   const { colors, mode, rates } = useTheme();
   const display = useDisplayCurrency();
   const sideBySide = useLayoutMode().isDesktop;
@@ -64,9 +68,10 @@ export function TradePanel({
   const [quantityStr, setQuantityStr] = useState("1");
   const [amountStr, setAmountStr] = useState("");
   const [orderDraft, setOrderDraft] = useState<OrderDraft | null>(null);
-  const [tradeModal, setTradeModal] = useState<"missing-pillar" | "confirmation" | null>(null);
+  const [tradeModal, setTradeModal] = useState<
+    "missing-pillar" | "confirmation" | null
+  >(null);
   const [busy, setBusy] = useState(false);
-  const [liveInstrumentPrice, setLiveInstrumentPrice] = useState<number | null>(null);
 
   const modeRotation = useSharedValue(0);
   const modeRotationStyle = useAnimatedStyle(() => ({
@@ -77,46 +82,53 @@ export function TradePanel({
     parseFloat(value.replace(",", ".")) || 0;
 
   const portfolioCurrency = activePortfolio?.currency ?? "PLN";
-  const effectiveInstrumentPrice = liveInstrumentPrice ?? instrument.price;
+  const liveQuote = useInstrumentQuote(instrument.symbol, instrument.exchange);
+  const effectiveInstrumentPrice =
+    liveQuote && liveQuote.price > 0 ? liveQuote.price : instrument.price;
+  const instrumentCurrency = liveQuote?.currency ?? instrument.currency;
+  const spreadPercent = getAssetSpreadPercent(instrumentCurrency);
+  const mismatch = isFxMismatch(instrumentCurrency, portfolioCurrency);
+  const fxRate = convertCurrency(
+    1,
+    instrumentCurrency,
+    portfolioCurrency,
+    rates,
+  );
+  const buyUnitPrice = getEffectiveUnitPrice(
+    effectiveInstrumentPrice,
+    instrumentCurrency,
+    portfolioCurrency,
+    rates,
+    "BUY",
+  );
+  const sellUnitPrice = getEffectiveUnitPrice(
+    effectiveInstrumentPrice,
+    instrumentCurrency,
+    portfolioCurrency,
+    rates,
+    "SELL",
+  );
   const parsedAmount = parseAmountInput(amountStr);
-  const unitCostWallet =
-    effectiveInstrumentPrice *
-    convertCurrency(1, instrument.currency, portfolioCurrency, rates) *
-    (instrument.currency.trim().toUpperCase() ===
-    portfolioCurrency.trim().toUpperCase()
-      ? 1
-      : 1 - FX_FEE_PERCENT / 100);
   const amountDerivedQuantity =
-    unitCostWallet > 0
-      ? Math.floor((parsedAmount / unitCostWallet) * 100) / 100
+    buyUnitPrice > 0
+      ? Math.floor((parsedAmount / buyUnitPrice) * 100) / 100
       : 0;
   const parsedQuantity =
     inputMode === "amount" ? amountDerivedQuantity : parseNumber(quantityStr);
-  const totalCost = parsedQuantity * effectiveInstrumentPrice;
-
-  const mismatch =
-    instrument.currency.trim().toUpperCase() !==
-    portfolioCurrency.trim().toUpperCase();
-  const fxRate = convertCurrency(1, instrument.currency, portfolioCurrency, rates);
-  const grossWallet = totalCost * fxRate;
-  const feeWallet = mismatch ? grossWallet * (FX_FEE_PERCENT / 100) : 0;
-  const netWallet = grossWallet - feeWallet;
+  const buyTotal = parsedQuantity * buyUnitPrice;
+  const sellTotal = parsedQuantity * sellUnitPrice;
   const cashBalance = activePortfolio?.cashBalance ?? 0;
   const hasEnoughCash =
     effectiveInstrumentPrice > 0 &&
     parsedQuantity > 0 &&
-    netWallet <= cashBalance + 0.000001;
+    buyTotal <= cashBalance + 0.000001;
   const hasEnoughUnits =
     effectiveInstrumentPrice > 0 &&
     ownedQuantity >= parsedQuantity &&
     parsedQuantity > 0 &&
     ownedQuantity > 0;
-  const orderDraftNetWallet = orderDraft
-    ? orderDraft.quantity *
-      orderDraft.price *
-      fxRate *
-      (mismatch ? 1 - FX_FEE_PERCENT / 100 : 1)
-    : netWallet;
+  const orderDraftTotal = orderDraft?.total ?? 0;
+  const orderDraftUnitPrice = orderDraft?.unitPrice ?? 0;
 
   const formatNumber = (num: number, maxDecimals = 2) =>
     num.toLocaleString("pl-PL", {
@@ -151,7 +163,7 @@ export function TradePanel({
 
     if (inputMode === "quantity") {
       setAmountStr(
-        formatAmountInput((parsedQuantity * unitCostWallet).toFixed(2)),
+        formatAmountInput((parsedQuantity * buyUnitPrice).toFixed(2)),
       );
       setInputMode("amount");
     } else {
@@ -161,14 +173,14 @@ export function TradePanel({
   };
 
   const handleSetMaxForBuy = () => {
-    if (unitCostWallet <= 0) return;
+    if (buyUnitPrice <= 0) return;
 
     if (inputMode === "amount") {
       setAmountStr(formatAmountInput(cashBalance.toFixed(2)));
       return;
     }
 
-    const maxQty = cashBalance / unitCostWallet;
+    const maxQty = cashBalance / buyUnitPrice;
     setQuantityStr(
       isCrypto
         ? (Math.floor(maxQty * 100) / 100).toFixed(2)
@@ -179,7 +191,7 @@ export function TradePanel({
   const handleSetMaxForSell = () => {
     if (inputMode === "amount") {
       setAmountStr(
-        formatAmountInput((ownedQuantity * unitCostWallet).toFixed(2)),
+        formatAmountInput((ownedQuantity * sellUnitPrice).toFixed(2)),
       );
       return;
     }
@@ -193,36 +205,7 @@ export function TradePanel({
     setTradeModal("confirmation");
   };
 
-  const fetchLatestPrice = async (): Promise<number | null> => {
-    setBusy(true);
-    try {
-      const quote = await getStockQuoteDetails(
-        instrument.symbol,
-        instrument.exchange,
-        { forceRefresh: true },
-      );
-      if (!quote || quote.price <= 0) {
-        throw new Error("Nie udało się pobrać aktualnego kursu instrumentu");
-      }
-      setLiveInstrumentPrice(quote.price);
-      return quote.price;
-    } catch (error) {
-      notify({
-        variant: "error",
-        title: "Brak aktualnego kursu",
-        category: NOTIFICATION_GROUPS.transactions,
-        message:
-          error instanceof Error
-            ? error.message
-            : "Nie można potwierdzić transakcji bez świeżego kursu.",
-      });
-      return null;
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleExecuteBuy = async () => {
+  const handleExecuteBuy = () => {
     if (!activePortfolio) {
       notify({
         variant: "warning",
@@ -233,24 +216,17 @@ export function TradePanel({
       return;
     }
 
-    const latestPrice = await fetchLatestPrice();
-    if (latestPrice === null) return;
+    if (effectiveInstrumentPrice <= 0 || buyUnitPrice <= 0) {
+      notify({
+        variant: "error",
+        title: "Brak aktualnego kursu",
+        category: NOTIFICATION_GROUPS.transactions,
+        message: "Nie można potwierdzić transakcji bez ważnego kursu.",
+      });
+      return;
+    }
 
-    const latestUnitCost =
-      latestPrice *
-      convertCurrency(1, instrument.currency, portfolioCurrency, rates) *
-      (mismatch ? 1 - FX_FEE_PERCENT / 100 : 1);
-    const latestQuantity =
-      inputMode === "amount"
-        ? Math.floor((parsedAmount / latestUnitCost) * 100) / 100
-        : parsedQuantity;
-    const latestTotal = latestQuantity * latestPrice;
-    const latestGross = latestTotal * fxRate;
-    const latestNet =
-      latestGross *
-      (mismatch ? 1 - FX_FEE_PERCENT / 100 : 1);
-
-    if (latestPrice <= 0 || latestQuantity <= 0 || latestNet > cashBalance + 0.000001) {
+    if (parsedQuantity <= 0 || !hasEnoughCash) {
       notify({
         variant: "warning",
         title: "Brak środków",
@@ -262,9 +238,11 @@ export function TradePanel({
 
     const draft: OrderDraft = {
       type: "BUY",
-      quantity: latestQuantity,
-      price: latestPrice,
-      total: latestTotal,
+      quantity: parsedQuantity,
+      nativePrice: effectiveInstrumentPrice,
+      unitPrice: buyUnitPrice,
+      total: buyTotal,
+      fxRate,
       pillarKey: instrument.pillarKey,
     };
 
@@ -281,13 +259,23 @@ export function TradePanel({
     setTradeModal("missing-pillar");
   };
 
-  const handleExecuteSell = async () => {
+  const handleExecuteSell = () => {
     if (!activePortfolio) {
       notify({
         variant: "warning",
         title: "Brak portfela",
         category: NOTIFICATION_GROUPS.transactions,
         message: "Najpierw utwórz portfel, aby sprzedawać instrumenty.",
+      });
+      return;
+    }
+
+    if (effectiveInstrumentPrice <= 0 || sellUnitPrice <= 0) {
+      notify({
+        variant: "error",
+        title: "Brak aktualnego kursu",
+        category: NOTIFICATION_GROUPS.transactions,
+        message: "Nie można potwierdzić transakcji bez ważnego kursu.",
       });
       return;
     }
@@ -302,15 +290,13 @@ export function TradePanel({
       return;
     }
 
-    const latestPrice = await fetchLatestPrice();
-    if (latestPrice === null) return;
-    const latestTotal = parsedQuantity * latestPrice;
-
     openConfirmation({
       type: "SELL",
       quantity: parsedQuantity,
-      price: latestPrice,
-      total: latestTotal,
+      nativePrice: effectiveInstrumentPrice,
+      unitPrice: sellUnitPrice,
+      total: sellTotal,
+      fxRate,
       pillarKey: instrument.pillarKey,
     });
   };
@@ -370,14 +356,14 @@ export function TradePanel({
         symbol: instrument.symbol,
         type: orderDraft.type,
         quantity: orderDraft.quantity,
-        price: orderDraft.price,
+        price: orderDraft.nativePrice,
         id_wallet: activePortfolio.walletId,
         category_id:
           orderDraft.type === "BUY" ? orderDraft.categoryId : undefined,
         name: instrument.name,
         exchange: instrument.exchange,
-        currency: instrument.currency,
-        fxRate,
+        currency: instrumentCurrency,
+        fxRate: orderDraft.fxRate,
       });
       await reload();
       setTradeModal(null);
@@ -391,8 +377,8 @@ export function TradePanel({
         category: NOTIFICATION_GROUPS.transactions,
         message:
           orderDraft.type === "BUY"
-            ? `Kupiono ${orderDraft.quantity} szt. ${instrument.symbol} za ${formatNativeMoney(orderDraftNetWallet, portfolioCurrency)}.`
-            : `Sprzedano ${orderDraft.quantity} szt. ${instrument.symbol} za ${formatNativeMoney(orderDraftNetWallet, portfolioCurrency)}.`,
+            ? `Kupiono ${orderDraft.quantity} szt. ${instrument.symbol} za ${formatNativeMoney(orderDraftTotal, portfolioCurrency)}.`
+            : `Sprzedano ${orderDraft.quantity} szt. ${instrument.symbol} za ${formatNativeMoney(orderDraftTotal, portfolioCurrency)}.`,
       });
     } catch (error) {
       notify({
@@ -436,7 +422,7 @@ export function TradePanel({
 
         <View style={styles.activePriceCol}>
           <Text style={[styles.activePrice, { color: colors.text }]}>
-            {formatDisplayMoney(effectiveInstrumentPrice, instrument.currency)}
+            {formatDisplayMoney(effectiveInstrumentPrice, instrumentCurrency)}
           </Text>
           <View style={styles.marketStatusRow}>
             <View
@@ -574,25 +560,6 @@ export function TradePanel({
         )}
       </View>
 
-      <View style={styles.totalCalcRow}>
-        <Text style={[styles.totalCalcLabel, { color: colors.textMuted }]}>
-          {inputMode === "quantity" ? "Łącznie" : "Kwota"}
-        </Text>
-        <Text style={[styles.totalCalcVal, { color: colors.text }]}>
-          {inputMode === "amount"
-            ? formatNativeMoney(netWallet, portfolioCurrency)
-            : formatDisplayMoney(totalCost, instrument.currency)}
-        </Text>
-      </View>
-
-      {mismatch && parsedQuantity > 0 && (
-        <Text style={[styles.fxPreview, { color: colors.textMuted }]}>
-          Przewalutowanie {instrument.currency} → {portfolioCurrency}:{" "}
-          {formatNativeMoney(netWallet, portfolioCurrency)} po opłacie{" "}
-          {FX_FEE_PERCENT.toLocaleString("pl-PL")}%
-        </Text>
-      )}
-
       <View
         style={[styles.actionButtonsCol, sideBySide && styles.actionButtonsRow]}
       >
@@ -623,22 +590,24 @@ export function TradePanel({
                 { color: hasEnoughCash ? "#ffffff" : colors.textMuted },
               ]}
             >
-              Kup za {formatNativeMoney(netWallet, portfolioCurrency)}
+              Kup po {formatNativeMoney(buyUnitPrice, portfolioCurrency)}
             </Text>
           </Pressable>
 
-          {!hasEnoughCash && parsedQuantity > 0 && instrument.price > 0 && (
-            <Text
-              style={[styles.validationWarning, { color: colors.negative }]}
-            >
-              Brak wystarczających środków (
-              {formatNativeMoney(
-                Math.max(0, netWallet - cashBalance),
-                portfolioCurrency,
-              )}
-              ).
-            </Text>
-          )}
+          {!hasEnoughCash &&
+            parsedQuantity > 0 &&
+            effectiveInstrumentPrice > 0 && (
+              <Text
+                style={[styles.validationWarning, { color: colors.negative }]}
+              >
+                Brak wystarczających środków (
+                {formatNativeMoney(
+                  Math.max(0, buyTotal - cashBalance),
+                  portfolioCurrency,
+                )}
+                ).
+              </Text>
+            )}
         </View>
 
         <View style={[styles.actionCell, sideBySide && styles.actionCellRow]}>
@@ -668,7 +637,7 @@ export function TradePanel({
                 { color: hasEnoughUnits ? "#ffffff" : colors.textMuted },
               ]}
             >
-              Sprzedaj za {formatNativeMoney(netWallet, portfolioCurrency)}
+              Sprzedaj po {formatNativeMoney(sellUnitPrice, portfolioCurrency)}
             </Text>
           </Pressable>
 
@@ -682,6 +651,15 @@ export function TradePanel({
             </Text>
           )}
         </View>
+      </View>
+
+      <View style={styles.spreadContainer}>
+        <Text style={[styles.spreadText, { color: colors.textMuted }]}>
+          Spread ({instrumentCurrency}): {spreadPercent.toLocaleString("pl-PL")}
+          %
+          {mismatch &&
+            ` · Przewalutowanie (${instrumentCurrency} → ${portfolioCurrency}): ${FX_FEE_PERCENT.toLocaleString("pl-PL")}%`}
+        </Text>
       </View>
 
       <Modal
@@ -749,19 +727,29 @@ export function TradePanel({
                       },
                     ]}
                   >
-                    <Text style={[styles.modalActionText, { color: colors.textMuted }]}>
+                    <Text
+                      style={[
+                        styles.modalActionText,
+                        { color: colors.textMuted },
+                      ]}
+                    >
                       Anuluj
                     </Text>
                   </Pressable>
                   <Pressable
                     onPress={handleConfirmMissingPillar}
                     disabled={busy}
-                    style={[styles.modalAction, { backgroundColor: colors.accent }]}
+                    style={[
+                      styles.modalAction,
+                      { backgroundColor: colors.accent },
+                    ]}
                   >
                     {busy ? (
                       <ActivityIndicator color="#ffffff" />
                     ) : (
-                      <Text style={styles.modalActionTextWhite}>Dodaj i kontynuuj</Text>
+                      <Text style={styles.modalActionTextWhite}>
+                        Dodaj i kontynuuj
+                      </Text>
                     )}
                   </Pressable>
                 </View>
@@ -797,137 +785,173 @@ export function TradePanel({
                   Potwierdź {orderDraft?.type === "BUY" ? "kupno" : "sprzedaż"}
                 </Text>
 
-            <View style={styles.summaryMetaRow}>
-              <View style={styles.summaryMetaColumn}>
-                <Text style={[styles.summaryKey, { color: colors.textMuted }]}>
-                  INSTRUMENT
-                </Text>
-                <Text style={[styles.summaryVal, { color: colors.text }]}>
-                  {instrument.symbol}
-                </Text>
-              </View>
-              <View style={styles.summaryMetaColumn}>
-                <Text style={[styles.summaryKey, { color: colors.textMuted }]}>
-                  PORTFEL
-                </Text>
-                <Text style={[styles.summaryVal, { color: colors.text }]}>
-                  {activePortfolio?.name ?? "-"}
-                </Text>
-              </View>
-            </View>
-
-            {orderDraft?.type === "BUY" ||
-            mismatch ? (
-              <View style={styles.summaryMetaRow}>
-                {orderDraft?.type === "BUY" ? (
+                <View style={styles.summaryMetaRow}>
                   <View style={styles.summaryMetaColumn}>
-                    <Text style={[styles.summaryKey, { color: colors.textMuted }]}>
-                      FILAR
+                    <Text
+                      style={[styles.summaryKey, { color: colors.textMuted }]}
+                    >
+                      INSTRUMENT
                     </Text>
                     <Text style={[styles.summaryVal, { color: colors.text }]}>
-                      {pillar.title}
+                      {instrument.symbol}
                     </Text>
                   </View>
-                ) : null}
+                  <View style={styles.summaryMetaColumn}>
+                    <Text
+                      style={[styles.summaryKey, { color: colors.textMuted }]}
+                    >
+                      PORTFEL
+                    </Text>
+                    <Text style={[styles.summaryVal, { color: colors.text }]}>
+                      {activePortfolio?.name ?? "-"}
+                    </Text>
+                  </View>
+                </View>
+
+                <View style={styles.summaryMetaRow}>
+                  {orderDraft?.type === "BUY" ? (
+                    <View style={styles.summaryMetaColumn}>
+                      <Text
+                        style={[styles.summaryKey, { color: colors.textMuted }]}
+                      >
+                        FILAR
+                      </Text>
+                      <Text style={[styles.summaryVal, { color: colors.text }]}>
+                        {pillar.title}
+                      </Text>
+                    </View>
+                  ) : null}
+                  <View style={styles.summaryMetaColumn}>
+                    <Text
+                      style={[styles.summaryKey, { color: colors.textMuted }]}
+                    >
+                      SPREAD
+                    </Text>
+                    <Text style={[styles.summaryVal, { color: colors.text }]}>
+                      {spreadPercent.toLocaleString("pl-PL")}% (
+                      {instrumentCurrency})
+                    </Text>
+                  </View>
+                </View>
+
                 {mismatch ? (
-                  <View style={styles.summaryMetaColumn}>
-                    <Text style={[styles.summaryKey, { color: colors.textMuted }]}>
-                      PRZEWALUTOWANIE
-                    </Text>
-                    <Text style={[styles.summaryVal, { color: colors.text }]}>
-                      {instrument.currency} → {portfolioCurrency} · {FX_FEE_PERCENT.toLocaleString("pl-PL")}%
-                    </Text>
+                  <View style={styles.summaryMetaRow}>
+                    <View style={styles.summaryMetaColumn}>
+                      <Text
+                        style={[styles.summaryKey, { color: colors.textMuted }]}
+                      >
+                        PRZEWALUTOWANIE
+                      </Text>
+                      <Text style={[styles.summaryVal, { color: colors.text }]}>
+                        {instrumentCurrency} → {portfolioCurrency} ·{" "}
+                        {FX_FEE_PERCENT.toLocaleString("pl-PL")}%
+                      </Text>
+                    </View>
                   </View>
                 ) : null}
-              </View>
-            ) : null}
-            <View style={styles.summaryMetaRow}>
-              <View style={styles.summaryMetaColumn}>
-                <Text style={[styles.summaryKey, { color: colors.textMuted }]}>
-                  CENA
-                </Text>
-                <Text style={[styles.summaryVal, { color: colors.text }]}>
-                  {formatNativeMoney(orderDraft?.price ?? effectiveInstrumentPrice, instrument.currency)}
-                </Text>
-              </View>
-              <View style={styles.summaryMetaColumn}>
-                <Text style={[styles.summaryKey, { color: colors.textMuted }]}>
-                  WARTOŚĆ
-                </Text>
-                <Text style={[styles.summaryVal, { color: colors.text }]}>
-                  {formatNativeMoney(orderDraft?.total ?? totalCost, instrument.currency)}
-                </Text>
-              </View>
-            </View>
+                <View style={styles.summaryMetaRow}>
+                  <View style={styles.summaryMetaColumn}>
+                    <Text
+                      style={[styles.summaryKey, { color: colors.textMuted }]}
+                    >
+                      CENA
+                    </Text>
+                    <Text style={[styles.summaryVal, { color: colors.text }]}>
+                      {formatNativeMoney(
+                        orderDraftUnitPrice,
+                        portfolioCurrency,
+                      )}
+                    </Text>
+                  </View>
+                  <View style={styles.summaryMetaColumn}>
+                    <Text
+                      style={[styles.summaryKey, { color: colors.textMuted }]}
+                    >
+                      WARTOŚĆ
+                    </Text>
+                    <Text style={[styles.summaryVal, { color: colors.text }]}>
+                      {formatNativeMoney(orderDraftTotal, portfolioCurrency)}
+                    </Text>
+                  </View>
+                </View>
 
-            <View style={styles.summaryHighlightRow}>
-              <View style={styles.summaryHighlightColumn}>
-                <Text style={[styles.summaryKey, { color: colors.textMuted }]}>
-                  ILOŚĆ
-                </Text>
-                <Text style={[styles.summaryHighlight, { color: colors.text }]}>
-                  {orderDraft?.quantity ?? 0} szt.
-                </Text>
-              </View>
-              <View style={styles.summaryHighlightColumn}>
-                <Text style={[styles.summaryKey, { color: colors.textMuted }]}>
-                  {orderDraft?.type === "BUY"
-                    ? "OBCIĄŻENIE"
-                    : "WPŁYW"}
-                </Text>
-                <Text
-                  style={[
-                    styles.summaryHighlight,
-                    {
-                      color:
-                        orderDraft?.type === "BUY"
-                          ? colors.negative
-                          : colors.positive,
-                    },
-                  ]}
-                >
-                  {formatNativeMoney(orderDraftNetWallet, portfolioCurrency)}
-                </Text>
-              </View>
-            </View>
+                <View style={styles.summaryHighlightRow}>
+                  <View style={styles.summaryHighlightColumn}>
+                    <Text
+                      style={[styles.summaryKey, { color: colors.textMuted }]}
+                    >
+                      ILOŚĆ
+                    </Text>
+                    <Text
+                      style={[styles.summaryHighlight, { color: colors.text }]}
+                    >
+                      {orderDraft?.quantity ?? 0} szt.
+                    </Text>
+                  </View>
+                  <View style={styles.summaryHighlightColumn}>
+                    <Text
+                      style={[styles.summaryKey, { color: colors.textMuted }]}
+                    >
+                      {orderDraft?.type === "BUY" ? "OBCIĄŻENIE" : "WPŁYW"}
+                    </Text>
+                    <Text
+                      style={[
+                        styles.summaryHighlight,
+                        {
+                          color:
+                            orderDraft?.type === "BUY"
+                              ? colors.negative
+                              : colors.positive,
+                        },
+                      ]}
+                    >
+                      {formatNativeMoney(orderDraftTotal, portfolioCurrency)}
+                    </Text>
+                  </View>
+                </View>
 
-            <View style={styles.modalActions}>
-              <Pressable
-                onPress={() => setTradeModal(null)}
-                disabled={busy}
-                style={[
-                  styles.modalAction,
-                  {
-                    backgroundColor: "transparent",
-                    borderColor: colors.textMuted + "55",
-                    borderWidth: StyleSheet.hairlineWidth,
-                  },
-                ]}
-              >
-                <Text style={[styles.modalActionText, { color: colors.textMuted }]}>
-                  Odrzuć
-                </Text>
-              </Pressable>
-              <Pressable
-                onPress={handleConfirmOrder}
-                disabled={busy}
-                style={[
-                  styles.modalAction,
-                  {
-                    backgroundColor:
-                      orderDraft?.type === "BUY"
-                        ? colors.positive
-                        : colors.negative,
-                  },
-                ]}
-              >
-                {busy ? (
-                  <ActivityIndicator color="#ffffff" />
-                ) : (
-                  <Text style={styles.modalActionTextWhite}>Potwierdź</Text>
-                )}
-              </Pressable>
-            </View>
+                <View style={styles.modalActions}>
+                  <Pressable
+                    onPress={() => setTradeModal(null)}
+                    disabled={busy}
+                    style={[
+                      styles.modalAction,
+                      {
+                        backgroundColor: "transparent",
+                        borderColor: colors.textMuted + "55",
+                        borderWidth: StyleSheet.hairlineWidth,
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.modalActionText,
+                        { color: colors.textMuted },
+                      ]}
+                    >
+                      Odrzuć
+                    </Text>
+                  </Pressable>
+                  <Pressable
+                    onPress={handleConfirmOrder}
+                    disabled={busy}
+                    style={[
+                      styles.modalAction,
+                      {
+                        backgroundColor:
+                          orderDraft?.type === "BUY"
+                            ? colors.positive
+                            : colors.negative,
+                      },
+                    ]}
+                  >
+                    {busy ? (
+                      <ActivityIndicator color="#ffffff" />
+                    ) : (
+                      <Text style={styles.modalActionTextWhite}>Potwierdź</Text>
+                    )}
+                  </Pressable>
+                </View>
               </>
             )}
           </View>
@@ -1073,22 +1097,17 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: "700",
   },
-  totalCalcRow: {
-    flexDirection: "row",
-    justifyContent: "space-between",
+  spreadContainer: {
     alignItems: "center",
+    justifyContent: "center",
+    marginTop: -4,
+    paddingHorizontal: 8,
   },
-  totalCalcLabel: {
-    fontSize: 12,
-  },
-  totalCalcVal: {
-    fontSize: 16,
-    fontWeight: "700",
-  },
-  fxPreview: {
-    fontSize: 10,
-    lineHeight: 15,
+  spreadText: {
+    fontSize: 11,
+    lineHeight: 16,
     textAlign: "center",
+    fontWeight: "500",
   },
   actionButtonsCol: {
     flexDirection: "column",

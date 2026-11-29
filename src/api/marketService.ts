@@ -251,6 +251,27 @@ const quoteDetailsCache = new Map<string, CacheItem<StockQuoteDetails>>();
 const financialsCache = new Map<string, CacheItem<StockFinancialData>>();
 const performanceCache = new Map<string, CacheItem<StockPerformanceData>>();
 
+const quoteDetailsListeners = new Set<() => void>();
+let quoteDetailsVersion = 0;
+
+const publishQuoteDetails = (
+  key: string,
+  data: StockQuoteDetails,
+): void => {
+  quoteDetailsCache.set(key, { data, timestamp: Date.now() });
+  quoteDetailsVersion += 1;
+  for (const listener of quoteDetailsListeners) listener();
+};
+
+export const subscribeQuoteDetails = (listener: () => void): (() => void) => {
+  quoteDetailsListeners.add(listener);
+  return () => {
+    quoteDetailsListeners.delete(listener);
+  };
+};
+
+export const getQuoteDetailsVersion = (): number => quoteDetailsVersion;
+
 const inFlightRequests = new Map<string, Promise<unknown>>();
 
 function withInFlight<T>(key: string, fetcher: () => Promise<T>): Promise<T> {
@@ -304,6 +325,8 @@ export const clearMarketCache = (): void => {
   quoteDetailsCache.clear();
   financialsCache.clear();
   performanceCache.clear();
+  quoteDetailsVersion += 1;
+  for (const listener of quoteDetailsListeners) listener();
   inFlightRequests.clear();
 };
 
@@ -813,7 +836,7 @@ const fetchStockQuoteDetailsFromApi = async (
 
     const data = (await response.json()) as StockQuoteDetails;
     const cacheKey = `${symbol}_${exchange || ""}`;
-    quoteDetailsCache.set(cacheKey, { data, timestamp: Date.now() });
+    publishQuoteDetails(cacheKey, data);
     return data;
   } catch (error) {
     console.error(`Błąd getStockQuoteDetails dla ${symbol}:`, error);
@@ -906,7 +929,7 @@ export const getStockQuotesBatch = async (
       const data = quotes[key] ?? null;
       results[key] = data;
       if (data) {
-        quoteDetailsCache.set(key, { data, timestamp: Date.now() });
+        publishQuoteDetails(key, data);
       }
     }
   } catch (error) {

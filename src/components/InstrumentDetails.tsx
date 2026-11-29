@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import {
   buildFallbackFinancialData,
@@ -17,6 +17,7 @@ import {
   type MarketDetailField,
 } from "../instrumentCategories";
 import { NOTIFICATION_GROUPS, notify } from "../notificationBus";
+import { useInstrumentQuote } from "../quotes";
 import { useTheme } from "../theme";
 import { Section } from "./Section";
 import { Skeleton } from "./Skeleton";
@@ -145,7 +146,22 @@ export function useInstrumentFinancialData(
     instrument.financialData,
   ]);
 
-  return { financialData, loading };
+  const liveQuote = useInstrumentQuote(instrument.stock, instrument.exchange);
+
+  const mergedFinancialData = useMemo(() => {
+    if (!financialData || !liveQuote || liveQuote.price <= 0) {
+      return financialData;
+    }
+    return {
+      ...financialData,
+      price: liveQuote.price,
+      change: liveQuote.change,
+      changePercent: liveQuote.changePercent,
+      currency: liveQuote.currency || financialData.currency,
+    };
+  }, [financialData, liveQuote]);
+
+  return { financialData: mergedFinancialData, loading };
 }
 
 interface DataItemProps {

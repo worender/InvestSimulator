@@ -1,6 +1,6 @@
 import { Platform } from "expo";
 import * as SQLite from "expo-sqlite";
-import { FX_FEE_PERCENT } from "../currency";
+import { applyTradePricing } from "../pricing";
 import { MAX_CUSTOM_ACCENTS, normalizeHexColor } from "../settings/color";
 import {
   normalizeAndValidateSymbol,
@@ -27,6 +27,8 @@ import {
 
 let databasePromise: Promise<SQLite.SQLiteDatabase> | null = null;
 let initializationPromise: Promise<void> | null = null;
+
+export const MAX_WALLETS_PER_ACCOUNT = 5;
 
 export async function getDatabase() {
   if (Platform.OS === "web") {
@@ -380,6 +382,7 @@ export async function initializeDatabase(): Promise<void> {
         );
   `);
     await migrateDatabase(database);
+    await ensureWalletNameUniqueIndex(database);
     await seedDefaultData(database);
     await syncEducationalArticles(database);
   })();
@@ -429,9 +432,29 @@ async function ensureDefaultWallet(
 
   await database.runAsync(
     `INSERT INTO wallet (id_user, balance, currency, name)
-     VALUES (?, 10000, 'PLN', 'Główny portfel')`,
+     SELECT ?, 10000, 'PLN', 'Główny portfel'
+     WHERE NOT EXISTS (
+       SELECT 1 FROM wallet WHERE id_user = ?
+     )`,
+    userId,
     userId,
   );
+}
+
+async function ensureWalletNameUniqueIndex(
+  database: SQLite.SQLiteDatabase,
+): Promise<void> {
+  try {
+    await database.execAsync(
+      `CREATE UNIQUE INDEX IF NOT EXISTS wallet_user_name_unique
+       ON wallet (id_user, name)`,
+    );
+  } catch (error) {
+    console.warn(
+      "Nie udało się utworzyć unikalnego indeksu nazw portfeli:",
+      error,
+    );
+  }
 }
 
 async function seedDefaultData(database: SQLite.SQLiteDatabase): Promise<void> {
@@ -1019,6 +1042,19 @@ export async function updateWallet(
           : currentWallet.icon,
     };
 
+    const duplicateName = await database.getFirstAsync<{ id: number }>(
+      `SELECT id FROM wallet
+       WHERE id_user = ? AND name = ? AND id <> ?
+       LIMIT 1`,
+      userId,
+      nextWallet.name,
+      walletId,
+    );
+
+    if (duplicateName) {
+      throw new Error("Portfel o tej nazwie już istnieje");
+    }
+
     await database.runAsync(
       `UPDATE wallet
       SET balance = ?, currency = ?, name = ?, icon = ?
@@ -1173,31 +1209,47 @@ export async function createWallet(
   validateNumberReal(balance);
 
   const database = await getReadyDatabase();
+  let walletId = 0;
 
-  const walletCount = await database.getFirstAsync<{ count: number }>(
-    `SELECT COUNT(*) AS count FROM wallet WHERE id_user = ?`,
-    userId,
-  );
+  await database.withTransactionAsync(async () => {
+    const walletCount = await database.getFirstAsync<{ count: number }>(
+      `SELECT COUNT(*) AS count FROM wallet WHERE id_user = ?`,
+      userId,
+    );
 
-  if ((walletCount?.count ?? 0) >= 5) {
-    throw new Error("Możesz mieć maksymalnie 5 portfeli");
-  }
+    if ((walletCount?.count ?? 0) >= MAX_WALLETS_PER_ACCOUNT) {
+      throw new Error("Możesz mieć maksymalnie 5 portfeli");
+    }
 
-  const result = await database.runAsync(
-    `INSERT INTO wallet
-     (id_user, balance, currency, name, icon)
-     VALUES (?, ?, ?, ?, ?)`,
-    userId,
-    balance,
-    currency,
-    name,
-    icon,
-  );
+    const duplicateName = await database.getFirstAsync<{ id: number }>(
+      `SELECT id FROM wallet
+       WHERE id_user = ? AND name = ?
+       LIMIT 1`,
+      userId,
+      name,
+    );
+
+    if (duplicateName) {
+      throw new Error("Portfel o tej nazwie już istnieje");
+    }
+
+    const result = await database.runAsync(
+      `INSERT INTO wallet
+       (id_user, balance, currency, name, icon)
+       VALUES (?, ?, ?, ?, ?)`,
+      userId,
+      balance,
+      currency,
+      name,
+      icon,
+    );
+    walletId = result.lastInsertRowId;
+  });
 
   const wallet = await database.getFirstAsync<Wallet>(
     `SELECT * FROM wallet
      WHERE id = ? AND id_user = ?`,
-    result.lastInsertRowId,
+    walletId,
     userId,
   );
 
@@ -1524,13 +1576,15 @@ export async function createTransaction(
     const instrumentCurrency =
       input.currency?.trim().toUpperCase() || wallet.currency;
     const fxRate = input.fxRate && input.fxRate > 0 ? input.fxRate : 1;
-    const mismatch = instrumentCurrency !== wallet.currency;
     const grossValue = quantity * price;
     const convertedGross = grossValue * fxRate;
-    const totalValue = mismatch
-      ? convertedGross * (1 - FX_FEE_PERCENT / 100)
-      : convertedGross;
-    const fee = convertedGross - totalValue;
+    const totalValue = applyTradePricing(
+      convertedGross,
+      input.type,
+      instrumentCurrency,
+      wallet.currency,
+    );
+    const fee = Math.abs(totalValue - convertedGross);
     const buyPriceWallet = totalValue / quantity;
 
     if (input.type === "BUY") {

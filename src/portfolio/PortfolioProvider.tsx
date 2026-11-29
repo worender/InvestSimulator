@@ -11,6 +11,7 @@ import {
 import { AppState, type AppStateStatus } from "react-native";
 import {
   getStockQuotesBatch,
+  subscribeQuoteDetails,
   type StockQuoteDetails,
 } from "../api/marketService";
 import { convertCurrency, currencySymbol } from "../currency";
@@ -212,111 +213,131 @@ export function PortfolioProvider({ children }: PropsWithChildren) {
   const [loading, setLoading] = useState(true);
   const requestId = useRef(0);
 
-  const load = useCallback(async (
-    options?: { forceRefresh?: boolean; background?: boolean },
-  ): Promise<Portfolio[]> => {
-    const currentRequest = ++requestId.current;
-    await Promise.resolve();
-    if (!options?.background) setLoading(true);
+  const load = useCallback(
+    async (options?: {
+      forceRefresh?: boolean;
+      background?: boolean;
+    }): Promise<Portfolio[]> => {
+      const currentRequest = ++requestId.current;
+      await Promise.resolve();
+      if (!options?.background) setLoading(true);
 
-    try {
-      const userId = activeAccount?.id ?? 1;
-      const wallets = await getWallets(userId);
+      try {
+        const userId = activeAccount?.id ?? 1;
+        const wallets = await getWallets(userId);
 
-      const snapshots = await Promise.all(
-        wallets.map(async (wallet: Wallet) => {
-          const [categories, positions, transactions] = await Promise.all([
-            getCategories(wallet.id),
-            getPositions(wallet.id),
-            getTransactions(wallet.id),
-          ]);
-          return { wallet, categories, positions, transactions };
-        }),
-      );
+        const snapshots = await Promise.all(
+          wallets.map(async (wallet: Wallet) => {
+            const [categories, positions, transactions] = await Promise.all([
+              getCategories(wallet.id),
+              getPositions(wallet.id),
+              getTransactions(wallet.id),
+            ]);
+            return { wallet, categories, positions, transactions };
+          }),
+        );
 
-      const instruments = new Map<
-        string,
-        { symbol: string; exchange?: string }
-      >();
-      for (const snapshot of snapshots) {
-        for (const position of snapshot.positions) {
-          if (position.remaining_quantity <= 0) continue;
-          instruments.set(quoteKey(position.symbol, position.exchange), {
-            symbol: position.symbol,
-            exchange: position.exchange ?? undefined,
-          });
+        const instruments = new Map<
+          string,
+          { symbol: string; exchange?: string }
+        >();
+        for (const snapshot of snapshots) {
+          for (const position of snapshot.positions) {
+            if (position.remaining_quantity <= 0) continue;
+            instruments.set(quoteKey(position.symbol, position.exchange), {
+              symbol: position.symbol,
+              exchange: position.exchange ?? undefined,
+            });
+          }
+        }
+
+        const quotes = instruments.size
+          ? await getStockQuotesBatch(Array.from(instruments.values()), {
+              forceRefresh: options?.forceRefresh,
+            })
+          : {};
+
+        const next = snapshots.map((snapshot): Portfolio => {
+          const categories = snapshot.categories.map((category) =>
+            buildCategory(
+              category,
+              snapshot.positions,
+              snapshot.transactions,
+              quotes,
+              snapshot.wallet.currency,
+              rates,
+            ),
+          );
+
+          const assetsValue = categories.reduce(
+            (sum, category) => sum + category.totalValue,
+            0,
+          );
+          const costValue = categories.reduce(
+            (sum, category) =>
+              sum + category.totalValue - category.profitCurrency,
+            0,
+          );
+          const profitCurrency = categories.reduce(
+            (sum, category) => sum + category.profitCurrency,
+            0,
+          );
+
+          return {
+            id: String(snapshot.wallet.id),
+            walletId: snapshot.wallet.id,
+            name: snapshot.wallet.name,
+            currency: snapshot.wallet.currency,
+            currencySymbol: currencySymbol(snapshot.wallet.currency),
+            cashBalance: snapshot.wallet.balance,
+            totalValue: snapshot.wallet.balance + assetsValue,
+            profitCurrency,
+            profitPercent:
+              costValue > 0 ? (profitCurrency / costValue) * 100 : 0,
+            categories,
+          };
+        });
+
+        if (requestId.current === currentRequest) {
+          setPortfolios(next);
+        }
+        return next;
+      } catch (error) {
+        console.error("Nie udało się wczytać portfeli:", error);
+        if (requestId.current === currentRequest) {
+          setPortfolios([]);
+        }
+        return [];
+      } finally {
+        if (requestId.current === currentRequest) {
+          setLoading(false);
         }
       }
-
-      const quotes = instruments.size
-        ? await getStockQuotesBatch(
-            Array.from(instruments.values()),
-            { forceRefresh: options?.forceRefresh },
-          )
-        : {};
-
-      const next = snapshots.map((snapshot): Portfolio => {
-        const categories = snapshot.categories.map((category) =>
-          buildCategory(
-            category,
-            snapshot.positions,
-            snapshot.transactions,
-            quotes,
-            snapshot.wallet.currency,
-            rates,
-          ),
-        );
-
-        const assetsValue = categories.reduce(
-          (sum, category) => sum + category.totalValue,
-          0,
-        );
-        const costValue = categories.reduce(
-          (sum, category) =>
-            sum + category.totalValue - category.profitCurrency,
-          0,
-        );
-        const profitCurrency = categories.reduce(
-          (sum, category) => sum + category.profitCurrency,
-          0,
-        );
-
-        return {
-          id: String(snapshot.wallet.id),
-          walletId: snapshot.wallet.id,
-          name: snapshot.wallet.name,
-          currency: snapshot.wallet.currency,
-          currencySymbol: currencySymbol(snapshot.wallet.currency),
-          cashBalance: snapshot.wallet.balance,
-          totalValue: snapshot.wallet.balance + assetsValue,
-          profitCurrency,
-          profitPercent: costValue > 0 ? (profitCurrency / costValue) * 100 : 0,
-          categories,
-        };
-      });
-
-      if (requestId.current === currentRequest) {
-        setPortfolios(next);
-      }
-      return next;
-    } catch (error) {
-      console.error("Nie udało się wczytać portfeli:", error);
-      if (requestId.current === currentRequest) {
-        setPortfolios([]);
-      }
-      return [];
-    } finally {
-      if (requestId.current === currentRequest) {
-        setLoading(false);
-      }
-    }
-  }, [activeAccount, rates]);
+    },
+    [activeAccount, rates],
+  );
 
   useEffect(() => {
     const timer = setTimeout(() => {
       void load();
     }, 0);
     return () => clearTimeout(timer);
+  }, [load]);
+
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const unsubscribe = subscribeQuoteDetails(() => {
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => {
+        timer = null;
+        void load({ background: true });
+      }, 150);
+    });
+
+    return () => {
+      unsubscribe();
+      if (timer) clearTimeout(timer);
+    };
   }, [load]);
 
   useEffect(() => {

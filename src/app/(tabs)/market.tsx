@@ -58,6 +58,7 @@ import {
   type MarketTabKey,
 } from "../../marketTabs";
 import { NOTIFICATION_GROUPS, notify } from "../../notificationBus";
+import { useQuoteDetailsVersion } from "../../quotes";
 import { useTheme } from "../../theme";
 import { useKeyboardShortcut } from "../../useKeyboardShortcut";
 import { useLayoutMode } from "../../useLayoutMode";
@@ -91,6 +92,7 @@ export default function MarketScreen() {
   const blurTargetRef = useRef<ComponentRef<typeof View>>(null);
   const scrollNav = useScrollAwareNavigation();
   const { instruments: watchlistInstruments } = useWatchlist();
+  useQuoteDetailsVersion();
 
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
@@ -690,7 +692,9 @@ export default function MarketScreen() {
                   <View>
                     {currentInstruments.map((stock, index) => {
                       const key = quoteKey(stock.symbol, stock.exchange);
-                      const quote = quotes[key];
+                      const quote =
+                        getCachedQuoteDetails(stock.symbol, stock.exchange) ??
+                        quotes[key];
 
                       return (
                         <View key={key} nativeID={`market-row-${stock.symbol}`}>

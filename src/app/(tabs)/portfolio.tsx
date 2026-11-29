@@ -29,6 +29,7 @@ import {
   createCategory,
   createWallet,
   depositToWallet,
+  MAX_WALLETS_PER_ACCOUNT,
   transferBetweenWallets,
   withdrawFromWallet,
 } from "../../database/database";
@@ -55,6 +56,8 @@ export default function PortfolioScreen() {
 
   const [pillarSheetOpen, setPillarSheetOpen] = useState(false);
   const [addPortfolioSheetOpen, setAddPortfolioSheetOpen] = useState(false);
+  const [creatingPortfolio, setCreatingPortfolio] = useState(false);
+  const creatingPortfolioRef = useRef(false);
   const [cashSheetOpen, setCashSheetOpen] = useState(false);
   const [selectedCategoryId, setSelectedCategoryId] = useState<number | null>(
     null,
@@ -71,7 +74,8 @@ export default function PortfolioScreen() {
 
   const activePillars = activePortfolio?.categories ?? [];
   const hasMultiplePortfolios = portfolios.length > 1;
-  const isAddDisabled = portfolios.length >= 5;
+  const isAddDisabled =
+    portfolios.length >= MAX_WALLETS_PER_ACCOUNT || creatingPortfolio;
   const userId = activeAccount?.id ?? 1;
 
   const selectedCategory =
@@ -132,6 +136,20 @@ export default function PortfolioScreen() {
   };
 
   const handleCreatePortfolio = async (input: AddPortfolioInput) => {
+    if (creatingPortfolioRef.current) return;
+    if (portfolios.length >= MAX_WALLETS_PER_ACCOUNT) {
+      notify({
+        variant: "info",
+        title: "Limit osiągnięty",
+        category: NOTIFICATION_GROUPS.portfolio,
+        message: `Maksymalna liczba portfeli (${MAX_WALLETS_PER_ACCOUNT}) została osiągnięta.`,
+      });
+      return;
+    }
+
+    creatingPortfolioRef.current = true;
+    setCreatingPortfolio(true);
+
     try {
       const wallet = await createWallet(userId, {
         name: input.name,
@@ -168,6 +186,9 @@ export default function PortfolioScreen() {
             ? error.message
             : "Spróbuj ponownie za chwilę.",
       });
+    } finally {
+      creatingPortfolioRef.current = false;
+      setCreatingPortfolio(false);
     }
   };
 
@@ -412,6 +433,7 @@ export default function PortfolioScreen() {
         <AddPortfolioSheet
           onClose={() => setAddPortfolioSheetOpen(false)}
           onAdd={handleCreatePortfolio}
+          submitting={creatingPortfolio}
         />
       )}
 

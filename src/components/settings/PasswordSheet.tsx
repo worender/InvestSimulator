@@ -1,5 +1,5 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Pressable,
@@ -7,6 +7,7 @@ import {
   Text,
   TextInput,
   View,
+  type TextInputInstance,
 } from "react-native";
 import {
   hasPassword,
@@ -15,7 +16,7 @@ import {
 } from "../../database/passwords";
 import { NOTIFICATION_GROUPS, notify } from "../../notificationBus";
 import { useTheme } from "../../theme";
-import { SettingsSheet } from "./SettingsSheet";
+import { SettingsSheet, useSettingsSheetKeyboard } from "./SettingsSheet";
 
 type PasswordSheetProps = {
   userId: number;
@@ -37,6 +38,8 @@ function PasswordField({
   placeholder,
 }: PasswordFieldProps) {
   const { colors } = useTheme();
+  const { scrollToInput } = useSettingsSheetKeyboard();
+  const inputRef = useRef<TextInputInstance | null>(null);
   const [visible, setVisible] = useState(false);
 
   return (
@@ -55,6 +58,8 @@ function PasswordField({
       >
         <Ionicons name="lock-closed-outline" size={17} color={colors.accent} />
         <TextInput
+          ref={inputRef}
+          onFocus={() => scrollToInput(inputRef.current)}
           value={value}
           onChangeText={onChangeText}
           placeholder={placeholder}
