@@ -5,7 +5,6 @@ import {
   Pressable,
   StyleSheet,
   Text,
-  TextInput,
   View,
 } from "react-native";
 import {
@@ -15,6 +14,7 @@ import {
 } from "../../database/passwords";
 import { NOTIFICATION_GROUPS, notify } from "../../notificationBus";
 import { useTheme } from "../../theme";
+import { PasswordField } from "./PasswordField";
 import { SettingsSheet } from "./SettingsSheet";
 
 type PasswordSheetProps = {
@@ -22,63 +22,6 @@ type PasswordSheetProps = {
   onClose: () => void;
   onSaved?: () => void;
 };
-
-type PasswordFieldProps = {
-  label: string;
-  value: string;
-  onChangeText: (value: string) => void;
-  placeholder: string;
-};
-
-function PasswordField({
-  label,
-  value,
-  onChangeText,
-  placeholder,
-}: PasswordFieldProps) {
-  const { colors } = useTheme();
-  const [visible, setVisible] = useState(false);
-
-  return (
-    <View style={styles.fieldBlock}>
-      <Text style={[styles.fieldLabel, { color: colors.textMuted }]}>
-        {label}
-      </Text>
-      <View
-        style={[
-          styles.inputWrap,
-          {
-            backgroundColor: colors.surfaceMutedGlass,
-            borderColor: colors.borderGlass,
-          },
-        ]}
-      >
-        <Ionicons name="lock-closed-outline" size={17} color={colors.accent} />
-        <TextInput
-          value={value}
-          onChangeText={onChangeText}
-          placeholder={placeholder}
-          placeholderTextColor={colors.textMuted}
-          secureTextEntry={!visible}
-          autoCapitalize="none"
-          autoCorrect={false}
-          style={[styles.input, { color: colors.text }]}
-        />
-        <Pressable
-          onPress={() => setVisible((current) => !current)}
-          hitSlop={8}
-          accessibilityLabel={visible ? "Ukryj hasło" : "Pokaż hasło"}
-        >
-          <Ionicons
-            name={visible ? "eye-off-outline" : "eye-outline"}
-            size={18}
-            color={colors.textMuted}
-          />
-        </Pressable>
-      </View>
-    </View>
-  );
-}
 
 export function PasswordSheet({
   userId,
@@ -214,6 +157,7 @@ export function PasswordSheet({
             value={newPassword}
             onChangeText={setNewPassword}
             placeholder="Minimum 6 znaków"
+            isNew
           />
 
           <PasswordField
@@ -221,6 +165,7 @@ export function PasswordSheet({
             value={confirmation}
             onChangeText={setConfirmation}
             placeholder="Powtórz hasło"
+            isNew
           />
 
           <Pressable
@@ -267,24 +212,6 @@ const styles = StyleSheet.create({
     marginBottom: 18,
   },
   infoText: { flex: 1, fontSize: 12, lineHeight: 18 },
-  fieldBlock: { marginBottom: 14 },
-  fieldLabel: {
-    fontSize: 11,
-    fontWeight: "700",
-    letterSpacing: 0.4,
-    marginBottom: 7,
-    marginLeft: 2,
-  },
-  inputWrap: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 9,
-    borderWidth: 1,
-    borderRadius: 13,
-    paddingHorizontal: 12,
-    height: 48,
-  },
-  input: { flex: 1, fontSize: 14, height: 48 },
   saveButton: {
     flexDirection: "row",
     alignItems: "center",

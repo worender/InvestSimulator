@@ -10,6 +10,16 @@ async function hash(password: string, salt: string): Promise<string> {
   );
 }
 
+// Na platformach bez bezpiecznego magazynu (np. web) hasła nie da się zapisać,
+// więc formularze powinny wtedy ukryć opcję jego ustawienia.
+export async function isPasswordStorageAvailable(): Promise<boolean> {
+  try {
+    return await SecureStore.isAvailableAsync();
+  } catch {
+    return false;
+  }
+}
+
 export async function hasPassword(userId: number): Promise<boolean> {
   try {
     return Boolean(await SecureStore.getItemAsync(passwordKey(userId)));

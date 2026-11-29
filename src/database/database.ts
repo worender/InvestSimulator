@@ -538,61 +538,99 @@ export async function getUserProfiles(): Promise<UserProfile[]> {
   );
 }
 
+export const USERNAME_TAKEN_MESSAGE = "Konto o tej nazwie już istnieje";
+
+/// Sprawdza, czy nazwa konta jest już zajęta (bez rozróżniania wielkości liter
+/// dla znaków ASCII — COLLATE NOCASE w SQLite nie składa liter spoza ASCII).
+/// `excludeUserId` pomija wskazane konto, np. przy zmianie nazwy własnego profilu.
+export async function isUsernameTaken(
+  username: string,
+  excludeUserId?: number,
+): Promise<boolean> {
+  const validated = validateUserName(username);
+  if (excludeUserId !== undefined) validateUserId(excludeUserId);
+  const database = await getReadyDatabase();
+
+  const row = await database.getFirstAsync<{ id: number }>(
+    `SELECT id FROM users
+     WHERE username = ? COLLATE NOCASE AND id != ?
+     LIMIT 1`,
+    validated,
+    excludeUserId ?? 0,
+  );
+
+  return row !== null;
+}
+
+function isUniqueUsernameError(error: unknown): boolean {
+  return (
+    error instanceof Error &&
+    /UNIQUE constraint failed: users\.username/i.test(error.message)
+  );
+}
+
 ///Create a new user profile with the given username and optional avatar URI. Returns the created UserProfile.
 export async function createUserProfile(input: {
   username: string;
   avatar_uri?: string | null;
 }): Promise<UserProfile> {
-  if (!input.username) throw new Error("Nazwa konta jest wymagana");
-
-  const username = validateUserName(input.username);
+  const username = validateUserName(input.username ?? "");
   const avatar_uri = input.avatar_uri
     ? validateAvatarUrl(input.avatar_uri)
     : null;
   const database = await getReadyDatabase();
-  console.log("Tworzenie profilu użytkownika:", username, avatar_uri);
+
+  if (await isUsernameTaken(username)) {
+    throw new Error(USERNAME_TAKEN_MESSAGE);
+  }
 
   let userId: number = 0;
 
-  await database.withTransactionAsync(async () => {
-    const result = await database.runAsync(
-      `INSERT INTO users (username, avatar_uri, created_at)
-       VALUES (?, ?, ?)`,
-      username,
-      avatar_uri ?? null,
-      Date.now(),
-    );
+  try {
+    await database.withTransactionAsync(async () => {
+      const result = await database.runAsync(
+        `INSERT INTO users (username, avatar_uri, created_at)
+         VALUES (?, ?, ?)`,
+        username,
+        avatar_uri ?? null,
+        Date.now(),
+      );
 
-    userId = result.lastInsertRowId;
+      userId = result.lastInsertRowId;
 
-    await database.runAsync(
-      `INSERT INTO wallet (id_user, balance, name, currency, icon)
-       VALUES (?, ?, ?, ?, ?)`,
-      userId,
-      10000,
-      "Główny portfel",
-      "PLN",
-      "wallet-outline",
-    );
+      await database.runAsync(
+        `INSERT INTO wallet (id_user, balance, name, currency, icon)
+         VALUES (?, ?, ?, ?, ?)`,
+        userId,
+        10000,
+        "Główny portfel",
+        "PLN",
+        "wallet-outline",
+      );
 
-    await database.runAsync(
-      `INSERT INTO settings
-       (user_id, dark_mode, color_mode, multi_currency, font_size,
-        biometric_enabled, currency)
-       VALUES (?, 1, 'default', 0, 'medium', 0, 'PLN')`,
-      userId,
-    );
+      await database.runAsync(
+        `INSERT INTO settings
+         (user_id, dark_mode, color_mode, multi_currency, font_size,
+          biometric_enabled, currency)
+         VALUES (?, 1, 'default', 0, 'medium', 0, 'PLN')`,
+        userId,
+      );
 
-    await database.runAsync(
-      `INSERT INTO notification_settings
-       (user_id, notifications_enabled, push_notifications_enabled,
-        portfolio, market, news, transactions, reminders)
-       VALUES (?, 0, 0, 0, 0, 0, 0, 0)`,
-      userId,
-    );
+      await database.runAsync(
+        `INSERT INTO notification_settings
+         (user_id, notifications_enabled, push_notifications_enabled,
+          portfolio, market, news, transactions, reminders)
+         VALUES (?, 0, 0, 0, 0, 0, 0, 0)`,
+        userId,
+      );
 
-    // return userId;
-  });
+      // return userId;
+    });
+  } catch (error) {
+    // Zabezpieczenie na wypadek wyścigu między sprawdzeniem a INSERT-em.
+    if (isUniqueUsernameError(error)) throw new Error(USERNAME_TAKEN_MESSAGE);
+    throw error;
+  }
 
   const profile = await getUserProfile(userId);
 
@@ -627,14 +665,26 @@ export async function updateUserProfile(
     avatarUri: validatedAvatarUrl,
   };
 
-  await database.runAsync(
-    `UPDATE users
-     SET username = ?, avatar_uri = ?
-     WHERE id = ?`,
-    next.username,
-    next.avatarUri,
-    userId,
-  );
+  if (
+    changes.username !== undefined &&
+    (await isUsernameTaken(validatedUserName, userId))
+  ) {
+    throw new Error(USERNAME_TAKEN_MESSAGE);
+  }
+
+  try {
+    await database.runAsync(
+      `UPDATE users
+       SET username = ?, avatar_uri = ?
+       WHERE id = ?`,
+      next.username,
+      next.avatarUri,
+      userId,
+    );
+  } catch (error) {
+    if (isUniqueUsernameError(error)) throw new Error(USERNAME_TAKEN_MESSAGE);
+    throw error;
+  }
 
   const profile = await getUserProfile(userId);
 
@@ -643,6 +693,66 @@ export async function updateUserProfile(
   }
 
   return profile;
+}
+
+export const LAST_ACCOUNT_MESSAGE = "Nie można usunąć jedynego konta";
+
+/// Usuwa konto razem ze wszystkimi jego danymi w jednej transakcji.
+/// Klucze obce nie mają ON DELETE CASCADE, więc tabele zależne czyścimy ręcznie
+/// — od najgłębszych (pozycje) do samego wiersza w `users`.
+/// Ostatniego konta nie można usunąć — aplikacja zawsze potrzebuje aktywnego profilu.
+export async function deleteUserProfile(userId: number): Promise<void> {
+  validateUserId(userId);
+  const database = await getReadyDatabase();
+
+  await database.withTransactionAsync(async () => {
+    const user = await database.getFirstAsync<{ id: number }>(
+      `SELECT id FROM users WHERE id = ?`,
+      userId,
+    );
+    if (!user) throw new Error("Nie znaleziono konta");
+
+    const count = await database.getFirstAsync<{ total: number }>(
+      `SELECT COUNT(*) AS total FROM users`,
+    );
+    if ((count?.total ?? 0) <= 1) throw new Error(LAST_ACCOUNT_MESSAGE);
+
+    const userWallets = `SELECT id FROM wallet WHERE id_user = ?`;
+
+    await database.runAsync(
+      `DELETE FROM positions
+       WHERE category_id IN (
+         SELECT id FROM category_assets WHERE wallet_id IN (${userWallets})
+       )`,
+      userId,
+    );
+    await database.runAsync(
+      `DELETE FROM category_assets WHERE wallet_id IN (${userWallets})`,
+      userId,
+    );
+    await database.runAsync(
+      `DELETE FROM transactions WHERE id_wallet IN (${userWallets})`,
+      userId,
+    );
+    await database.runAsync(
+      `DELETE FROM portfolio_snapshots WHERE wallet_id IN (${userWallets})`,
+      userId,
+    );
+    await database.runAsync(`DELETE FROM wallet WHERE id_user = ?`, userId);
+
+    for (const table of [
+      "favorite_assets",
+      "notification_settings",
+      "settings",
+      "custom_accent_colors",
+      "saved_article",
+    ]) {
+      // Nazwy tabel pochodzą ze stałej listy powyżej, nie od użytkownika.
+      await database.runAsync(`DELETE FROM ${table} WHERE user_id = ?`, userId);
+    }
+
+    await database.runAsync(`DELETE FROM users WHERE id = ?`, userId);
+  });
 }
 
 export async function updateSettings(

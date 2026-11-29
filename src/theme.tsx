@@ -23,6 +23,7 @@ import {
 import {
   addCustomAccentColor,
   createUserProfile,
+  deleteUserProfile,
   getCustomAccentColors,
   getNotificationSettings,
   getSettings,
@@ -43,6 +44,7 @@ import {
   setDisplayCurrencyState,
   type ExchangeRates,
 } from "./displayCurrency";
+import { clearPassword, hasPassword, setPassword } from "./database/passwords";
 import { setGlobalFontScale } from "./fontScale";
 import { NOTIFICATION_GROUPS, notify } from "./notificationBus";
 import {
@@ -190,13 +192,23 @@ type ThemeContextValue = {
   accounts: UserProfile[];
   activeAccount: UserProfile | null;
   switchAccount: (userId: number) => Promise<void>;
+  /**
+   * Tworzy konto (opcjonalnie z hasłem) i ustawia je jako aktywne.
+   * Rzuca błąd, jeśli konta nie udało się utworzyć — wywołujący pokazuje go w formularzu.
+   */
   addAccount: (input: {
     username: string;
     avatarUri?: string | null;
-  }) => Promise<UserProfile | null>;
+    password?: string | null;
+  }) => Promise<UserProfile>;
   updateAccount: (
     changes: Parameters<typeof updateUserProfile>[0],
   ) => Promise<boolean | undefined>;
+  /**
+   * Usuwa konto wraz z danymi i hasłem. Po usunięciu aktywnego konta przełącza
+   * na pierwsze pozostałe. Rzuca błąd (np. przy próbie usunięcia ostatniego konta).
+   */
+  deleteAccount: (userId: number) => Promise<void>;
   reloadAccounts: () => Promise<void>;
   notificationsEnabled: boolean;
   setNotificationsEnabled: (enabled: boolean) => Promise<void>;
@@ -281,6 +293,46 @@ export function ThemeProvider({ children }: PropsWithChildren) {
     [],
   );
 
+  // Numer ostatniego wczytania konta — przy szybkim przełączaniu kont starsze,
+  // wolniejsze odczyty z bazy nie nadpiszą ustawień nowszego konta.
+  const accountLoadRequest = useRef(0);
+
+  // Wczytuje i stosuje wszystko, co należy do konta: profil, motyw, kolor,
+  // walutę, czcionkę, powiadomienia i listę własnych kolorów.
+  const loadAccountState = useCallback(
+    async (profile: UserProfile) => {
+      const requestId = accountLoadRequest.current + 1;
+      accountLoadRequest.current = requestId;
+      applyProfile(profile);
+
+      const settings = await getSettings(profile.id);
+      const notificationSettings = await getNotificationSettings(profile.id);
+      let savedCustomAccents = await getCustomAccentColors(profile.id);
+
+      // Kolory wybrane przed wprowadzeniem listy własnych kolorów nie
+      // miały wpisu w tabeli — dopisujemy aktywny kolor, aby nie zniknął.
+      const activeAccent = settings
+        ? normalizeHexColor(settings.color_mode)
+        : null;
+      if (
+        activeAccent &&
+        savedCustomAccents.length < MAX_CUSTOM_ACCENTS &&
+        !savedCustomAccents.some((item) => item.color === activeAccent)
+      ) {
+        savedCustomAccents = [
+          ...savedCustomAccents,
+          await addCustomAccentColor(profile.id, activeAccent),
+        ];
+      }
+
+      if (accountLoadRequest.current !== requestId) return;
+      if (settings) applySettings(settings);
+      if (notificationSettings) applyNotificationSettings(notificationSettings);
+      setCustomAccents(savedCustomAccents);
+    },
+    [applyNotificationSettings, applyProfile, applySettings],
+  );
+
   const refreshRates = useCallback(async () => {
     const requestId = rateRequest.current + 1;
     rateRequest.current = requestId;
@@ -326,37 +378,7 @@ export function ThemeProvider({ children }: PropsWithChildren) {
         if (!active) return;
         setAccounts(profiles);
         setLoggedInState(logged);
-        if (profile) {
-          applyProfile(profile);
-
-          const settings = await getSettings(profile.id);
-          const notificationSettings = await getNotificationSettings(
-            profile.id,
-          );
-          let savedCustomAccents = await getCustomAccentColors(profile.id);
-
-          // Kolory wybrane przed wprowadzeniem listy własnych kolorów nie
-          // miały wpisu w tabeli — dopisujemy aktywny kolor, aby nie zniknął.
-          const activeAccent = settings
-            ? normalizeHexColor(settings.color_mode)
-            : null;
-          if (
-            activeAccent &&
-            savedCustomAccents.length < MAX_CUSTOM_ACCENTS &&
-            !savedCustomAccents.some((item) => item.color === activeAccent)
-          ) {
-            savedCustomAccents = [
-              ...savedCustomAccents,
-              await addCustomAccentColor(profile.id, activeAccent),
-            ];
-          }
-
-          if (!active) return;
-          if (settings) applySettings(settings);
-          if (notificationSettings)
-            applyNotificationSettings(notificationSettings);
-          setCustomAccents(savedCustomAccents);
-        }
+        if (profile) await loadAccountState(profile);
       } catch (error) {
         console.error("Nie udało się wczytać profilu z SQLite:", error);
       }
@@ -369,7 +391,7 @@ export function ThemeProvider({ children }: PropsWithChildren) {
     return () => {
       active = false;
     };
-  }, [applyNotificationSettings, applyProfile, applySettings, refreshRates]);
+  }, [loadAccountState, refreshRates]);
 
   const reloadAccounts = useCallback(async () => {
     const profiles = await getUserProfiles();
@@ -381,41 +403,46 @@ export function ThemeProvider({ children }: PropsWithChildren) {
     async (userId: number) => {
       const profile = await getUserProfile(userId);
       if (!profile) return;
-      setActiveAccountId(userId);
-      applyProfile(profile);
-      setCustomAccents(await getCustomAccentColors(userId));
+      await setActiveAccountId(userId);
+      await loadAccountState(profile);
     },
-    [applyProfile],
+    [loadAccountState],
   );
 
   const addAccount = useCallback(
-    async (input: { username: string; avatarUri?: string | null }) => {
-      try {
-        const profile = await createUserProfile({
-          username: input.username,
-          avatar_uri: input.avatarUri ?? null,
-        });
-        const profiles = await getUserProfiles();
-        setAccounts(profiles);
-        setActiveAccountId(profile.id);
-        applyProfile(profile);
-        setCustomAccents([]);
-        return profile;
-      } catch (error) {
-        notify({
-          variant: "error",
-          title: "Nie udało się utworzyć konta",
-          category: NOTIFICATION_GROUPS.account,
-          message:
-            error instanceof Error
-              ? error.message
-              : "Spróbuj ponownie za chwilę.",
-        });
+    async (input: {
+      username: string;
+      avatarUri?: string | null;
+      password?: string | null;
+    }) => {
+      const profile = await createUserProfile({
+        username: input.username,
+        avatar_uri: input.avatarUri ?? null,
+      });
 
-        return null;
+      if (input.password) {
+        try {
+          await setPassword(profile.id, input.password);
+        } catch {
+          // Konto już istnieje, więc nie cofamy jego utworzenia — informujemy
+          // tylko, że hasło trzeba ustawić ponownie w ustawieniach.
+          notify({
+            variant: "warning",
+            title: "Nie udało się zapisać hasła",
+            category: NOTIFICATION_GROUPS.account,
+            message:
+              "Konto zostało utworzone bez hasła. Ustaw je w sekcji Konto.",
+          });
+        }
       }
+
+      const profiles = await getUserProfiles();
+      setAccounts(profiles);
+      await setActiveAccountId(profile.id);
+      await loadAccountState(profile);
+      return profile;
     },
-    [applyProfile],
+    [loadAccountState],
   );
 
   const updateAccount = useCallback(
@@ -442,6 +469,28 @@ export function ThemeProvider({ children }: PropsWithChildren) {
       }
     },
     [activeAccount, applyProfile],
+  );
+
+  const deleteAccount = useCallback(
+    async (userId: number) => {
+      await deleteUserProfile(userId);
+      await clearPassword(userId);
+
+      const profiles = await getUserProfiles();
+      setAccounts(profiles);
+
+      const next = profiles[0];
+      if (activeAccount?.id === userId && next) {
+        await switchAccount(next.id);
+        // Nie wpuszczamy bez hasła na konto, które jest nim chronione —
+        // wtedy wracamy do ekranu logowania.
+        if (await hasPassword(next.id)) {
+          setLoggedInState(false);
+          await setLoggedIn(false);
+        }
+      }
+    },
+    [activeAccount, switchAccount],
   );
 
   const requireAccount = () => {
@@ -657,6 +706,7 @@ export function ThemeProvider({ children }: PropsWithChildren) {
       activeAccount,
       switchAccount,
       addAccount,
+      deleteAccount,
       updateAccount,
       reloadAccounts,
       notificationsEnabled,
@@ -679,6 +729,7 @@ export function ThemeProvider({ children }: PropsWithChildren) {
     [
       accent,
       addAccount,
+      deleteAccount,
       addCustomAccent,
       accounts,
       activeAccount,

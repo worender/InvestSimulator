@@ -8,6 +8,8 @@ import {
   TextInput,
   View,
 } from "react-native";
+import { USERNAME_MAX_LENGTH } from "../../database/checkSecurityParam";
+import { NOTIFICATION_GROUPS, notify } from "../../notificationBus";
 import { pickAvatar } from "../../settings/avatars";
 import { useTheme } from "../../theme";
 import { AccountAvatar } from "./AccountAvatar";
@@ -38,8 +40,17 @@ export function AccountFormSheet({
   const [saving, setSaving] = useState(false);
 
   const chooseAvatar = async () => {
-    const picked = await pickAvatar();
-    if (picked) setAvatarUri(picked);
+    try {
+      const picked = await pickAvatar();
+      if (picked) setAvatarUri(picked);
+    } catch {
+      notify({
+        variant: "error",
+        title: "Nie udało się wczytać zdjęcia",
+        category: NOTIFICATION_GROUPS.account,
+        message: "Spróbuj wybrać inny plik (PNG, JPG lub WebP).",
+      });
+    }
   };
 
   const save = async () => {
@@ -63,7 +74,12 @@ export function AccountFormSheet({
       onClose={onClose}
     >
       <View style={styles.avatarBlock}>
-        <AccountAvatar uri={avatarUri} name={name || "Konto"} size={88} accentBorder />
+        <AccountAvatar
+          uri={avatarUri}
+          name={name || "Konto"}
+          size={88}
+          accentBorder
+        />
         <View style={styles.avatarActions}>
           <Pressable
             onPress={chooseAvatar}
@@ -119,7 +135,7 @@ export function AccountFormSheet({
         onChangeText={setName}
         placeholder="np. Konto inwestora"
         placeholderTextColor={colors.textMuted}
-        maxLength={32}
+        maxLength={USERNAME_MAX_LENGTH}
         autoCorrect={false}
         style={[
           styles.input,

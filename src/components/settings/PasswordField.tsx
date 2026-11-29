@@ -1,0 +1,100 @@
+import Ionicons from "@expo/vector-icons/Ionicons";
+import { useState } from "react";
+import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { useTheme } from "../../theme";
+
+type PasswordFieldProps = {
+  label: string;
+  value: string;
+  onChangeText: (value: string) => void;
+  placeholder: string;
+  /** Komunikat błędu wyświetlany pod polem; podświetla też obramowanie. */
+  error?: string | null;
+  /** `true` dla pól ustawiających nowe hasło — podpowiada menedżerom haseł. */
+  isNew?: boolean;
+  onSubmitEditing?: () => void;
+};
+
+// Pole hasła z przyciskiem pokaż/ukryj, wspólne dla arkusza hasła i panelu zakładania konta.
+export function PasswordField({
+  label,
+  value,
+  onChangeText,
+  placeholder,
+  error,
+  isNew = false,
+  onSubmitEditing,
+}: PasswordFieldProps) {
+  const { colors } = useTheme();
+  const [visible, setVisible] = useState(false);
+
+  return (
+    <View style={styles.fieldBlock}>
+      <Text style={[styles.fieldLabel, { color: colors.textMuted }]}>
+        {label}
+      </Text>
+      <View
+        style={[
+          styles.inputWrap,
+          {
+            backgroundColor: colors.surfaceMutedGlass,
+            borderColor: error ? colors.negative : colors.borderGlass,
+          },
+        ]}
+      >
+        <Ionicons name="lock-closed-outline" size={17} color={colors.accent} />
+        <TextInput
+          value={value}
+          onChangeText={onChangeText}
+          placeholder={placeholder}
+          placeholderTextColor={colors.textMuted}
+          secureTextEntry={!visible}
+          autoCapitalize="none"
+          autoCorrect={false}
+          autoComplete={isNew ? "new-password" : "current-password"}
+          textContentType={isNew ? "newPassword" : "password"}
+          accessibilityLabel={label}
+          onSubmitEditing={onSubmitEditing}
+          style={[styles.input, { color: colors.text }]}
+        />
+        <Pressable
+          onPress={() => setVisible((current) => !current)}
+          hitSlop={8}
+          accessibilityRole="button"
+          accessibilityLabel={visible ? "Ukryj hasło" : "Pokaż hasło"}
+        >
+          <Ionicons
+            name={visible ? "eye-off-outline" : "eye-outline"}
+            size={18}
+            color={colors.textMuted}
+          />
+        </Pressable>
+      </View>
+      {error ? (
+        <Text style={[styles.error, { color: colors.negative }]}>{error}</Text>
+      ) : null}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  fieldBlock: { marginBottom: 14 },
+  fieldLabel: {
+    fontSize: 11,
+    fontWeight: "700",
+    letterSpacing: 0.4,
+    marginBottom: 7,
+    marginLeft: 2,
+  },
+  inputWrap: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 9,
+    borderWidth: 1,
+    borderRadius: 13,
+    paddingHorizontal: 12,
+    height: 48,
+  },
+  input: { flex: 1, fontSize: 14, height: 48 },
+  error: { fontSize: 11, fontWeight: "600", marginTop: 6, marginLeft: 2 },
+});

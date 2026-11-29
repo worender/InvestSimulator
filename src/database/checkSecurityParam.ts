@@ -13,18 +13,49 @@ export function normalizeAndValidateSymbol(value: string): string {
   return symbol;
 }
 
+// Wspólne limity dla formularzy kont i walidacji w bazie danych.
+export const USERNAME_MAX_LENGTH = 30;
+export const PASSWORD_MIN_LENGTH = 6;
+export const PASSWORD_MAX_LENGTH = 64;
+
+// Polskie litery wypisane jawnie zamiast \p{L}, żeby nie zależeć od obsługi
+// Unicode property escapes w silniku JS.
+const USERNAME_PATTERN = /^[a-zA-Z0-9ąćęłńóśźżĄĆĘŁŃÓŚŹŻ._ -]+$/;
+
 export function validateUserName(value: string): string {
   const userName = value.trim();
 
-  if (userName.length === 0 || userName.length > 30) {
-    throw new Error("Nieprawidłowa nazwa użytkownika");
-  } else if (!/^[a-zA-Z0-9._ -]+$/.test(userName)) {
+  if (userName.length === 0) {
+    throw new Error("Nazwa konta jest wymagana");
+  } else if (userName.length > USERNAME_MAX_LENGTH) {
     throw new Error(
-      "Nazwa użytkownika może zawierać tylko litery, cyfry, kropki, podkreślenia i myślniki",
+      `Nazwa konta może mieć maksymalnie ${USERNAME_MAX_LENGTH} znaków`,
+    );
+  } else if (!USERNAME_PATTERN.test(userName)) {
+    throw new Error(
+      "Nazwa użytkownika może zawierać tylko litery, cyfry, spacje, kropki, podkreślenia i myślniki",
     );
   }
 
   return userName;
+}
+
+// Hasło nie jest przycinane — spacje na początku i końcu są jego częścią.
+export function validateNewPassword(
+  password: string,
+  confirmation: string,
+): string {
+  if (password.length < PASSWORD_MIN_LENGTH) {
+    throw new Error(
+      `Hasło musi mieć co najmniej ${PASSWORD_MIN_LENGTH} znaków`,
+    );
+  } else if (password.length > PASSWORD_MAX_LENGTH) {
+    throw new Error(`Hasło może mieć maksymalnie ${PASSWORD_MAX_LENGTH} znaki`);
+  } else if (password !== confirmation) {
+    throw new Error("Hasła nie są takie same");
+  }
+
+  return password;
 }
 
 export function validateWalletName(value: string): string {
@@ -41,8 +72,26 @@ export function validateWalletName(value: string): string {
   return userName;
 }
 
+// Na webie avatar jest zmniejszany do 256×256 i zapisywany bezpośrednio w bazie
+// jako data URL (adres `blob:` z przeglądarki wygasa po odświeżeniu strony).
+// Limit ~300 KB z dużym zapasem mieści taki obrazek, a blokuje zapis pełnych zdjęć.
+export const AVATAR_DATA_URL_MAX_LENGTH = 300_000;
+const AVATAR_DATA_URL_PATTERN =
+  /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/;
+
 export function validateAvatarUrl(value: string): string {
   const avatarUrl = value.trim();
+
+  if (avatarUrl.startsWith("data:")) {
+    if (avatarUrl.length > AVATAR_DATA_URL_MAX_LENGTH) {
+      throw new Error("Zdjęcie jest za duże");
+    }
+    if (!AVATAR_DATA_URL_PATTERN.test(avatarUrl)) {
+      throw new Error("Nieobsługiwany typ adresu zdjęcia");
+    }
+    return avatarUrl;
+  }
+
   const allowedProtocols = ["http:", "https:", "file:", "content:"];
 
   if (avatarUrl.length === 0 || avatarUrl.length > 500) {
