@@ -206,6 +206,18 @@ export function validateId(value: number, label: string): number {
 }
 
 /**
+ * Sprawdza, czy liczba jest dodatnią liczbą całkowitą (np. licznik).
+ *
+ * @param value Sprawdzana liczba.
+ * @returns Ta sama liczba.
+ * @throws Gdy liczba nie jest dodatnią liczbą całkowitą (patrz {@link validateId}).
+ */
+export function validateNumberPositiveInteger(value: number): number {
+  validateId(value, "liczba całkowita dodatnia");
+  return value;
+}
+
+/**
  * Sprawdza identyfikator użytkownika (patrz {@link validateId}).
  *
  * @param value Identyfikator użytkownika.

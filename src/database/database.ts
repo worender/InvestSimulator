@@ -34,6 +34,7 @@ import {
   validateWalletId,
   validateWalletName,
   validateBoolean,
+  validateNumberPositiveInteger,
 } from "./checkSecurityParam";
 import { acquireDbLock } from "./dbLock";
 import {
@@ -2000,6 +2001,32 @@ export async function getFavoriteAssets(
 }
 
 /**
+ * Pobiera wpis aktywa użytkownika o podanym symbolu.
+ *
+ * @param userId Identyfikator użytkownika.
+ * @param symbol Symbol aktywa (normalizowany jak w {@link normalizeAndValidateSymbol}).
+ * @returns Wpis aktywa albo `null`, gdy symbolu nie ma na liście.
+ * @throws Gdy dane wejściowe są niepoprawne.
+ */
+export async function getFavoriteAsset(
+  userId: number,
+  symbol: string
+): Promise<FavoriteAsset | null> {
+  validateUserId(userId);
+  const normalizedSymbol = normalizeAndValidateSymbol(symbol);
+
+  const database = await getReadyDatabase();
+
+  return (
+    (await database.getFirstAsync<FavoriteAsset>(
+      `SELECT * FROM favorite_assets WHERE user_id = ? AND symbol = ?`,
+      userId,
+      normalizedSymbol
+    )) ?? null
+  );
+}
+
+/**
  * Dodaje aktywo do listy użytkownika z licznikiem ustawionym na 1.
  *
  * Nie sprawdza, czy symbol jest już na liście — przed dodaniem warto sprawdzić
@@ -2107,9 +2134,13 @@ export async function updateFavoriteAsset(
 /**
  * Zwiększa o 1 licznik odwiedzin aktywa (np. po otwarciu szczegółów instrumentu).
  *
+ * Gdy aktywa nie ma jeszcze na liście, najpierw dodaje je jako nieulubione
+ * (`favorite = 0`) przez {@link addFavoriteAsset}. Ponieważ dodanie ustawia
+ * licznik na 1, a potem jest on zwiększany, pierwsze odwiedziny dają licznik 2.
+ *
  * @param userId Identyfikator użytkownika.
  * @param symbol Symbol aktywa.
- * @throws Gdy aktywa nie ma na liście lub dane są niepoprawne.
+ * @throws Gdy dane są niepoprawne albo nie udało się dodać brakującego aktywa.
  */
 export async function addCounterToFavoriteAsset(
   userId: number,
@@ -2125,14 +2156,76 @@ export async function addCounterToFavoriteAsset(
     (asset) => asset.symbol === normalizedSymbol
   );
 
+
   if (!assetExists) {
-    throw new Error("Nie znaleziono ulubionego aktywa do aktualizacji");
+    await addFavoriteAsset(userId, normalizedSymbol, 0);
+
+    const newAsset = await getFavoriteAsset(userId, normalizedSymbol);
+    if (!newAsset) {
+      throw new Error("Nie udało się dodać nowego ulubionego aktywa");
+    }
   }
 
   await database.runAsync(
     `UPDATE favorite_assets SET counter = counter + 1 WHERE user_id = ? AND symbol = ?`,
     userId,
     normalizedSymbol
+  );
+}
+
+/**
+ * Zwraca najczęściej odwiedzane ulubione aktywa użytkownika (`favorite = 1`).
+ *
+ * @param userId Identyfikator użytkownika.
+ * @param limit Maksymalna liczba wyników (domyślnie 4).
+ * @returns Aktywa posortowane malejąco po liczniku odwiedzin, a przy remisie od najnowszego.
+ * @throws Gdy identyfikator użytkownika jest niepoprawny.
+ */
+export async function getTopFavoriteAssets(
+  userId: number,
+  limit = 4,
+): Promise<FavoriteAsset[]> {
+  validateUserId(userId);
+
+  const database = await getReadyDatabase();
+
+  return database.getAllAsync<FavoriteAsset>(
+    `SELECT *
+     FROM favorite_assets
+     WHERE user_id = ? AND favorite = 1
+     ORDER BY counter DESC, id DESC
+     LIMIT ?`,
+    userId,
+    limit,
+  );
+}
+
+/**
+ * Zwraca aktywa użytkownika do listy obserwowanych: najpierw ulubione,
+ * potem pozostałe odwiedzane, w każdej grupie według licznika odwiedzin.
+ *
+ * @param userId Identyfikator użytkownika.
+ * @param limit Maksymalna liczba wyników (domyślnie 10; dodatnia liczba całkowita).
+ * @returns Aktywa posortowane: `favorite` malejąco, licznik malejąco, od najnowszego.
+ * @throws Gdy identyfikator użytkownika lub limit są niepoprawne.
+ */
+export async function getWatchlistAssets(
+  userId: number,
+  limit = 10
+): Promise<FavoriteAsset[]> {
+  validateUserId(userId);
+  validateNumberPositiveInteger(limit);
+
+  const database = await getReadyDatabase();
+
+  return database.getAllAsync<FavoriteAsset>(
+    `SELECT *
+     FROM favorite_assets
+     WHERE user_id = ?
+     ORDER BY favorite DESC, counter DESC, id DESC
+     LIMIT ?`,
+    userId,
+    limit
   );
 }
 

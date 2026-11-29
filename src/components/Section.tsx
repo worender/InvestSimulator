@@ -4,7 +4,7 @@
  * @module src/components/Section
  */
 
-import type { PropsWithChildren } from 'react';
+import { Children, type PropsWithChildren } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { useTheme } from '../theme';
 
@@ -22,17 +22,24 @@ type SectionProps = PropsWithChildren<{
 /**
  * Sekcja z opcjonalnym nagłówkiem, używana do grupowania elementów interfejsu.
  *
+ * Puste teksty (same spacje) wśród dzieci są pomijane — w React Native tekst
+ * poza `<Text>` powoduje błąd.
+ *
  * @param props Właściwości komponentu.
  */
 export function Section({ label, first = false, children }: SectionProps) {
   const { colors } = useTheme();
+
+  const safeChildren = Children.toArray(children).filter(
+    (child) => typeof child !== 'string' || child.trim().length > 0,
+  );
 
   return (
     <View style={[styles.section, first && styles.first]}>
       {label ? (
         <Text style={[styles.label, { color: colors.textMuted }]}>{label}</Text>
       ) : null}
-      {children}
+      {safeChildren}
     </View>
   );
 }

@@ -922,6 +922,8 @@ export interface StockQuoteDetails {
   fiftyTwoWeekLow?: number;
   /** Zmiana ceny w ciągu 52 tygodni w procentach. */
   fiftyTwoWeekChangePercent?: number;
+  /** Kod giełdy notowania. */
+  exchange?: string;
 }
 
 /**

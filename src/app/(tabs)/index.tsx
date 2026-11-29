@@ -46,6 +46,7 @@ import { useKeyboardShortcut } from "../../useKeyboardShortcut";
 import { useLayoutMode } from "../../useLayoutMode";
 import { useResetOnPanelBlur } from "../../useResetOnPanelBlur";
 import { useScrollAwareNavigation } from "../../useScrollAwareNavigation";
+import { addCounterToFavoriteAsset } from "@/database/database";
 
 /**
  * Ekran „Start”.
@@ -53,7 +54,8 @@ import { useScrollAwareNavigation } from "../../useScrollAwareNavigation";
  * Sekcje: „Portfel” (`PortfolioOverviewCard`), „Obserwowane”, „Zapisane artykuły”
  * i „Warte uwagi” (`TrendCards`). W nagłówku: menu konta (`AccountMenu`)
  * i wyszukiwarka instrumentów (od 2 znaków, 300 ms po ostatnim znaku) — podczas
- * wyszukiwania wyniki zastępują sekcje. Wybór wyniku otwiera `ModalChartView`,
+ * wyszukiwania wyniki zastępują sekcje. Wybór wyniku zwiększa licznik odwiedzin
+ * aktywa (`addCounterToFavoriteAsset`) i otwiera `ModalChartView`,
  * a dane finansowe są dociągane w tle. Po opuszczeniu zakładki menu
  * i wyszukiwanie wracają do stanu początkowego.
  */
@@ -151,6 +153,17 @@ export default function Index() {
         currency: financialData?.currency || resolvedCurrency,
         financialData: financialData ?? undefined,
       });
+
+      
+
+      if (activeAccount) {
+        void addCounterToFavoriteAsset(activeAccount.id, instrument.symbol).catch(
+          (error) => console.error("Błąd zapisania aktywa:", error),
+        );
+    
+      }
+
+
     } catch (error) {
       console.error("Błąd pobierania danych finansowych:", error);
       notify({

@@ -8,10 +8,12 @@ import {
 } from "react";
 
 /**
- * Lista obserwowanych instrumentów (zakładka „Obserwowane” na ekranie rynku).
+ * Lista obserwowanych instrumentów trzymana w pamięci (kontekst React).
  *
- * Stan jest trzymany tylko w pamięci — po ponownym uruchomieniu aplikacji lista
- * wraca do wartości domyślnych (`DEFAULT_WATCHLIST`).
+ * Obserwowane instrumenty są teraz zapisywane w bazie (`favorite_assets`),
+ * a ekrany nie korzystają już z {@link useWatchlist}. Z modułu używana jest
+ * tylko lista domyślna {@link DEFAULT_WATCHLIST}; `WatchlistProvider` zostaje
+ * w głównym układzie, ale jego stan nie jest nigdzie odczytywany.
  *
  * @module src/watchlist
  */
@@ -28,8 +30,11 @@ export type WatchlistInstrument = {
   currency: string;
 };
 
-/** Instrumenty obserwowane na starcie: PKO, NVIDIA, Bitcoin i złoto. */
-const DEFAULT_WATCHLIST: WatchlistInstrument[] = [
+/**
+ * Domyślne instrumenty: PKO, NVIDIA, Bitcoin i złoto. Pokazywane, gdy konto
+ * nie ma jeszcze ulubionych ani odwiedzanych aktywów.
+ */
+export const DEFAULT_WATCHLIST: WatchlistInstrument[] = [
   {
     symbol: "PKO",
     name: "PKO Bank Polski",
