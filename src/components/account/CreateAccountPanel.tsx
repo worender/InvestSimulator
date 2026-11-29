@@ -11,11 +11,11 @@ import {
 import { USERNAME_MAX_LENGTH } from "../../database/checkSecurityParam";
 import { USERNAME_TAKEN_MESSAGE } from "../../database/database";
 import { isPasswordStorageAvailable } from "../../database/passwords";
-import { pickAvatar } from "../../settings/avatars";
 import { useTheme } from "../../theme";
 import { AccountAvatar } from "../settings/AccountAvatar";
 import { PasswordField } from "../settings/PasswordField";
 import { SettingsToggle } from "../settings/SettingsToggle";
+import { useAvatarPicker } from "../settings/useAvatarPicker";
 import {
   hasFormErrors,
   PASSWORD_PLACEHOLDER,
@@ -48,6 +48,7 @@ export function CreateAccountPanel({
   autoFocus = false,
 }: CreateAccountPanelProps) {
   const { colors } = useTheme();
+  const { pick: pickAvatar, cropper } = useAvatarPicker();
   const [name, setName] = useState("");
   const [avatarUri, setAvatarUri] = useState<string | null>(null);
   const [usePassword, setUsePassword] = useState(false);
@@ -338,6 +339,7 @@ export function CreateAccountPanel({
           </>
         )}
       </Pressable>
+      {cropper}
     </View>
   );
 }

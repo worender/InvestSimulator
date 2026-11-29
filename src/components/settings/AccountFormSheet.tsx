@@ -10,10 +10,10 @@ import {
 } from "react-native";
 import { USERNAME_MAX_LENGTH } from "../../database/checkSecurityParam";
 import { NOTIFICATION_GROUPS, notify } from "../../notificationBus";
-import { pickAvatar } from "../../settings/avatars";
 import { useTheme } from "../../theme";
 import { AccountAvatar } from "./AccountAvatar";
 import { SettingsSheet } from "./SettingsSheet";
+import { useAvatarPicker } from "./useAvatarPicker";
 
 type AccountFormSheetProps = {
   title: string;
@@ -35,6 +35,7 @@ export function AccountFormSheet({
   onSaved,
 }: AccountFormSheetProps) {
   const { colors } = useTheme();
+  const { pick: pickAvatar, cropper } = useAvatarPicker();
   const [name, setName] = useState(initialName);
   const [avatarUri, setAvatarUri] = useState<string | null>(initialAvatar);
   const [saving, setSaving] = useState(false);
@@ -174,6 +175,7 @@ export function AccountFormSheet({
           </>
         )}
       </Pressable>
+      {cropper}
     </SettingsSheet>
   );
 }

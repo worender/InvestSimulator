@@ -1,7 +1,7 @@
 import { Directory, File, Paths } from "expo-file-system";
 import * as ImagePicker from "expo-image-picker";
-import { Platform } from "react-native";
 import { AVATAR_DATA_URL_MAX_LENGTH } from "../database/checkSecurityParam";
+import type { AvatarCrop } from "./avatarCrop";
 
 /** Bok kwadratowego avatara zapisywanego na webie (px). */
 export const WEB_AVATAR_SIZE = 256;
@@ -40,14 +40,22 @@ function loadImage(uri: string): Promise<HTMLImageElement> {
 
 /**
  * Na webie picker zwraca adres `blob:`, który wygasa po odświeżeniu strony.
- * Przycinamy zdjęcie do kwadratu, zmniejszamy do {@link WEB_AVATAR_SIZE} px
- * i zwracamy data URL, który można trwale zapisać w bazie.
- * Kolejność formatów: WebP (mały, z przezroczystością) → PNG → JPEG na białym tle.
+ * Wycinamy wskazany kwadrat (domyślnie środek zdjęcia), zmniejszamy go do
+ * {@link WEB_AVATAR_SIZE} px i zwracamy data URL, który można trwale zapisać w bazie.
+ * Kolejność formatów: WebP (mały, z przezroczystością) → JPEG na białym tle.
  */
-export async function resizeAvatarForWeb(uri: string): Promise<string> {
+export async function resizeAvatarForWeb(
+  uri: string,
+  crop?: AvatarCrop,
+): Promise<string> {
   const image = await loadImage(uri);
-  const side = Math.min(image.naturalWidth, image.naturalHeight);
-  if (!side) throw new Error("Nie udało się wczytać zdjęcia");
+  const shortSide = Math.min(image.naturalWidth, image.naturalHeight);
+  if (!shortSide) throw new Error("Nie udało się wczytać zdjęcia");
+  const area = crop ?? {
+    x: (image.naturalWidth - shortSide) / 2,
+    y: (image.naturalHeight - shortSide) / 2,
+    size: shortSide,
+  };
 
   const canvas = document.createElement("canvas");
   canvas.width = WEB_AVATAR_SIZE;
@@ -58,10 +66,10 @@ export async function resizeAvatarForWeb(uri: string): Promise<string> {
   const drawCropped = () =>
     context.drawImage(
       image,
-      (image.naturalWidth - side) / 2,
-      (image.naturalHeight - side) / 2,
-      side,
-      side,
+      area.x,
+      area.y,
+      area.size,
+      area.size,
       0,
       0,
       WEB_AVATAR_SIZE,
@@ -81,7 +89,14 @@ export async function resizeAvatarForWeb(uri: string): Promise<string> {
   return canvas.toDataURL("image/jpeg", 0.85);
 }
 
-export async function pickAvatar(): Promise<string | null> {
+export type PickedImage = { uri: string; width: number; height: number };
+
+/**
+ * Otwiera galerię i zwraca wybrane zdjęcie z wymiarami (albo `null` po anulowaniu).
+ * Na telefonie systemowy edytor (`allowsEditing`) pozwala od razu wykadrować
+ * kwadrat; na webie tej opcji nie ma, więc kadr wybiera się w `AvatarCropModal`.
+ */
+export async function pickAvatarImage(): Promise<PickedImage | null> {
   const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
   if (!permission.granted) return null;
 
@@ -92,15 +107,7 @@ export async function pickAvatar(): Promise<string | null> {
     quality: 0.8,
   });
 
-  if (result.canceled || !result.assets[0]) return null;
-
-  const { uri } = result.assets[0];
-  if (Platform.OS === "web") {
-    try {
-      return await resizeAvatarForWeb(uri);
-    } finally {
-      if (uri.startsWith("blob:")) URL.revokeObjectURL(uri);
-    }
-  }
-  return persistAvatar(uri);
+  const asset = result.canceled ? null : result.assets[0];
+  if (!asset) return null;
+  return { uri: asset.uri, width: asset.width, height: asset.height };
 }

@@ -655,10 +655,13 @@ export async function updateUserProfile(
     changes.username !== undefined
       ? validateUserName(changes.username)
       : current.username;
+  // undefined = bez zmian, null = usunięcie zdjęcia, tekst = nowe zdjęcie.
   const validatedAvatarUrl =
-    changes.avatar_uri !== undefined && changes.avatar_uri !== null
-      ? validateAvatarUrl(changes.avatar_uri)
-      : current.avatar_uri;
+    changes.avatar_uri === undefined
+      ? current.avatar_uri
+      : changes.avatar_uri === null
+        ? null
+        : validateAvatarUrl(changes.avatar_uri);
 
   const next = {
     username: validatedUserName,

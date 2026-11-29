@@ -22,6 +22,7 @@ import { CreateAccountSheet } from "../../components/account/CreateAccountSheet"
 import { DeleteAccountSheet } from "../../components/account/DeleteAccountSheet";
 import { AccountFormSheet } from "../../components/settings/AccountFormSheet";
 import { AccountSwitcher } from "../../components/settings/AccountSwitcher";
+import { useAvatarPicker } from "../../components/settings/useAvatarPicker";
 import {
   ChoiceSlider,
   type ChoiceOption,
@@ -42,7 +43,6 @@ import {
 import { hasPassword } from "../../database/passwords";
 import { FALLBACK_RATES } from "../../displayCurrency";
 import { NOTIFICATION_GROUPS, notify } from "../../notificationBus";
-import { pickAvatar } from "../../settings/avatars";
 import { MAX_CUSTOM_ACCENTS } from "../../settings/color";
 import { NOTIFICATION_CATEGORY_OPTIONS } from "../../settings/notificationSettings";
 import {
@@ -118,6 +118,7 @@ export default function SettingsScreen() {
   const { isDesktop, isWeb } = useLayoutMode();
   const scrollRef = useRef<ScrollViewInstance>(null);
   const router = useRouter();
+  const { pick: pickAvatar, cropper: avatarCropper } = useAvatarPicker();
   const params = useLocalSearchParams<{
     section?: string;
     openAccounts?: string;
@@ -232,10 +233,22 @@ export default function SettingsScreen() {
   };
 
   const changeAvatar = async () => {
-    const avatarUri = await pickAvatar();
+    let avatarUri: string | null;
+    try {
+      avatarUri = await pickAvatar();
+    } catch {
+      notify({
+        variant: "error",
+        title: "Nie udało się wczytać zdjęcia",
+        category: NOTIFICATION_GROUPS.account,
+        message: "Spróbuj wybrać inny plik (PNG, JPG lub WebP).",
+      });
+      return;
+    }
     if (!avatarUri) return;
 
-    await updateAccount({ avatar_uri: avatarUri });
+    // Błąd zapisu zgłasza już updateAccount — nie pokazujemy wtedy sukcesu.
+    if (!(await updateAccount({ avatar_uri: avatarUri }))) return;
     notify({
       variant: "success",
       title: "Zdjęcie profilowe zmienione",
@@ -868,6 +881,8 @@ export default function SettingsScreen() {
           </View>
         </ScrollView>
       </BlurTargetView>
+
+      {avatarCropper}
 
       {deleteAccountOpen && activeAccount ? (
         <DeleteAccountSheet
