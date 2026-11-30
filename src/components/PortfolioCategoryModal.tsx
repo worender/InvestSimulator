@@ -13,13 +13,13 @@ import Reanimated, {
   useSharedValue,
   withTiming,
 } from "react-native-reanimated";
+import { useDisplayCurrency } from "../displayCurrency";
 import {
   type Portfolio,
   type PortfolioAssetItem,
   type PortfolioCategory,
   type TransactionHistoryItem,
 } from "../portfolio/types";
-import { useDisplayCurrency } from "../displayCurrency";
 import { useTheme } from "../theme";
 import { SettingsSheet } from "./settings/SettingsSheet";
 
@@ -392,6 +392,22 @@ export function PortfolioCategoryModal({
       </View>
 
       <View style={styles.listContent}>
+        {category.kind === "bonds" && (
+          <View
+            style={[
+              styles.bondNotice,
+              { borderBottomColor: colors.borderGlass },
+            ]}
+          >
+            <Text style={[styles.bondNoticeText, { color: colors.textMuted }]}>
+              Wartość dla tego filaru obliczana jest każdego dnia. Odsetki
+              wiążące się z obligacjami i podlegające zasadom podatkowym
+              naliczane są we wskazanych okresach naliczeniowych. Więcej
+              informacji na temat obligacji skarbowych można znaleźć w
+              szczegółach instrumentu lub na stronie obligacjeskarbowe.pl.
+            </Text>
+          </View>
+        )}
         {category.items.length > 0 ? (
           category.items.map((asset, index) => (
             <AssetRow
@@ -446,6 +462,15 @@ const styles = StyleSheet.create({
   },
   headerProfitValue: { fontSize: 22, fontWeight: "700" },
   listContent: { paddingBottom: 24 },
+  bondNotice: {
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  bondNoticeText: {
+    fontSize: 11,
+    lineHeight: 16,
+  },
   assetRow: {
     paddingHorizontal: 16,
   },

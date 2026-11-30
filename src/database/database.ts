@@ -1630,6 +1630,8 @@ export async function createTransaction(
       input.type,
       instrumentCurrency,
       wallet.currency,
+      input.symbol,
+      input.exchange,
     );
     const fee = Math.abs(totalValue - convertedGross);
     const buyPriceWallet = totalValue / quantity;

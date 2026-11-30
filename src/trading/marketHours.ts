@@ -1,3 +1,5 @@
+import { isTreasuryBond } from "../bonds";
+
 export type MarketSessionKind = "regular" | "weekdays" | "always";
 
 export interface MarketSchedule {
@@ -484,6 +486,13 @@ export function getMarketSchedule(
   const normalizedQuoteType = (quoteType ?? "").trim().toUpperCase();
   const normalizedSymbol = (symbol ?? "").trim().toUpperCase();
   const tokens = normalizedExchange.split(/[^A-Z0-9]+/).filter(Boolean);
+
+  if (
+    normalizedQuoteType === "BOND" ||
+    isTreasuryBond(symbol, exchange)
+  ) {
+    return ALWAYS;
+  }
 
   if (
     normalizedQuoteType === "CRYPTOCURRENCY" ||

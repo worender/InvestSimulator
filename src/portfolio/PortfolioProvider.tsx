@@ -14,6 +14,7 @@ import {
   subscribeQuoteDetails,
   type StockQuoteDetails,
 } from "../api/marketService";
+import { getBondAccruedUnitValue, getTreasuryBond } from "../bonds";
 import { convertCurrency, currencySymbol } from "../currency";
 import {
   getCategories,
@@ -133,8 +134,19 @@ function buildCategory(
       lots.find((lot) => lot.currency)?.currency ??
       quote?.currency ??
       walletCurrency;
-    const currentPrice =
-      quote && quote.price > 0 ? quote.price : averageBuyPrice;
+    const bond = getTreasuryBond(symbol);
+    const now = Date.now();
+    const currentPrice = bond
+      ? lots.reduce(
+          (sum, lot) =>
+            sum +
+            lot.remaining_quantity *
+              getBondAccruedUnitValue(bond, lot.opened_at, now),
+          0,
+        ) / quantity
+      : quote && quote.price > 0
+        ? quote.price
+        : averageBuyPrice;
     const totalValue = quantity * currentPrice;
     const profitCurrency = totalValue - totalCost;
     const profitPercent =

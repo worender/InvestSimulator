@@ -2,6 +2,7 @@ import {
   getStockCandles,
   getStockQuoteDetails,
 } from "../api/marketService";
+import { BOND_NOMINAL_VALUE, isTreasuryBond } from "../bonds";
 import { NOTIFICATION_GROUPS, notify } from "../notificationBus";
 import { applyTradePricing } from "../pricing";
 import {
@@ -249,8 +250,13 @@ export async function createOrder(input: CreateOrderInput): Promise<Order> {
         "BUY",
         instrumentCurrency,
         wallet.currency,
+        symbol,
+        input.exchange,
       );
-      reservedAmount = pricedValue * (1 + tolerancePercent / 100);
+      const isBond = isTreasuryBond(symbol, input.exchange);
+      reservedAmount = isBond
+        ? pricedValue
+        : pricedValue * (1 + tolerancePercent / 100);
 
       if (!Number.isFinite(reservedAmount) || reservedAmount <= 0) {
         throw new Error("Nie udało się wyliczyć kwoty rezerwacji");
@@ -499,7 +505,9 @@ export async function executeOrder(
       ? options.price !== undefined && options.price > 0
         ? { price: options.price, timestamp: now }
         : await fetchCurrentPrice(order)
-      : await fetchHistoricalOpen(order, now);
+      : isTreasuryBond(order.symbol, order.exchange)
+        ? { price: BOND_NOMINAL_VALUE, timestamp: now }
+        : await fetchHistoricalOpen(order, now);
 
     if (!execution) {
       return {
@@ -510,6 +518,7 @@ export async function executeOrder(
     }
 
     if (
+      !isTreasuryBond(order.symbol, order.exchange) &&
       !isWithinTolerance(
         order.reference_price,
         execution.price,

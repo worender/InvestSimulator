@@ -1,4 +1,5 @@
 import type { StockFinancialData } from "./api/marketService";
+import { isTreasuryBond } from "./bonds";
 import type { AssetCategoryKey } from "./portfolio/types";
 
 /**
@@ -387,6 +388,7 @@ export function resolveMarketCategory(input: {
       return isCryptoInstrument(symbol, exchange) ? "crypto" : "cfd";
   }
 
+  if (isTreasuryBond(symbol, exchange)) return "bonds";
   if (isCryptoInstrument(symbol, exchange)) return "crypto";
   if (isCfdInstrument(symbol, exchange)) return "cfd";
   return "stocks";

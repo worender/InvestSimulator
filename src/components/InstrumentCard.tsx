@@ -53,6 +53,7 @@ import {
 } from "./InstrumentDetails";
 import { StockCandleChart } from "./StockCandleChart";
 import { TradePanel } from "./TradePanel";
+import { getTreasuryBond } from "../bonds";
 
 /**
  * Typy zakładek karty instrumentu.
@@ -241,12 +242,15 @@ export function InstrumentCard({
   /**
    * Tworzy obiekt z informacjami o instrumencie do wyświetlenia w karcie.
    */
+  const activeBond = getTreasuryBond(activeSymbol);
   const instrumentInfo = {
     name: activeName,
     symbol: activeSymbol,
     exchange: activeExchange,
     categoryLabel: MARKET_CATEGORY_LABELS[marketCategory].toUpperCase(),
-    description: MARKET_INSTRUMENT_INFO[marketCategory].description,
+    description:
+      activeBond?.description ??
+      MARKET_INSTRUMENT_INFO[marketCategory].description,
     riskLevel: MARKET_INSTRUMENT_INFO[marketCategory].riskLevel,
     assetClassInfo: MARKET_INSTRUMENT_INFO[marketCategory].assetClassInfo,
   };
@@ -512,19 +516,20 @@ export function InstrumentCard({
                 >
                   {hasInstrument ? (
                     <>
-                      {/* Wykres */}
-                      <View style={styles.chartContainer}>
-                        <StockCandleChart
-                          key={`${activeSymbol}-${initialRangeIndex ?? "default"}-${initialInterval ?? "default"}`}
-                          stock={activeSymbol}
-                          title={activeName}
-                          currency={activeCurrency}
-                          exchange={activeExchange}
-                          variant="embedded"
-                          initialRangeIndex={initialRangeIndex}
-                          initialInterval={initialInterval}
-                        />
-                      </View>
+                      {!activeBond && (
+                        <View style={styles.chartContainer}>
+                          <StockCandleChart
+                            key={`${activeSymbol}-${initialRangeIndex ?? "default"}-${initialInterval ?? "default"}`}
+                            stock={activeSymbol}
+                            title={activeName}
+                            currency={activeCurrency}
+                            exchange={activeExchange}
+                            variant="embedded"
+                            initialRangeIndex={initialRangeIndex}
+                            initialInterval={initialInterval}
+                          />
+                        </View>
+                      )}
 
                       <TradePanel
                         key={activeSymbol}
