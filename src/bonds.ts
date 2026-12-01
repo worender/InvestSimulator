@@ -35,13 +35,10 @@ export interface TreasuryBond {
 const EARLY_REDEMPTION_TIMING =
   "Dyspozycję przedterminowego wykupu można złożyć po upływie siedmiu dni kalendarzowych od dnia zakupu i nie później niż dwadzieścia dni kalendarzowych przed dniem wykupu, z wyłączeniem dnia ustalenia praw do odsetek. Wypłata następuje po upływie pięciu dni roboczych od złożenia dyspozycji, a odsetki naliczane są do piątego dnia roboczego po jej złożeniu.";
 
-const REDEMPTION_CHANNELS =
-  "Dyspozycję można złożyć w oddziałach PKO Banku Polskiego, w Punktach Obsługi Klientów Biura Maklerskiego PKO BP, przez internet na stronie www.zakup.obligacjeskarbowe.pl oraz telefonicznie pod numerami 801 310 210 lub (+48) 81 535 66 55.";
-
 const TAX_QA: TreasuryBondQa = {
   question: "Opodatkowanie",
   answer:
-    "Odsetki od obligacji skarbowych podlegają 19% zryczałtowanemu podatkowi dochodowemu od zysków kapitałowych. Podatek pobiera i odprowadza Dom Maklerski PKO Banku Polskiego, dlatego dochodu z odsetek nie wykazuje się w rocznym PIT.",
+    "Odsetki od obligacji skarbowych podlegają 19% zryczałtowanemu podatkowi dochodowemu od zysków kapitałowych.",
 };
 
 const OTS_QA: TreasuryBondQa[] = [
@@ -57,7 +54,7 @@ const OTS_QA: TreasuryBondQa[] = [
   },
   {
     question: "Wcześniejsze zakończenie oszczędzania",
-    answer: `W razie konieczności wcześniejszego zakończenia oszczędzania można wycofać wpłacone pieniądze i zwrócić dowolną liczbę posiadanych obligacji. Ze względu na krótki termin zapadalności przedterminowy wykup jest bezpłatny i obejmuje całą wpłaconą kwotę, czyli 100 zł za każdą sztukę. W takim przypadku odsetki nie są naliczane. ${EARLY_REDEMPTION_TIMING} ${REDEMPTION_CHANNELS}`,
+    answer: `W razie konieczności wcześniejszego zakończenia oszczędzania można wycofać wpłacone pieniądze i zwrócić dowolną liczbę posiadanych obligacji. Ze względu na krótki termin zapadalności przedterminowy wykup jest bezpłatny i obejmuje całą wpłaconą kwotę, czyli 100 zł za każdą sztukę. W takim przypadku odsetki nie są naliczane. ${EARLY_REDEMPTION_TIMING}`,
   },
   TAX_QA,
 ];
@@ -75,7 +72,7 @@ const ROR_QA: TreasuryBondQa[] = [
   },
   {
     question: "Wcześniejsze zakończenie oszczędzania",
-    answer: `W razie przedterminowego wykupu wartość narosłych odsetek jest pomniejszana o opłatę w wysokości 0,50 zł od każdej obligacji rocznej. W pierwszym okresie odsetkowym opłata jest pobierana w pełnej wysokości, gdy narosłe odsetki są większe od opłaty, albo do wysokości narosłych odsetek. W kolejnych okresach opłata jest pobierana w pełnej wysokości z należności do wykupu. ${EARLY_REDEMPTION_TIMING} ${REDEMPTION_CHANNELS}`,
+    answer: `W razie przedterminowego wykupu wartość narosłych odsetek jest pomniejszana o opłatę w wysokości 0,50 zł od każdej obligacji rocznej. W pierwszym okresie odsetkowym opłata jest pobierana w pełnej wysokości, gdy narosłe odsetki są większe od opłaty, albo do wysokości narosłych odsetek. W kolejnych okresach opłata jest pobierana w pełnej wysokości z należności do wykupu. ${EARLY_REDEMPTION_TIMING}`,
   },
   TAX_QA,
 ];
@@ -88,7 +85,7 @@ const DOR_QA: TreasuryBondQa[] = [
   },
   {
     question: "Wcześniejsze zakończenie oszczędzania",
-    answer: `W razie przedterminowego wykupu wartość narosłych odsetek jest pomniejszana o opłatę w wysokości 0,70 zł od każdej obligacji dwuletniej. W pierwszym okresie odsetkowym opłata jest pobierana w pełnej wysokości, gdy narosłe odsetki są większe od opłaty, albo do wysokości narosłych odsetek. W kolejnych okresach opłata jest pobierana w pełnej wysokości z należności do wykupu. ${EARLY_REDEMPTION_TIMING} ${REDEMPTION_CHANNELS}`,
+    answer: `W razie przedterminowego wykupu wartość narosłych odsetek jest pomniejszana o opłatę w wysokości 0,70 zł od każdej obligacji dwuletniej. W pierwszym okresie odsetkowym opłata jest pobierana w pełnej wysokości, gdy narosłe odsetki są większe od opłaty, albo do wysokości narosłych odsetek. W kolejnych okresach opłata jest pobierana w pełnej wysokości z należności do wykupu. ${EARLY_REDEMPTION_TIMING}`,
   },
   TAX_QA,
 ];
@@ -106,7 +103,7 @@ const TOS_QA: TreasuryBondQa[] = [
   },
   {
     question: "Wcześniejsze zakończenie oszczędzania",
-    answer: `W razie przedterminowego wykupu wartość narosłych odsetek jest pomniejszana o opłatę. Dla emisji zakupionych do 31 sierpnia 2024 r. opłata wynosi 0,70 zł od każdej obligacji trzyletniej, a dla emisji zakupionych od 1 września 2024 r. wynosi 1,00 zł. Opłata jest pobierana w pełnej wysokości, gdy narosłe odsetki są równe lub większe od opłaty, albo do wysokości narosłych odsetek. ${EARLY_REDEMPTION_TIMING} ${REDEMPTION_CHANNELS}`,
+    answer: `W razie przedterminowego wykupu wartość narosłych odsetek jest pomniejszana o opłatę. Dla emisji zakupionych do 31 sierpnia 2024 r. opłata wynosi 0,70 zł od każdej obligacji trzyletniej, a dla emisji zakupionych od 1 września 2024 r. wynosi 1,00 zł. Opłata jest pobierana w pełnej wysokości, gdy narosłe odsetki są równe lub większe od opłaty, albo do wysokości narosłych odsetek. ${EARLY_REDEMPTION_TIMING}`,
   },
   TAX_QA,
 ];
@@ -124,7 +121,7 @@ const COI_QA: TreasuryBondQa[] = [
   },
   {
     question: "Wcześniejsze zakończenie oszczędzania",
-    answer: `W razie przedterminowego wykupu wartość narosłych odsetek jest pomniejszana o opłatę. Dla emisji zakupionych do 31 sierpnia 2024 r. opłata wynosi 0,70 zł od każdej obligacji czteroletniej, a dla emisji zakupionych od 1 września 2024 r. wynosi 2,00 zł. W pierwszym okresie odsetkowym opłata jest pobierana w pełnej wysokości, gdy narosłe odsetki są równe lub większe od opłaty, albo do wysokości narosłych odsetek. W kolejnych okresach opłata jest pobierana w pełnej wysokości z należności do wykupu. ${EARLY_REDEMPTION_TIMING} ${REDEMPTION_CHANNELS}`,
+    answer: `W razie przedterminowego wykupu wartość narosłych odsetek jest pomniejszana o opłatę. Dla emisji zakupionych do 31 sierpnia 2024 r. opłata wynosi 0,70 zł od każdej obligacji czteroletniej, a dla emisji zakupionych od 1 września 2024 r. wynosi 2,00 zł. W pierwszym okresie odsetkowym opłata jest pobierana w pełnej wysokości, gdy narosłe odsetki są równe lub większe od opłaty, albo do wysokości narosłych odsetek. W kolejnych okresach opłata jest pobierana w pełnej wysokości z należności do wykupu. ${EARLY_REDEMPTION_TIMING}`,
   },
   TAX_QA,
 ];
@@ -156,7 +153,7 @@ const ROS_QA: TreasuryBondQa[] = [
   },
   {
     question: "Wcześniejsze zakończenie oszczędzania",
-    answer: `W razie przedterminowego wykupu wartość narosłych odsetek jest pomniejszana o opłatę. Dla emisji zakupionych do 31 sierpnia 2024 r. opłata wynosi 0,70 zł od każdej obligacji sześcioletniej, a dla emisji zakupionych od 1 września 2024 r. wynosi 2,00 zł. Opłata jest pobierana w pełnej wysokości, gdy narosłe odsetki są równe lub większe od opłaty, albo do wysokości narosłych odsetek. Środków z przedterminowego wykupu obligacji rodzinnych nie można reinwestować w obligacje rodzinne nowej emisji. ${EARLY_REDEMPTION_TIMING} ${REDEMPTION_CHANNELS}`,
+    answer: `W razie przedterminowego wykupu wartość narosłych odsetek jest pomniejszana o opłatę. Dla emisji zakupionych do 31 sierpnia 2024 r. opłata wynosi 0,70 zł od każdej obligacji sześcioletniej, a dla emisji zakupionych od 1 września 2024 r. wynosi 2,00 zł. Opłata jest pobierana w pełnej wysokości, gdy narosłe odsetki są równe lub większe od opłaty, albo do wysokości narosłych odsetek. Środków z przedterminowego wykupu obligacji rodzinnych nie można reinwestować w obligacje rodzinne nowej emisji. ${EARLY_REDEMPTION_TIMING}`,
   },
   TAX_QA,
 ];
@@ -178,7 +175,7 @@ const EDO_QA: TreasuryBondQa[] = [
   },
   {
     question: "Wcześniejsze zakończenie oszczędzania",
-    answer: `W razie przedterminowego wykupu wartość narosłych odsetek jest pomniejszana o opłatę. Dla emisji zakupionych do 31 sierpnia 2024 r. opłata wynosi 2,00 zł od każdej obligacji dziesięcioletniej, a dla emisji zakupionych od 1 września 2024 r. wynosi 3,00 zł. Opłata jest pobierana w pełnej wysokości, gdy narosłe odsetki są równe lub większe od opłaty, albo do wysokości narosłych odsetek. ${EARLY_REDEMPTION_TIMING} ${REDEMPTION_CHANNELS}`,
+    answer: `W razie przedterminowego wykupu wartość narosłych odsetek jest pomniejszana o opłatę. Dla emisji zakupionych do 31 sierpnia 2024 r. opłata wynosi 2,00 zł od każdej obligacji dziesięcioletniej, a dla emisji zakupionych od 1 września 2024 r. wynosi 3,00 zł. Opłata jest pobierana w pełnej wysokości, gdy narosłe odsetki są równe lub większe od opłaty, albo do wysokości narosłych odsetek. ${EARLY_REDEMPTION_TIMING}`,
   },
   TAX_QA,
 ];
@@ -210,7 +207,7 @@ const ROD_QA: TreasuryBondQa[] = [
   },
   {
     question: "Wcześniejsze zakończenie oszczędzania",
-    answer: `W razie przedterminowego wykupu wartość narosłych odsetek jest pomniejszana o opłatę. Dla emisji zakupionych do 31 sierpnia 2024 r. opłata wynosi 2,00 zł od każdej obligacji dwunastoletniej, a dla emisji zakupionych od 1 września 2024 r. wynosi 3,00 zł. Opłata jest pobierana w pełnej wysokości, gdy narosłe odsetki są równe lub większe od opłaty, albo do wysokości narosłych odsetek. Środków z przedterminowego wykupu obligacji rodzinnych nie można reinwestować w obligacje rodzinne nowej emisji. ${EARLY_REDEMPTION_TIMING} ${REDEMPTION_CHANNELS}`,
+    answer: `W razie przedterminowego wykupu wartość narosłych odsetek jest pomniejszana o opłatę. Dla emisji zakupionych do 31 sierpnia 2024 r. opłata wynosi 2,00 zł od każdej obligacji dwunastoletniej, a dla emisji zakupionych od 1 września 2024 r. wynosi 3,00 zł. Opłata jest pobierana w pełnej wysokości, gdy narosłe odsetki są równe lub większe od opłaty, albo do wysokości narosłych odsetek. Środków z przedterminowego wykupu obligacji rodzinnych nie można reinwestować w obligacje rodzinne nowej emisji. ${EARLY_REDEMPTION_TIMING}`,
   },
   TAX_QA,
 ];
