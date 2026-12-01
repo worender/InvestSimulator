@@ -15,6 +15,7 @@ import {
   FX_FEE_PERCENT,
   parseAmountInput,
 } from "../currency";
+import { NotificationHost } from "../notifications";
 import type { Currency } from "../theme";
 import { useTheme } from "../theme";
 import { SettingsSheet } from "./settings/SettingsSheet";
@@ -26,6 +27,7 @@ interface CashPortfolio {
   name: string;
   currency: string;
   cashBalance: number;
+  totalValue: number;
 }
 
 interface PortfolioCashSheetProps {
@@ -33,6 +35,7 @@ interface PortfolioCashSheetProps {
   portfolioName: string;
   portfolioCurrency: string;
   cashBalance: number;
+  portfolioTotalValue: number;
   portfolios: CashPortfolio[];
   onClose: () => void;
   onConfirm: (input: {
@@ -51,6 +54,7 @@ export function PortfolioCashSheet({
   portfolioName,
   portfolioCurrency,
   cashBalance,
+  portfolioTotalValue,
   portfolios,
   onClose,
   onConfirm,
@@ -111,22 +115,27 @@ export function PortfolioCashSheet({
   const confirmOperation = async () => {
     if (busy) return;
     setBusy(true);
-    const succeeded = await onConfirm({
-      operation,
-      amount:
-        operation === "deposit"
-          ? calculated.net
-          : operation === "withdraw"
-            ? (numericAmount * sourceRate) / activeRate
-            : (numericAmount * sourceRate) / activeRate,
-      sourceCurrency: effectiveSourceCurrency,
-      targetPortfolioId:
-        operation === "transfer" ? targetPortfolioId : undefined,
-      targetAmount:
-        operation === "transfer" ? calculated.net : undefined,
-    });
-    setBusy(false);
-    return succeeded;
+    try {
+      return await onConfirm({
+        operation,
+        amount:
+          operation === "deposit"
+            ? calculated.net
+            : operation === "withdraw"
+              ? (numericAmount * sourceRate) / activeRate
+              : (numericAmount * sourceRate) / activeRate,
+        sourceCurrency: effectiveSourceCurrency,
+        targetPortfolioId:
+          operation === "transfer" ? targetPortfolioId : undefined,
+        targetAmount:
+          operation === "transfer" ? calculated.net : undefined,
+      });
+    } finally {
+      setBusy(false);
+      // Zamykamy dialog także przy błędzie, żeby powiadomienie z wynikiem
+      // operacji nie schowało się pod jego warstwą.
+      setConfirmationOpen(false);
+    }
   };
 
   const openConfirmation = () => {
@@ -134,6 +143,13 @@ export function PortfolioCashSheet({
   };
 
   const mismatch = effectiveSourceCurrency !== targetCurrency;
+
+  const balanceAfterOperation =
+    operation === "transfer"
+      ? (targetPortfolio?.totalValue ?? 0) + calculated.net
+      : operation === "deposit"
+        ? portfolioTotalValue + calculated.net
+        : portfolioTotalValue - (numericAmount * sourceRate) / activeRate;
 
   const operationOptions: {
     key: CashOperation;
@@ -336,191 +352,189 @@ export function PortfolioCashSheet({
         >
           <Text style={styles.submitText}>Potwierdź operację</Text>
         </Pressable>
-      </SettingsSheet>
 
-      <Modal
-        visible={confirmationOpen}
-        transparent
-        animationType="fade"
-        statusBarTranslucent
-        presentationStyle="overFullScreen"
-        navigationBarTranslucent
-        onRequestClose={() => setConfirmationOpen(false)}
-      >
-        <View
-          style={[
-            styles.confirmBackdrop,
-            {
-              backgroundColor:
-                mode === "dark"
-                  ? "rgba(13, 17, 23, 0.82)"
-                  : "rgba(31, 35, 40, 0.58)",
-            },
-          ]}
+        <Modal
+          visible={confirmationOpen}
+          transparent
+          animationType="fade"
+          statusBarTranslucent
+          presentationStyle="overFullScreen"
+          navigationBarTranslucent
+          onRequestClose={() => setConfirmationOpen(false)}
         >
+          <NotificationHost />
           <View
             style={[
-              styles.confirmCard,
+              styles.confirmBackdrop,
               {
-                backgroundColor: colors.surface,
-                shadowColor: "#000",
+                backgroundColor:
+                  mode === "dark"
+                    ? "rgba(13, 17, 23, 0.82)"
+                    : "rgba(31, 35, 40, 0.58)",
               },
             ]}
           >
-            <View style={styles.confirmHeader}>
-              <View
-                style={[
-                  styles.confirmIcon,
-                  {
-                    backgroundColor:
-                      operation === "deposit"
-                        ? colors.positiveGlass
-                        : colors.accentGlass,
-                  },
-                ]}
-              >
-              <Ionicons
-                name={
-                  operation === "deposit"
-                    ? "arrow-down-outline"
-                    : operation === "withdraw"
-                      ? "arrow-up-outline"
-                      : "swap-horizontal-outline"
-                }
-                size={28}
-                color={colors.accent}
-              />
-              </View>
-              <Text style={[styles.confirmTitle, { color: colors.text }]}>
-                {operation === "deposit"
-                  ? "Potwierdź wpłatę"
-                  : operation === "withdraw"
-                    ? "Potwierdź wypłatę"
-                    : "Potwierdź transfer"}
-              </Text>
-            </View>
-
-            <View style={styles.confirmMetaRow}>
-              <View style={styles.confirmMetaColumn}>
-                <Text style={[styles.confirmMetaLabel, { color: colors.textMuted }]}>
-                  PORTFEL
-                </Text>
-                <Text style={[styles.confirmMetaValue, { color: colors.text }]}>
-                  {portfolioName}
-                </Text>
-              </View>
-              <View style={styles.confirmMetaColumn}>
-                <Text style={[styles.confirmMetaLabel, { color: colors.textMuted }]}>
-                  {operation === "transfer" ? "CEL" : "WALUTA"}
-                </Text>
-                <Text style={[styles.confirmMetaValue, { color: colors.text }]}>
-                  {operation === "transfer"
-                    ? targetPortfolio?.name ?? "-"
-                    : effectiveSourceCurrency}
-                </Text>
-              </View>
-            </View>
-
-            {mismatch ? (
-              <View style={styles.confirmMetaRow}>
-                <View style={styles.confirmMetaColumn}>
-                  <Text style={[styles.confirmMetaLabel, { color: colors.textMuted }]}>
-                    PRZEWALUTOWANIE
-                  </Text>
-                  <Text style={[styles.confirmMetaValue, { color: colors.text }]}>
-                    {effectiveSourceCurrency} → {targetCurrency}
-                  </Text>
-                </View>
-                <View style={styles.confirmMetaColumn}>
-                  <Text style={[styles.confirmMetaLabel, { color: colors.textMuted }]}>
-                    OPŁATA
-                  </Text>
-                  <Text style={[styles.confirmMetaValue, { color: colors.text }]}>
-                    {FX_FEE_PERCENT.toLocaleString("pl-PL")}%
-                  </Text>
-                </View>
-              </View>
-            ) : null}
-
-            <View style={styles.confirmResultRow}>
-              <View style={styles.confirmResultColumn}>
-                <Text style={[styles.confirmMetaLabel, { color: colors.textMuted }]}>
-                  {operation === "deposit"
-                    ? "WPŁATA"
-                    : operation === "withdraw"
-                      ? "WYPŁATA"
-                      : "KWOTA"}
-                </Text>
-                <Text style={[styles.confirmAmount, { color: colors.text }]}>
-                  {format(numericAmount, effectiveSourceCurrency)}
-                </Text>
-              </View>
-              <View style={styles.confirmResultColumn}>
-                <Text style={[styles.confirmMetaLabel, { color: colors.textMuted }]}>
-                  {operation === "deposit"
-                    ? "WPŁYW"
-                    : operation === "withdraw"
-                      ? "WYPŁYW"
-                      : "NA KONCIE CELU"}
-                </Text>
-                <Text
+            <View
+              style={[
+                styles.confirmCard,
+                {
+                  backgroundColor: colors.surface,
+                  shadowColor: "#000",
+                },
+              ]}
+            >
+              <View style={styles.confirmHeader}>
+                <View
                   style={[
-                    styles.confirmAmount,
+                    styles.confirmIcon,
                     {
-                      color:
-                        operation === "withdraw"
-                          ? colors.negative
-                          : colors.positive,
-                      textAlign: "right",
+                      backgroundColor:
+                        operation === "deposit"
+                          ? colors.positiveGlass
+                          : colors.accentGlass,
                     },
                   ]}
                 >
-                  {operation === "transfer"
-                    ? format(calculated.net, targetCurrency)
-                    : operation === "deposit"
-                      ? format(calculated.net, targetCurrency)
-                      : format(numericAmount, effectiveSourceCurrency)}
+                <Ionicons
+                  name={
+                    operation === "deposit"
+                      ? "arrow-down-outline"
+                      : operation === "withdraw"
+                        ? "arrow-up-outline"
+                        : "swap-horizontal-outline"
+                  }
+                  size={28}
+                  color={colors.accent}
+                />
+                </View>
+                <Text style={[styles.confirmTitle, { color: colors.text }]}>
+                  {operation === "deposit"
+                    ? "Potwierdź wpłatę"
+                    : operation === "withdraw"
+                      ? "Potwierdź wypłatę"
+                      : "Potwierdź transfer"}
                 </Text>
               </View>
-            </View>
 
-            <View style={styles.confirmActions}>
-              <Pressable
-                onPress={() => setConfirmationOpen(false)}
-                style={[
-                  styles.confirmAction,
-                  {
-                    backgroundColor: "transparent",
-                    borderColor: colors.textMuted + "55",
-                    borderWidth: StyleSheet.hairlineWidth,
-                  },
-                ]}
-              >
-                <Text style={[styles.confirmActionText, { color: colors.textMuted }]}>
-                  Odrzuć
-                </Text>
-              </Pressable>
-              <Pressable
-                onPress={() => void confirmOperation()}
-                disabled={busy}
-                style={[
-                  styles.confirmAction,
-                  {
-                    backgroundColor: colors.accent,
-                    opacity: busy ? 0.7 : 1,
-                  },
-                ]}
-              >
-                {busy ? (
-                  <ActivityIndicator color="#ffffff" />
-                ) : (
-                  <Text style={styles.confirmActionTextWhite}>Potwierdź</Text>
-                )}
-              </Pressable>
+              <View style={styles.confirmMetaRow}>
+                <View style={styles.confirmMetaColumn}>
+                  <Text style={[styles.confirmMetaLabel, { color: colors.textMuted }]}>
+                    PORTFEL
+                  </Text>
+                  <Text style={[styles.confirmMetaValue, { color: colors.text }]}>
+                    {portfolioName}
+                  </Text>
+                </View>
+                <View style={styles.confirmMetaColumn}>
+                  <Text style={[styles.confirmMetaLabel, { color: colors.textMuted }]}>
+                    {operation === "transfer" ? "CEL" : "WALUTA"}
+                  </Text>
+                  <Text style={[styles.confirmMetaValue, { color: colors.text }]}>
+                    {operation === "transfer"
+                      ? targetPortfolio?.name ?? "-"
+                      : effectiveSourceCurrency}
+                  </Text>
+                </View>
+              </View>
+
+              {mismatch ? (
+                <View style={styles.confirmMetaRow}>
+                  <View style={styles.confirmMetaColumn}>
+                    <Text style={[styles.confirmMetaLabel, { color: colors.textMuted }]}>
+                      PRZEWALUTOWANIE
+                    </Text>
+                    <Text style={[styles.confirmMetaValue, { color: colors.text }]}>
+                      {effectiveSourceCurrency} → {targetCurrency}
+                    </Text>
+                  </View>
+                  <View style={styles.confirmMetaColumn}>
+                    <Text style={[styles.confirmMetaLabel, { color: colors.textMuted }]}>
+                      OPŁATA
+                    </Text>
+                    <Text style={[styles.confirmMetaValue, { color: colors.text }]}>
+                      {FX_FEE_PERCENT.toLocaleString("pl-PL")}%
+                    </Text>
+                  </View>
+                </View>
+              ) : null}
+
+              <View style={styles.confirmResultRow}>
+                <View style={styles.confirmResultColumn}>
+                  <Text style={[styles.confirmMetaLabel, { color: colors.textMuted }]}>
+                    {operation === "deposit"
+                      ? "WPŁATA"
+                      : operation === "withdraw"
+                        ? "WYPŁATA"
+                        : "KWOTA"}
+                  </Text>
+                  <Text style={[styles.confirmAmount, { color: colors.text }]}>
+                    {format(numericAmount, effectiveSourceCurrency)}
+                  </Text>
+                </View>
+                <View style={styles.confirmResultColumn}>
+                  <Text style={[styles.confirmMetaLabel, { color: colors.textMuted }]}>
+                    {operation === "deposit"
+                      ? "WARTOŚĆ KONTA PO WPŁACIE"
+                      : operation === "withdraw"
+                        ? "WARTOŚĆ KONTA PO WYPŁACIE"
+                        : "WARTOŚĆ KONTA ODBIORCY"}
+                  </Text>
+                  <Text
+                    style={[
+                      styles.confirmAmount,
+                      {
+                        color: colors.text,
+                      },
+                    ]}
+                  >
+                    {format(
+                      balanceAfterOperation,
+                      operation === "transfer"
+                        ? targetCurrency
+                        : activeCurrency,
+                    )}
+                  </Text>
+                </View>
+              </View>
+
+              <View style={styles.confirmActions}>
+                <Pressable
+                  onPress={() => setConfirmationOpen(false)}
+                  style={[
+                    styles.confirmAction,
+                    {
+                      backgroundColor: "transparent",
+                      borderColor: colors.textMuted + "55",
+                      borderWidth: StyleSheet.hairlineWidth,
+                    },
+                  ]}
+                >
+                  <Text style={[styles.confirmActionText, { color: colors.textMuted }]}>
+                    Odrzuć
+                  </Text>
+                </Pressable>
+                <Pressable
+                  onPress={() => void confirmOperation()}
+                  disabled={busy}
+                  style={[
+                    styles.confirmAction,
+                    {
+                      backgroundColor: colors.accent,
+                      opacity: busy ? 0.7 : 1,
+                    },
+                  ]}
+                >
+                  {busy ? (
+                    <ActivityIndicator color="#ffffff" />
+                  ) : (
+                    <Text style={styles.confirmActionTextWhite}>Potwierdź</Text>
+                  )}
+                </Pressable>
+              </View>
             </View>
           </View>
-        </View>
-      </Modal>
+        </Modal>
+      </SettingsSheet>
     </>
   );
 }

@@ -477,11 +477,13 @@ export default function PortfolioScreen() {
           portfolioName={activePortfolio.name}
           portfolioCurrency={activePortfolio.currency}
           cashBalance={activePortfolio.cashBalance}
+          portfolioTotalValue={activePortfolio.totalValue}
           portfolios={portfolios.map((portfolio) => ({
             id: portfolio.id,
             name: portfolio.name,
             currency: portfolio.currency,
             cashBalance: portfolio.cashBalance,
+            totalValue: portfolio.totalValue,
           }))}
           onClose={() => setCashSheetOpen(false)}
           onConfirm={handleCashOperation}
