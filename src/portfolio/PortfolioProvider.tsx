@@ -29,6 +29,7 @@ import {
 import { getPendingOrders, processPendingOrders } from "../database/orders";
 import { MARKET_INSTRUMENT_INFO } from "../instrumentCategories";
 import { useTheme } from "../theme";
+import { getPositionEquity } from "../trading/leverage";
 import { getPillarOption, resolvePillarKey } from "./pillars";
 import type {
   PendingOrderItem,
@@ -89,6 +90,7 @@ function buildActivePurchaseHistory(
       quantity: lot.remaining_quantity,
       price: lot.buy_price,
       total: lot.remaining_quantity * lot.buy_price,
+      leverage: lot.leverage > 0 ? lot.leverage : 1,
     }));
 }
 
@@ -147,10 +149,16 @@ function buildCategory(
       : quote && quote.price > 0
         ? quote.price
         : averageBuyPrice;
-    const totalValue = quantity * currentPrice;
-    const profitCurrency = totalValue - totalCost;
+    const marginCost = lots.reduce((sum, lot) => {
+      const lotLeverage = lot.leverage > 0 ? lot.leverage : 1;
+      return sum + (lot.remaining_quantity * lot.buy_price) / lotLeverage;
+    }, 0);
+    const leverage = marginCost > 0 ? totalCost / marginCost : 1;
+    const rawProfit = quantity * currentPrice - totalCost;
+    const profitCurrency = Math.max(-marginCost, rawProfit);
+    const totalValue = getPositionEquity(marginCost, profitCurrency);
     const profitPercent =
-      totalCost > 0 ? (profitCurrency / totalCost) * 100 : 0;
+      marginCost > 0 ? (profitCurrency / marginCost) * 100 : 0;
 
     items.push({
       id: `${category.id}-${symbol}`,
@@ -160,6 +168,8 @@ function buildCategory(
       category: kind,
       currency: instrumentCurrency,
       ownedQuantity: quantity,
+      leverage,
+      marginValue: marginCost,
       averageBuyPrice,
       currentPrice,
       totalValue,
@@ -195,8 +205,12 @@ function buildCategory(
       walletCurrency,
       rates,
     );
-    totalValue += item.ownedQuantity * currentWalletPrice;
-    costValue += item.ownedQuantity * costWalletPrice;
+    const marginWallet =
+      (item.ownedQuantity * costWalletPrice) / item.leverage;
+    const profitWallet =
+      item.ownedQuantity * (currentWalletPrice - costWalletPrice);
+    totalValue += getPositionEquity(marginWallet, profitWallet);
+    costValue += marginWallet;
   }
 
   const profitCurrency = totalValue - costValue;

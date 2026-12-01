@@ -110,10 +110,15 @@ function PurchaseHistoryRow({
   formatCurrency: (value: number, sourceCurrency: string) => string;
 }) {
   const { colors } = useTheme();
+  const leverage =
+    transaction.leverage && transaction.leverage > 0
+      ? transaction.leverage
+      : 1;
+  const margin = transaction.total / leverage;
   const currentValue = transaction.quantity * currentPrice;
   const profit = currentValue - transaction.total;
-  const profitPercent =
-    transaction.total > 0 ? (profit / transaction.total) * 100 : 0;
+  const equity = Math.max(0, margin + profit);
+  const profitPercent = margin > 0 ? (profit / margin) * 100 : 0;
 
   return (
     <View style={[styles.historyRow, { borderTopColor: colors.borderGlass }]}>
@@ -126,8 +131,12 @@ function PurchaseHistoryRow({
       <Metric
         align="center"
         label="Obecna wartość"
-        value={formatCurrency(currentValue, currency)}
-        subValue={`Zakup: ${formatCurrency(transaction.total, currency)}`}
+        value={formatCurrency(equity, currency)}
+        subValue={
+          leverage > 1
+            ? `Depozyt: ${formatCurrency(margin, currency)}`
+            : `Zakup: ${formatCurrency(transaction.total, currency)}`
+        }
       />
       <Metric
         align="right"
@@ -222,6 +231,11 @@ function AssetRow({
             </Text>
             <Text style={[styles.assetType, { color: colors.textMuted }]}>
               {asset.exchange}
+              {asset.leverage > 1
+                ? ` · ${asset.leverage.toLocaleString("pl-PL", {
+                    maximumFractionDigits: 2,
+                  })}:1`
+                : ""}
             </Text>
             {canExpand && (
               <Reanimated.View style={chevronStyle}>
@@ -267,11 +281,8 @@ function AssetRow({
           />
           <Metric
             align="center"
-            label="Wartość zakupu"
-            value={formatCurrency(
-              asset.ownedQuantity * asset.averageBuyPrice,
-              asset.currency,
-            )}
+            label={asset.leverage > 1 ? "Depozyt" : "Wartość zakupu"}
+            value={formatCurrency(asset.marginValue, asset.currency)}
           />
           <Metric
             align="right"

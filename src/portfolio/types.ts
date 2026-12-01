@@ -12,6 +12,7 @@ export interface TransactionHistoryItem {
   quantity: number;
   price: number;
   total: number;
+  leverage?: number;
 }
 
 export interface PendingOrderItem {
@@ -37,6 +38,8 @@ export interface PortfolioAssetItem {
   category: AssetCategoryKey;
   currency: string;
   ownedQuantity: number;
+  leverage: number;
+  marginValue: number;
   averageBuyPrice: number;
   currentPrice: number;
   totalValue: number;
