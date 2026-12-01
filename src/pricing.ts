@@ -1,3 +1,4 @@
+import { isTreasuryBond } from "./bonds";
 import { convertCurrency, FX_FEE_PERCENT } from "./currency";
 
 export type TradeSide = "BUY" | "SELL";
@@ -50,7 +51,11 @@ export function applyTradePricing(
   side: TradeSide,
   instrumentCurrency?: string | null,
   walletCurrency?: string | null,
+  symbol?: string | null,
+  exchange?: string | null,
 ): number {
+  if (isTreasuryBond(symbol, exchange)) return amount;
+
   const spreadPercent = getAssetSpreadPercent(instrumentCurrency);
   const halfSpread = spreadPercent / 2 / 100;
   const withSpread =
@@ -75,8 +80,17 @@ export function applyTradeFee(
   side: TradeSide,
   instrumentCurrency?: string | null,
   walletCurrency?: string | null,
+  symbol?: string | null,
+  exchange?: string | null,
 ): number {
-  return applyTradePricing(amount, side, instrumentCurrency, walletCurrency);
+  return applyTradePricing(
+    amount,
+    side,
+    instrumentCurrency,
+    walletCurrency,
+    symbol,
+    exchange,
+  );
 }
 
 export function applyFxFeeToAmount(
@@ -95,7 +109,16 @@ export function getEffectiveUnitPrice(
   toCurrency: string,
   rates: Record<string, number>,
   side: TradeSide,
+  symbol?: string | null,
+  exchange?: string | null,
 ): number {
   const converted = convertCurrency(price, fromCurrency, toCurrency, rates);
-  return applyTradePricing(converted, side, fromCurrency, toCurrency);
+  return applyTradePricing(
+    converted,
+    side,
+    fromCurrency,
+    toCurrency,
+    symbol,
+    exchange,
+  );
 }

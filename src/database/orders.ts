@@ -2,8 +2,11 @@ import {
   getStockCandles,
   getStockQuoteDetails,
 } from "../api/marketService";
+import { BOND_NOMINAL_VALUE, isTreasuryBond } from "../bonds";
 import { NOTIFICATION_GROUPS, notify } from "../notificationBus";
+import { resolvePillarKey } from "../portfolio/pillars";
 import { applyTradePricing } from "../pricing";
+import { getCategoryLeverage } from "../trading/leverage";
 import {
   calculateDeviationPercent,
   findExecutionCandle,
@@ -44,6 +47,7 @@ export interface Order {
   tolerance_percent: number;
   fx_rate: number | null;
   reserved_amount: number;
+  leverage: number;
   status: OrderStatus;
   scheduled_at: number;
   created_at: number;
@@ -216,6 +220,7 @@ export async function createOrder(input: CreateOrderInput): Promise<Order> {
 
   const database = await getReadyDatabase();
   let orderId = 0;
+  let orderLeverage = 1;
 
   await database.withTransactionAsync(async () => {
     const wallet = await database.getFirstAsync<Wallet>(
@@ -228,14 +233,22 @@ export async function createOrder(input: CreateOrderInput): Promise<Order> {
     }
 
     if (categoryId !== null) {
-      const category = await database.getFirstAsync<{ id: number }>(
-        `SELECT id FROM category_assets WHERE id = ? AND wallet_id = ?`,
+      const category = await database.getFirstAsync<{
+        id: number;
+        kind: string | null;
+        name: string | null;
+      }>(
+        `SELECT id, kind, name FROM category_assets
+         WHERE id = ? AND wallet_id = ?`,
         categoryId,
         input.id_wallet,
       );
       if (!category) {
         throw new Error("Kategoria nie należy do wybranego portfela");
       }
+      orderLeverage = getCategoryLeverage(
+        resolvePillarKey(category.kind, category.name),
+      );
     }
 
     let reservedAmount = 0;
@@ -249,8 +262,14 @@ export async function createOrder(input: CreateOrderInput): Promise<Order> {
         "BUY",
         instrumentCurrency,
         wallet.currency,
+        symbol,
+        input.exchange,
       );
-      reservedAmount = pricedValue * (1 + tolerancePercent / 100);
+      const isBond = isTreasuryBond(symbol, input.exchange);
+      const marginValue = pricedValue / orderLeverage;
+      reservedAmount = isBond
+        ? pricedValue
+        : marginValue * (1 + tolerancePercent / 100);
 
       if (!Number.isFinite(reservedAmount) || reservedAmount <= 0) {
         throw new Error("Nie udało się wyliczyć kwoty rezerwacji");
@@ -282,8 +301,8 @@ export async function createOrder(input: CreateOrderInput): Promise<Order> {
       `INSERT INTO orders
         (id_wallet, category_id, symbol, name, exchange, currency, type,
          quantity, reference_price, tolerance_percent, fx_rate, reserved_amount,
-         status, scheduled_at, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?, ?)`,
+         leverage, status, scheduled_at, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?, ?)`,
       input.id_wallet,
       categoryId,
       symbol,
@@ -296,6 +315,7 @@ export async function createOrder(input: CreateOrderInput): Promise<Order> {
       tolerancePercent,
       fxRate,
       reservedAmount,
+      orderLeverage,
       scheduledAt,
       createdAt,
     );
@@ -499,7 +519,9 @@ export async function executeOrder(
       ? options.price !== undefined && options.price > 0
         ? { price: options.price, timestamp: now }
         : await fetchCurrentPrice(order)
-      : await fetchHistoricalOpen(order, now);
+      : isTreasuryBond(order.symbol, order.exchange)
+        ? { price: BOND_NOMINAL_VALUE, timestamp: now }
+        : await fetchHistoricalOpen(order, now);
 
     if (!execution) {
       return {
@@ -510,6 +532,7 @@ export async function executeOrder(
     }
 
     if (
+      !isTreasuryBond(order.symbol, order.exchange) &&
       !isWithinTolerance(
         order.reference_price,
         execution.price,
@@ -548,6 +571,7 @@ export async function executeOrder(
         fxRate: order.fx_rate ?? undefined,
         prepaidAmount:
           order.type === "BUY" ? order.reserved_amount : undefined,
+        leverage: order.leverage > 0 ? order.leverage : 1,
       });
     } catch (error) {
       const reason =

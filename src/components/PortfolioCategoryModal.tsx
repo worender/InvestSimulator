@@ -13,13 +13,13 @@ import Reanimated, {
   useSharedValue,
   withTiming,
 } from "react-native-reanimated";
+import { useDisplayCurrency } from "../displayCurrency";
 import {
   type Portfolio,
   type PortfolioAssetItem,
   type PortfolioCategory,
   type TransactionHistoryItem,
 } from "../portfolio/types";
-import { useDisplayCurrency } from "../displayCurrency";
 import { useTheme } from "../theme";
 import { SettingsSheet } from "./settings/SettingsSheet";
 
@@ -110,10 +110,15 @@ function PurchaseHistoryRow({
   formatCurrency: (value: number, sourceCurrency: string) => string;
 }) {
   const { colors } = useTheme();
+  const leverage =
+    transaction.leverage && transaction.leverage > 0
+      ? transaction.leverage
+      : 1;
+  const margin = transaction.total / leverage;
   const currentValue = transaction.quantity * currentPrice;
   const profit = currentValue - transaction.total;
-  const profitPercent =
-    transaction.total > 0 ? (profit / transaction.total) * 100 : 0;
+  const equity = Math.max(0, margin + profit);
+  const profitPercent = margin > 0 ? (profit / margin) * 100 : 0;
 
   return (
     <View style={[styles.historyRow, { borderTopColor: colors.borderGlass }]}>
@@ -126,8 +131,12 @@ function PurchaseHistoryRow({
       <Metric
         align="center"
         label="Obecna wartość"
-        value={formatCurrency(currentValue, currency)}
-        subValue={`Zakup: ${formatCurrency(transaction.total, currency)}`}
+        value={formatCurrency(equity, currency)}
+        subValue={
+          leverage > 1
+            ? `Depozyt: ${formatCurrency(margin, currency)}`
+            : `Zakup: ${formatCurrency(transaction.total, currency)}`
+        }
       />
       <Metric
         align="right"
@@ -222,6 +231,11 @@ function AssetRow({
             </Text>
             <Text style={[styles.assetType, { color: colors.textMuted }]}>
               {asset.exchange}
+              {asset.leverage > 1
+                ? ` · ${asset.leverage.toLocaleString("pl-PL", {
+                    maximumFractionDigits: 2,
+                  })}:1`
+                : ""}
             </Text>
             {canExpand && (
               <Reanimated.View style={chevronStyle}>
@@ -267,11 +281,8 @@ function AssetRow({
           />
           <Metric
             align="center"
-            label="Wartość zakupu"
-            value={formatCurrency(
-              asset.ownedQuantity * asset.averageBuyPrice,
-              asset.currency,
-            )}
+            label={asset.leverage > 1 ? "Depozyt" : "Wartość zakupu"}
+            value={formatCurrency(asset.marginValue, asset.currency)}
           />
           <Metric
             align="right"
@@ -392,6 +403,22 @@ export function PortfolioCategoryModal({
       </View>
 
       <View style={styles.listContent}>
+        {category.kind === "bonds" && (
+          <View
+            style={[
+              styles.bondNotice,
+              { borderBottomColor: colors.borderGlass },
+            ]}
+          >
+            <Text style={[styles.bondNoticeText, { color: colors.textMuted }]}>
+              Wartość dla tego filaru obliczana jest każdego dnia. Odsetki
+              wiążące się z obligacjami i podlegające zasadom podatkowym
+              naliczane są we wskazanych okresach naliczeniowych. Więcej
+              informacji na temat obligacji skarbowych można znaleźć w
+              szczegółach instrumentu lub na stronie obligacjeskarbowe.pl.
+            </Text>
+          </View>
+        )}
         {category.items.length > 0 ? (
           category.items.map((asset, index) => (
             <AssetRow
@@ -446,6 +473,15 @@ const styles = StyleSheet.create({
   },
   headerProfitValue: { fontSize: 22, fontWeight: "700" },
   listContent: { paddingBottom: 24 },
+  bondNotice: {
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  bondNoticeText: {
+    fontSize: 11,
+    lineHeight: 16,
+  },
   assetRow: {
     paddingHorizontal: 16,
   },

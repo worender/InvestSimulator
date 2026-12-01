@@ -116,6 +116,7 @@ export interface Position {
   exchange: string | null;
   currency: string | null;
   buy_price_wallet: number | null;
+  leverage: number;
 }
 
 export interface PortfolioSnapshot {
@@ -147,6 +148,7 @@ export interface CreatePositionInput {
   exchange?: string;
   currency?: string;
   buy_price_wallet?: number;
+  leverage?: number;
 }
 
 export interface UpdatePositionInput {
@@ -172,6 +174,7 @@ export interface CreateTransactionInput {
   currency?: string;
   fxRate?: number;
   prepaidAmount?: number;
+  leverage?: number;
 }
 
 export interface Settings {
@@ -260,6 +263,7 @@ export async function initializeDatabase(): Promise<void> {
           exchange TEXT,
           currency TEXT,
           buy_price_wallet REAL,
+          leverage REAL NOT NULL DEFAULT 1,
           FOREIGN KEY (category_id) REFERENCES category_assets (id)
         );
 
@@ -305,6 +309,7 @@ export async function initializeDatabase(): Promise<void> {
           tolerance_percent REAL NOT NULL,
           fx_rate REAL,
           reserved_amount REAL NOT NULL DEFAULT 0,
+          leverage REAL NOT NULL DEFAULT 1,
           status TEXT NOT NULL DEFAULT 'PENDING',
           scheduled_at INTEGER NOT NULL,
           created_at INTEGER NOT NULL,
@@ -438,6 +443,12 @@ async function migrateDatabase(database: SQLite.SQLiteDatabase): Promise<void> {
   await ensureColumn(database, "positions", "exchange", "TEXT");
   await ensureColumn(database, "positions", "currency", "TEXT");
   await ensureColumn(database, "positions", "buy_price_wallet", "REAL");
+  await ensureColumn(
+    database,
+    "positions",
+    "leverage",
+    "REAL NOT NULL DEFAULT 1",
+  );
   await ensureColumn(database, "transactions", "name", "TEXT");
   await ensureColumn(database, "transactions", "exchange", "TEXT");
   await ensureColumn(database, "transactions", "currency", "TEXT");
@@ -450,6 +461,12 @@ async function migrateDatabase(database: SQLite.SQLiteDatabase): Promise<void> {
     "orders",
     "reserved_amount",
     "REAL NOT NULL DEFAULT 0",
+  );
+  await ensureColumn(
+    database,
+    "orders",
+    "leverage",
+    "REAL NOT NULL DEFAULT 1",
   );
 }
 
@@ -1455,7 +1472,8 @@ export async function getPositions(walletId: number): Promise<Position[]> {
        p.name,
        p.exchange,
        p.currency,
-       p.buy_price_wallet
+       p.buy_price_wallet,
+       p.leverage
      FROM positions p
      INNER JOIN category_assets c
        ON c.id = p.category_id
@@ -1493,11 +1511,21 @@ export async function createPosition(
     throw new Error("Nie znaleziono kategorii aktywów");
   }
 
+  const leverage =
+    data.leverage !== undefined
+      ? validateNumberReal(data.leverage)
+      : 1;
+
+  if (leverage < 1 || leverage > 100) {
+    throw new Error("Nieprawidłowa dźwignia finansowa");
+  }
+
   const result = await database.runAsync(
     `INSERT INTO positions
      (category_id, symbol, initial_quantity, remaining_quantity,
-      buy_price, opened_at, name, exchange, currency, buy_price_wallet)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      buy_price, opened_at, name, exchange, currency, buy_price_wallet,
+      leverage)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     categoryId,
     symbol,
     quantity,
@@ -1508,6 +1536,7 @@ export async function createPosition(
     data.exchange ?? null,
     data.currency ?? null,
     data.buy_price_wallet ?? null,
+    leverage,
   );
 
   const position = await database.getFirstAsync<Position>(
@@ -1598,6 +1627,13 @@ export async function createTransaction(
     throw new Error("Nieprawidłowa kwota przedpłaty");
   }
 
+  const leverage =
+    input.leverage !== undefined ? validateNumberReal(input.leverage) : 1;
+
+  if (leverage < 1 || leverage > 100) {
+    throw new Error("Nieprawidłowa dźwignia finansowa");
+  }
+
   if (input.type === "BUY") {
     if (input.category_id === undefined) {
       throw new Error(
@@ -1630,12 +1666,16 @@ export async function createTransaction(
       input.type,
       instrumentCurrency,
       wallet.currency,
+      input.symbol,
+      input.exchange,
     );
     const fee = Math.abs(totalValue - convertedGross);
     const buyPriceWallet = totalValue / quantity;
+    const marginValue = totalValue / leverage;
+    let walletTotal = marginValue;
 
     if (input.type === "BUY") {
-      if (wallet.balance + prepaidAmount + 1e-9 < totalValue) {
+      if (wallet.balance + prepaidAmount + 1e-9 < marginValue) {
         throw new Error("Niewystarczające środki w portfelu");
       }
 
@@ -1665,8 +1705,9 @@ export async function createTransaction(
       await database.runAsync(
         `INSERT INTO positions
          (category_id, symbol, initial_quantity, remaining_quantity,
-          buy_price, opened_at, name, exchange, currency, buy_price_wallet)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          buy_price, opened_at, name, exchange, currency, buy_price_wallet,
+          leverage)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         input.category_id,
         symbol,
         quantity,
@@ -1677,13 +1718,14 @@ export async function createTransaction(
         input.exchange ?? null,
         instrumentCurrency,
         buyPriceWallet,
+        leverage,
       );
 
       await database.runAsync(
         `UPDATE wallet
          SET balance = balance - ?
          WHERE id = ?`,
-        totalValue - prepaidAmount,
+        marginValue - prepaidAmount,
         input.id_wallet,
       );
     } else {
@@ -1709,7 +1751,9 @@ export async function createTransaction(
         throw new Error("Niewystarczająca ilość aktywa do sprzedaży");
       }
 
+      const sellUnitValue = totalValue / quantity;
       let quantityToSell = quantity;
+      let creditedValue = 0;
 
       for (const position of positions) {
         if (quantityToSell <= 0) {
@@ -1720,6 +1764,16 @@ export async function createTransaction(
           position.remaining_quantity,
           quantityToSell,
         );
+        const positionLeverage =
+          position.leverage > 0 ? position.leverage : 1;
+        const positionBuyPrice =
+          position.buy_price_wallet && position.buy_price_wallet > 0
+            ? position.buy_price_wallet
+            : position.buy_price * fxRate;
+        const margin = (positionBuyPrice * soldFromPosition) / positionLeverage;
+        const profit =
+          (sellUnitValue - positionBuyPrice) * soldFromPosition;
+        creditedValue += Math.max(0, margin + profit);
 
         await database.runAsync(
           `UPDATE positions
@@ -1732,11 +1786,13 @@ export async function createTransaction(
         quantityToSell -= soldFromPosition;
       }
 
+      walletTotal = creditedValue;
+
       await database.runAsync(
         `UPDATE wallet
          SET balance = balance + ?
          WHERE id = ?`,
-        totalValue,
+        walletTotal,
         input.id_wallet,
       );
     }
@@ -1757,7 +1813,7 @@ export async function createTransaction(
       instrumentCurrency,
       fxRate,
       fee,
-      totalValue,
+      walletTotal,
       input.category_id ?? null,
     );
 

@@ -42,6 +42,7 @@ import { InstrumentRow } from "../../components/InstrumentRow";
 import { PANEL_HEADER_HEIGHT, PanelHeader } from "../../components/PanelHeader";
 import { Section } from "../../components/Section";
 import { Skeleton } from "../../components/Skeleton";
+import { isTreasuryBond } from "../../bonds";
 import { StockCandleChart } from "../../components/StockCandleChart";
 import { resolveCurrency } from "../../currency";
 import {
@@ -773,18 +774,22 @@ function InstrumentPanel({
     currency: instrument.currency,
   });
 
+  const isBond = isTreasuryBond(instrument.symbol, instrument.exchange);
+
   return (
     <ScrollView
       style={styles.detailPanel}
       contentContainerStyle={[styles.detailContent, { paddingTop }]}
       showsVerticalScrollIndicator
     >
-      <StockCandleChart
-        stock={instrument.symbol}
-        title={instrument.name.toUpperCase()}
-        currency={financialData?.currency ?? instrument.currency}
-        exchange={instrument.exchange}
-      />
+      {!isBond && (
+        <StockCandleChart
+          stock={instrument.symbol}
+          title={instrument.name.toUpperCase()}
+          currency={financialData?.currency ?? instrument.currency}
+          exchange={instrument.exchange}
+        />
+      )}
       <InstrumentDetails
         financialData={financialData}
         loading={loading}

@@ -2,6 +2,15 @@ import Constants from "expo-constants";
 import * as Crypto from "expo-crypto";
 import * as SecureStore from "expo-secure-store";
 import { Platform } from "react-native";
+import {
+  BOND_CURRENCY,
+  BOND_EXCHANGE,
+  BOND_EXCHANGE_NAME,
+  BOND_NOMINAL_VALUE,
+  getTreasuryBond,
+  isTreasuryBond,
+  searchTreasuryBonds,
+} from "../bonds";
 import { NOTIFICATION_GROUPS, notify } from "../notificationBus";
 
 const API_PORT = 3000;
@@ -420,6 +429,12 @@ export const getStockCandles = async (
   const cacheKey = `${symbol}_${interval}_${days}_${exchange || ""}`;
   const cached = candlesCache.get(cacheKey);
 
+  if (isTreasuryBond(symbol, exchange)) {
+    const data = buildBondCandles(interval, days);
+    candlesCache.set(cacheKey, { data, timestamp: Date.now() });
+    return data;
+  }
+
   if (cached && !options?.forceRefresh) {
     const isFresh = Date.now() - cached.timestamp < CANDLES_CACHE_TTL;
     if (!isFresh) {
@@ -443,6 +458,26 @@ export const searchInstruments = async (
   const normalizedQuery = query.trim();
   if (normalizedQuery.length < 2) return [];
 
+  const bondResults: InstrumentSearchResult[] = searchTreasuryBonds(
+    normalizedQuery,
+  ).map((bond) => ({
+    symbol: bond.symbol,
+    name: bond.name,
+    exchange: BOND_EXCHANGE,
+    exchangeName: BOND_EXCHANGE_NAME,
+    quoteType: "BOND",
+  }));
+
+  const mergeBondResults = (results: InstrumentSearchResult[]) => {
+    const seen = new Set(
+      bondResults.map((bond) => `${bond.symbol}_${bond.exchange}`),
+    );
+    const yahooResults = results.filter(
+      (result) => !seen.has(`${result.symbol}_${result.exchange}`),
+    );
+    return [...bondResults, ...yahooResults];
+  };
+
   try {
     const baseUrl = await getApiBaseUrl();
     const request = (token: string) =>
@@ -452,12 +487,12 @@ export const searchInstruments = async (
       );
 
     let token = await getValidToken();
-    if (!token) return [];
+    if (!token) return bondResults;
 
     let response = await request(token);
     if (response.status === 401 || response.status === 403) {
       const refreshedToken = await refreshAuthToken(token);
-      if (!refreshedToken) return [];
+      if (!refreshedToken) return bondResults;
       token = refreshedToken;
       response = await request(token);
     }
@@ -472,9 +507,10 @@ export const searchInstruments = async (
     const data: unknown = await response.json();
     if (!Array.isArray(data))
       throw new Error("Nieprawidłowy format wyników wyszukiwania");
-    return data as InstrumentSearchResult[];
+    return mergeBondResults(data as InstrumentSearchResult[]);
   } catch (error) {
     console.error("Błąd wyszukiwania instrumentów:", error);
+    if (bondResults.length > 0) return bondResults;
     notify({
       variant: "error",
       title: "Wyszukiwanie nie powiodło się",
@@ -491,6 +527,15 @@ export const getInstrumentQuote = async (
   symbol: string,
   exchange?: string,
 ): Promise<InstrumentQuote | null> => {
+  if (isTreasuryBond(symbol, exchange)) {
+    return {
+      symbol,
+      exchange: BOND_EXCHANGE,
+      marketState: "OPEN",
+      isOpen: true,
+    };
+  }
+
   try {
     const baseUrl = await getApiBaseUrl();
     const request = (token: string) =>
@@ -665,6 +710,126 @@ export interface StockFinancialData {
   performanceYTD?: number;
 }
 
+function buildBondQuoteDetails(symbol: string): StockQuoteDetails | null {
+  const bond = getTreasuryBond(symbol);
+  if (!bond) return null;
+  return {
+    symbol: bond.symbol,
+    currency: BOND_CURRENCY,
+    price: BOND_NOMINAL_VALUE,
+    change: 0,
+    changePercent: 0,
+    volume: 0,
+    averageVolume: 0,
+    marketCap: 0,
+    trailingPE: 0,
+    forwardPE: 0,
+    priceToBook: 0,
+    sharesOutstanding: 0,
+    bookValue: BOND_NOMINAL_VALUE,
+    dividendRate: bond.ratePercent,
+    dividendYield: bond.ratePercent,
+    fiftyTwoWeekHigh: BOND_NOMINAL_VALUE,
+    fiftyTwoWeekLow: BOND_NOMINAL_VALUE,
+    fiftyTwoWeekChangePercent: 0,
+  };
+}
+
+function buildBondFinancialData(symbol: string): StockFinancialData | null {
+  const bond = getTreasuryBond(symbol);
+  if (!bond) return null;
+  return {
+    symbol: bond.symbol,
+    currency: BOND_CURRENCY,
+    price: BOND_NOMINAL_VALUE,
+    change: 0,
+    changePercent: 0,
+    volume: 0,
+    averageVolume: 0,
+    marketCap: 0,
+    sharesOutstanding: 0,
+    bookValue: BOND_NOMINAL_VALUE,
+    dividendRate: bond.ratePercent,
+    dividendYield: bond.ratePercent,
+    exDividendDate: "",
+    payoutRatio: 0,
+    fiveYearAvgDividendYield: 0,
+    beta: 0,
+    trailingPE: 0,
+    forwardPE: 0,
+    priceToBook: 0,
+    priceToSales: 0,
+    enterpriseValue: 0,
+    enterpriseValueToRevenue: 0,
+    enterpriseValueToEbitda: 0,
+    priceToFreeCashFlow: 0,
+    profitMargins: 0,
+    floatShares: 0,
+    sharesShort: 0,
+    shortRatio: 0,
+    shortPercentOfFloat: 0,
+    lastSplitFactor: "",
+    lastSplitDate: "",
+    fiveYearAvgReturn: 0,
+    threeYearAvgReturn: 0,
+    oneYearAvgReturn: bond.ratePercent,
+    performance1Y: bond.ratePercent,
+    performance3Y: undefined,
+    performance5Y: undefined,
+    performanceYTD: bond.ratePercent,
+  };
+}
+
+function buildBondCandles(
+  interval: "1m" | "5m" | "15m" | "1h" | "1d" | "1wk",
+  days: number,
+): CandleData[] {
+  const stepMs =
+    interval === "1m"
+      ? 60_000
+      : interval === "5m"
+        ? 5 * 60_000
+        : interval === "15m"
+          ? 15 * 60_000
+          : interval === "1h"
+            ? 60 * 60_000
+            : interval === "1wk"
+              ? 7 * 24 * 60 * 60_000
+              : 24 * 60 * 60_000;
+  const requested =
+    interval === "1d"
+      ? days
+      : interval === "1wk"
+        ? Math.ceil(days / 7)
+        : Math.max(24, Math.min(days * 24, 60));
+  const count = Math.max(2, Math.min(requested, 90));
+  const now = Date.now();
+  return Array.from({ length: count }, (_, index) => ({
+    timestamp: now - (count - 1 - index) * stepMs,
+    open: BOND_NOMINAL_VALUE,
+    high: BOND_NOMINAL_VALUE,
+    low: BOND_NOMINAL_VALUE,
+    close: BOND_NOMINAL_VALUE,
+  }));
+}
+
+function publishBondQuoteDetails(
+  cacheKey: string,
+  data: StockQuoteDetails,
+): void {
+  const cached = quoteDetailsCache.get(cacheKey);
+  if (
+    cached &&
+    cached.data.price === data.price &&
+    cached.data.change === data.change &&
+    cached.data.changePercent === data.changePercent &&
+    cached.data.currency === data.currency
+  ) {
+    return;
+  }
+  publishQuoteDetails(cacheKey, data);
+}
+
 // Funkcja autentyfikująca żądania do API z użyciem tokenu JWT
 export const authenticatedFetch = async (
   endpointPath: string,
@@ -747,6 +912,12 @@ export const getStockData = async (
   const cacheKey = `${symbol}_${exchange || ""}`;
   const cached = financialsCache.get(cacheKey);
 
+  if (isTreasuryBond(symbol, exchange)) {
+    const data = buildBondFinancialData(symbol);
+    if (data) financialsCache.set(cacheKey, { data, timestamp: Date.now() });
+    return data;
+  }
+
   // Jeśli znaleziono w cache i nie wymuszono odświeżenia, zwróć z cache
   if (cached && !options?.forceRefresh) {
     const isFresh = Date.now() - cached.timestamp < FINANCIALS_CACHE_TTL;
@@ -801,6 +972,8 @@ export const getStockPerformance = async (
   exchange?: string,
   options?: { forceRefresh?: boolean },
 ): Promise<StockPerformanceData | null> => {
+  if (isTreasuryBond(symbol, exchange)) return null;
+
   const cacheKey = `${symbol}_${exchange || ""}`;
   const cached = performanceCache.get(cacheKey);
 
@@ -859,6 +1032,12 @@ export const getStockQuoteDetails = async (
   const cacheKey = `${symbol}_${exchange || ""}`;
   const cached = quoteDetailsCache.get(cacheKey);
 
+  if (isTreasuryBond(symbol, exchange)) {
+    const data = buildBondQuoteDetails(symbol);
+    if (data) publishBondQuoteDetails(cacheKey, data);
+    return data;
+  }
+
   if (cached && !options?.forceRefresh) {
     const isFresh = Date.now() - cached.timestamp < QUOTES_CACHE_TTL;
     if (!isFresh) {
@@ -891,6 +1070,14 @@ export const getStockQuotesBatch = async (
 
   for (const instrument of instruments) {
     const key = quoteBatchKey(instrument.symbol, instrument.exchange);
+
+    if (isTreasuryBond(instrument.symbol, instrument.exchange)) {
+      const data = buildBondQuoteDetails(instrument.symbol);
+      results[key] = data;
+      if (data) publishBondQuoteDetails(key, data);
+      continue;
+    }
+
     const cached = quoteDetailsCache.get(key);
 
     if (cached && !options?.forceRefresh) {
@@ -949,6 +1136,8 @@ export const enrichFinancialData = async (
   symbol: string,
   exchange?: string,
 ): Promise<StockFinancialData> => {
+  if (isTreasuryBond(symbol, exchange)) return data;
+
   let enriched = { ...data };
 
   const needsPerformance =
@@ -1056,6 +1245,10 @@ export const buildFallbackFinancialData = async (
   exchange?: string,
   fallbackCurrency = "USD",
 ): Promise<StockFinancialData | null> => {
+  if (isTreasuryBond(symbol, exchange)) {
+    return buildBondFinancialData(symbol);
+  }
+
   try {
     const [quote, perf] = await Promise.all([
       getStockQuoteDetails(symbol, exchange),

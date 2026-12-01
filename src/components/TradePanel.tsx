@@ -17,6 +17,16 @@ import Reanimated, {
   withTiming,
 } from "react-native-reanimated";
 import {
+  BOND_CURRENCY,
+  formatBondDate,
+  formatBondDecimal,
+  getBondEarlyRedemptionFeeLabel,
+  getBondEarlyRedemptionWarning,
+  getBondMaturityUnitValue,
+  getBondRedemptionDate,
+  getTreasuryBond,
+} from "../bonds";
+import {
   convertCurrency,
   currencySymbol,
   formatAmountInput,
@@ -42,6 +52,7 @@ import {
 } from "../pricing";
 import { useInstrumentQuote } from "../quotes";
 import { useTheme } from "../theme";
+import { getCategoryLeverage } from "../trading/leverage";
 import {
   formatMarketDateTime,
   getMarketSchedule,
@@ -76,6 +87,8 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
   const { activePortfolio, reload } = usePortfolios();
 
   const isCrypto = instrument.pillarKey === "crypto";
+  const leverage = getCategoryLeverage(instrument.pillarKey);
+  const isLeveraged = leverage > 1;
   const [inputMode, setInputMode] = useState<InputMode>("quantity");
   const [quantityStr, setQuantityStr] = useState("1");
   const [amountStr, setAmountStr] = useState("");
@@ -105,8 +118,14 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
   const effectiveInstrumentPrice =
     liveQuote && liveQuote.price > 0 ? liveQuote.price : instrument.price;
   const instrumentCurrency = liveQuote?.currency ?? instrument.currency;
-  const spreadPercent = getAssetSpreadPercent(instrumentCurrency);
+  const bond = getTreasuryBond(instrument.symbol);
+  const isBond = bond !== null;
+  const spreadPercent = isBond ? 0 : getAssetSpreadPercent(instrumentCurrency);
+  const fxFeePercent = isBond ? 0 : FX_FEE_PERCENT;
   const mismatch = isFxMismatch(instrumentCurrency, portfolioCurrency);
+  const bondRedemptionDate = bond
+    ? getBondRedemptionDate(bond, marketNow)
+    : null;
   const fxRate = convertCurrency(
     1,
     instrumentCurrency,
@@ -119,6 +138,8 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
     portfolioCurrency,
     rates,
     "BUY",
+    instrument.symbol,
+    instrument.exchange,
   );
   const sellUnitPrice = getEffectiveUnitPrice(
     effectiveInstrumentPrice,
@@ -126,17 +147,41 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
     portfolioCurrency,
     rates,
     "SELL",
+    instrument.symbol,
+    instrument.exchange,
   );
   const parsedAmount = parseAmountInput(amountStr);
   const amountDerivedQuantity =
     buyUnitPrice > 0
-      ? Math.floor((parsedAmount / buyUnitPrice) * 100) / 100
+      ? Math.floor(((parsedAmount * leverage) / buyUnitPrice) * 100) / 100
+      : 0;
+  const sellAmountDerivedQuantity =
+    sellUnitPrice > 0
+      ? Math.floor((parsedAmount / sellUnitPrice) * 100) / 100
       : 0;
   const parsedQuantity =
     inputMode === "amount" ? amountDerivedQuantity : parseNumber(quantityStr);
+  const sellQuantity =
+    inputMode === "amount"
+      ? sellAmountDerivedQuantity
+      : parseNumber(quantityStr);
   const buyTotal = parsedQuantity * buyUnitPrice;
-  const sellTotal = parsedQuantity * sellUnitPrice;
+  const sellTotal = sellQuantity * sellUnitPrice;
+  const buyMargin = buyTotal / leverage;
   const cashBalance = activePortfolio?.cashBalance ?? 0;
+  const normalizedSymbol = instrument.symbol.toUpperCase();
+  const symbolAlias = normalizedSymbol.endsWith("-USD")
+    ? normalizedSymbol.slice(0, -4)
+    : null;
+  const heldAsset = activePortfolio?.categories
+    .flatMap((category) => category.items)
+    .find((item) => {
+      const itemSymbol = item.symbol.toUpperCase();
+      return (
+        itemSymbol === normalizedSymbol ||
+        (symbolAlias !== null && itemSymbol === symbolAlias)
+      );
+    });
   const marketSchedule = getMarketSchedule(
     instrument.exchange,
     instrument.symbol,
@@ -148,7 +193,7 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
     ? marketNow
     : resolveNextMarketOpen(marketNow, marketSchedule);
   const executionLabel = marketOpenNow
-    ? "teraz (rynek otwarty)"
+    ? "natychmiast"
     : formatMarketDateTime(
         scheduledAt,
         instrument.exchange,
@@ -159,22 +204,41 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
     20,
     Math.max(0.1, parseFloat(toleranceStr.replace(",", ".")) || 0),
   );
-  const buyReserveFactor = marketOpenNow ? 1 : 1 + toleranceValue / 100;
+  const effectiveTolerance = isBond ? 0 : toleranceValue;
+  const buyReserveFactor =
+    isBond || marketOpenNow ? 1 : 1 + toleranceValue / 100;
+  const buyRequiredCash = buyMargin * buyReserveFactor;
   const hasEnoughCash =
     effectiveInstrumentPrice > 0 &&
     parsedQuantity > 0 &&
-    buyTotal * buyReserveFactor <= cashBalance + 0.000001;
+    buyRequiredCash <= cashBalance + 0.000001;
   const hasEnoughUnits =
     effectiveInstrumentPrice > 0 &&
-    ownedQuantity >= parsedQuantity &&
-    parsedQuantity > 0 &&
+    ownedQuantity >= sellQuantity &&
+    sellQuantity > 0 &&
     ownedQuantity > 0;
   const orderDraftTotal = orderDraft?.total ?? 0;
   const orderDraftUnitPrice = orderDraft?.unitPrice ?? 0;
-  const orderDraftCharge =
-    orderDraft?.type === "BUY" && !marketOpenNow
-      ? orderDraftTotal * (1 + toleranceValue / 100)
+  const heldAssetValue =
+    heldAsset && heldAsset.ownedQuantity > 0
+      ? convertCurrency(
+          heldAsset.totalValue,
+          heldAsset.currency,
+          portfolioCurrency,
+          rates,
+        )
+      : 0;
+  const orderDraftSellCredit =
+    heldAsset && heldAsset.ownedQuantity > 0 && orderDraft
+      ? (heldAssetValue * orderDraft.quantity) / heldAsset.ownedQuantity
       : orderDraftTotal;
+  const orderDraftCharge =
+    orderDraft?.type === "BUY"
+      ? (orderDraftTotal / leverage) *
+        (marketOpenNow || isBond ? 1 : 1 + toleranceValue / 100)
+      : isLeveraged
+        ? orderDraftSellCredit
+        : orderDraftTotal;
 
   const formatNumber = (num: number, maxDecimals = 2) =>
     num.toLocaleString("pl-PL", {
@@ -209,7 +273,9 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
 
     if (inputMode === "quantity") {
       setAmountStr(
-        formatAmountInput((parsedQuantity * buyUnitPrice).toFixed(2)),
+        formatAmountInput(
+          ((parsedQuantity * buyUnitPrice) / leverage).toFixed(2),
+        ),
       );
       setInputMode("amount");
     } else {
@@ -227,7 +293,7 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
       return;
     }
 
-    const maxQty = maxBudget / buyUnitPrice;
+    const maxQty = (maxBudget * leverage) / buyUnitPrice;
     setQuantityStr(
       isCrypto
         ? (Math.floor(maxQty * 100) / 100).toFixed(2)
@@ -339,7 +405,7 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
 
     openConfirmation({
       type: "SELL",
-      quantity: parsedQuantity,
+      quantity: sellQuantity,
       nativePrice: effectiveInstrumentPrice,
       unitPrice: sellUnitPrice,
       total: sellTotal,
@@ -422,13 +488,13 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
         type: orderDraft.type,
         quantity: orderDraft.quantity,
         reference_price: orderDraft.nativePrice,
-        tolerance_percent: toleranceValue,
+        tolerance_percent: effectiveTolerance,
         fx_rate: orderDraft.fxRate,
-        scheduled_at: orderScheduledAt,
+        scheduled_at: isBond ? confirmNow : orderScheduledAt,
       });
 
       let result: OrderExecutionResult | null = null;
-      if (orderScheduledAt <= confirmNow + 60_000) {
+      if (isBond || orderScheduledAt <= confirmNow + 60_000) {
         result = await executeOrder(order, {
           immediate: true,
           price: effectiveInstrumentPrice,
@@ -491,6 +557,7 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
             </Text>
             <Text style={[styles.categoryBadge, { color: colors.accent }]}>
               {instrument.categoryLabel}
+              {isLeveraged ? ` · ${leverage}:1` : ""}
             </Text>
           </View>
           <Text
@@ -681,9 +748,9 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
               <Text
                 style={[styles.validationWarning, { color: colors.negative }]}
               >
-                Brak wystarczających środków (
+                Brak wystarczającego depozytu (
                 {formatNativeMoney(
-                  Math.max(0, buyTotal - cashBalance),
+                  Math.max(0, buyRequiredCash - cashBalance),
                   portfolioCurrency,
                 )}
                 ).
@@ -696,7 +763,7 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
             onPress={handleExecuteSell}
             disabled={!hasEnoughUnits || busy}
             accessibilityRole="button"
-            accessibilityLabel={`Zleć sprzedaż ${parsedQuantity} szt. ${instrument.symbol}`}
+            accessibilityLabel={`Zleć sprzedaż ${sellQuantity} szt. ${instrument.symbol}`}
             style={({ pressed }) => [
               styles.tradeBtn,
               {
@@ -738,9 +805,12 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
       <View style={styles.spreadContainer}>
         <Text style={[styles.spreadText, { color: colors.textMuted }]}>
           Spread ({instrumentCurrency}): {spreadPercent.toLocaleString("pl-PL")}
-          %
+          %{isBond ? " · Obligacje skarbowe bez spreadu" : ""}
+          {isLeveraged
+            ? ` · Dźwignia ${leverage}:1 · Wymagany depozyt: ${formatNativeMoney(buyRequiredCash, portfolioCurrency)}`
+            : ""}
           {mismatch &&
-            ` · Przewalutowanie (${instrumentCurrency} → ${portfolioCurrency}): ${FX_FEE_PERCENT.toLocaleString("pl-PL")}%`}
+            ` · Przewalutowanie (${instrumentCurrency} → ${portfolioCurrency}): ${fxFeePercent.toLocaleString("pl-PL")}%`}
         </Text>
       </View>
 
@@ -946,7 +1016,7 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
                           style={[styles.summaryVal, { color: colors.text }]}
                         >
                           {instrumentCurrency} → {portfolioCurrency} ·{" "}
-                          {FX_FEE_PERCENT.toLocaleString("pl-PL")}%
+                          {fxFeePercent.toLocaleString("pl-PL")}%
                         </Text>
                       </View>
                     </View>
@@ -976,6 +1046,48 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
                       </Text>
                     </View>
                   </View>
+
+                  {isLeveraged ? (
+                    <View style={styles.summaryMetaRow}>
+                      <View style={styles.summaryMetaColumn}>
+                        <Text
+                          style={[
+                            styles.summaryKey,
+                            { color: colors.textMuted },
+                          ]}
+                        >
+                          DŹWIGNIA
+                        </Text>
+                        <Text
+                          style={[styles.summaryVal, { color: colors.text }]}
+                        >
+                          {leverage}:1
+                        </Text>
+                      </View>
+                      <View style={styles.summaryMetaColumn}>
+                        <Text
+                          style={[
+                            styles.summaryKey,
+                            { color: colors.textMuted },
+                          ]}
+                        >
+                          {orderDraft?.type === "BUY"
+                            ? "DEPOZYT"
+                            : "EKSPOZYCJA"}
+                        </Text>
+                        <Text
+                          style={[styles.summaryVal, { color: colors.text }]}
+                        >
+                          {formatNativeMoney(
+                            orderDraft?.type === "BUY"
+                              ? orderDraftTotal / leverage
+                              : orderDraftTotal,
+                            portfolioCurrency,
+                          )}
+                        </Text>
+                      </View>
+                    </View>
+                  ) : null}
 
                   <View style={styles.summaryHighlightRow}>
                     <View style={styles.summaryHighlightColumn}>
@@ -1045,109 +1157,228 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
                     </View>
                   </View>
 
-                  <View style={styles.toleranceBlock}>
-                    <Text
-                      style={[styles.summaryKey, { color: colors.textMuted }]}
-                    >
-                      WIDEŁKI CENOWE
-                    </Text>
-                    <View style={styles.toleranceRow}>
-                      {[0.5, 1, 2, 5].map((value) => {
-                        const selected = toleranceValue === value;
-                        return (
-                          <Pressable
-                            key={value}
-                            onPress={() =>
-                              setToleranceStr(String(value).replace(".", ","))
-                            }
+                  {bond ? (
+                    <View style={styles.bondBlock}>
+                      <View style={styles.summaryMetaRow}>
+                        <View style={styles.summaryMetaColumn}>
+                          <Text
                             style={[
-                              styles.toleranceChip,
-                              {
-                                borderColor: selected
-                                  ? colors.accent
-                                  : colors.borderGlass,
-                                backgroundColor: selected
-                                  ? colors.accent + "22"
-                                  : "transparent",
-                              },
+                              styles.summaryKey,
+                              { color: colors.textMuted },
                             ]}
                           >
-                            <Text
+                            {orderDraft?.type === "BUY"
+                              ? "DATA WYKUPU"
+                              : "OPŁATA PRZEDTERMINOWA"}
+                          </Text>
+                          <Text
+                            style={[styles.summaryVal, { color: colors.text }]}
+                          >
+                            {orderDraft?.type === "BUY" && bondRedemptionDate
+                              ? formatBondDate(bondRedemptionDate)
+                              : getBondEarlyRedemptionFeeLabel(bond)}
+                          </Text>
+                        </View>
+                        <View style={styles.summaryMetaColumn}>
+                          <Text
+                            style={[
+                              styles.summaryKey,
+                              { color: colors.textMuted },
+                            ]}
+                          >
+                            OPROCENTOWANIE
+                          </Text>
+                          <Text
+                            style={[styles.summaryVal, { color: colors.text }]}
+                          >
+                            {formatBondDecimal(bond.ratePercent)}% w skali roku
+                          </Text>
+                        </View>
+                      </View>
+                      <Text
+                        style={[
+                          styles.bondWarning,
+                          { color: colors.textMuted },
+                        ]}
+                      >
+                        {getBondEarlyRedemptionWarning(bond)}
+                      </Text>
+                    </View>
+                  ) : null}
+
+                  {bond ? (
+                    <View style={styles.bondBlock}>
+                      <View style={styles.summaryMetaRow}>
+                        <View style={styles.summaryMetaColumn}>
+                          <Text
+                            style={[
+                              styles.summaryKey,
+                              { color: colors.textMuted },
+                            ]}
+                          >
+                            CENA WYKUPU PRZEZ PAŃSTWO
+                          </Text>
+                          <Text
+                            style={[styles.summaryVal, { color: colors.text }]}
+                          >
+                            {formatNativeMoney(
+                              convertCurrency(
+                                getBondMaturityUnitValue(bond) *
+                                  (orderDraft?.quantity ?? 0),
+                                BOND_CURRENCY,
+                                portfolioCurrency,
+                                rates,
+                              ),
+                              portfolioCurrency,
+                            )}
+                          </Text>
+                        </View>
+                        <View style={styles.summaryMetaColumn}>
+                          <Text
+                            style={[
+                              styles.summaryKey,
+                              { color: colors.textMuted },
+                            ]}
+                          >
+                            ZYSK PO WYKUPIE
+                          </Text>
+                          <Text
+                            style={[
+                              styles.summaryVal,
+                              { color: colors.positive },
+                            ]}
+                          >
+                            +
+                            {formatNativeMoney(
+                              Math.max(
+                                0,
+                                convertCurrency(
+                                  getBondMaturityUnitValue(bond) *
+                                    (orderDraft?.quantity ?? 0),
+                                  BOND_CURRENCY,
+                                  portfolioCurrency,
+                                  rates,
+                                ) - orderDraftTotal,
+                              ),
+                              portfolioCurrency,
+                            )}
+                          </Text>
+                        </View>
+                      </View>
+                      <Text
+                        style={[
+                          styles.toleranceHint,
+                          { color: colors.textMuted },
+                        ]}
+                      >
+                        Zlecenie zostanie wykonane od razu po potwierdzeniu.
+                      </Text>
+                    </View>
+                  ) : (
+                    <View style={styles.toleranceBlock}>
+                      <Text
+                        style={[styles.summaryKey, { color: colors.textMuted }]}
+                      >
+                        WIDEŁKI CENOWE
+                      </Text>
+                      <View style={styles.toleranceRow}>
+                        {[0.5, 1, 2, 5].map((value) => {
+                          const selected = toleranceValue === value;
+                          return (
+                            <Pressable
+                              key={value}
+                              onPress={() =>
+                                setToleranceStr(String(value).replace(".", ","))
+                              }
                               style={[
-                                styles.toleranceChipText,
+                                styles.toleranceChip,
                                 {
-                                  color: selected
+                                  borderColor: selected
                                     ? colors.accent
-                                    : colors.textMuted,
+                                    : colors.borderGlass,
+                                  backgroundColor: selected
+                                    ? colors.accent + "22"
+                                    : "transparent",
                                 },
                               ]}
                             >
-                              ±{String(value).replace(".", ",")}%
-                            </Text>
-                          </Pressable>
-                        );
-                      })}
-                      <View
-                        style={[
-                          styles.toleranceInputWrapper,
-                          {
-                            borderColor: colors.borderGlass,
-                            backgroundColor: colors.surfaceMuted,
-                          },
-                        ]}
-                      >
-                        <TextInput
-                          value={toleranceStr}
-                          onChangeText={(value) =>
-                            setToleranceStr(
-                              value.replace(/[^0-9,.]/g, "").slice(0, 4),
-                            )
-                          }
-                          keyboardType="numeric"
-                          maxLength={4}
-                          onBlur={() =>
-                            setToleranceStr(
-                              String(toleranceValue).replace(".", ","),
-                            )
-                          }
+                              <Text
+                                style={[
+                                  styles.toleranceChipText,
+                                  {
+                                    color: selected
+                                      ? colors.accent
+                                      : colors.textMuted,
+                                  },
+                                ]}
+                              >
+                                ±{String(value).replace(".", ",")}%
+                              </Text>
+                            </Pressable>
+                          );
+                        })}
+                        <View
                           style={[
-                            styles.toleranceInput,
-                            { color: colors.text },
-                          ]}
-                          textAlign="center"
-                        />
-                        <Text
-                          style={[
-                            styles.toleranceUnit,
-                            { color: colors.textMuted },
+                            styles.toleranceInputWrapper,
+                            {
+                              borderColor: colors.borderGlass,
+                              backgroundColor: colors.surfaceMuted,
+                            },
                           ]}
                         >
-                          %
-                        </Text>
+                          <TextInput
+                            value={toleranceStr}
+                            onChangeText={(value) =>
+                              setToleranceStr(
+                                value.replace(/[^0-9,.]/g, "").slice(0, 4),
+                              )
+                            }
+                            keyboardType="numeric"
+                            maxLength={4}
+                            onBlur={() =>
+                              setToleranceStr(
+                                String(toleranceValue).replace(".", ","),
+                              )
+                            }
+                            style={[
+                              styles.toleranceInput,
+                              { color: colors.text },
+                            ]}
+                            textAlign="center"
+                          />
+                          <Text
+                            style={[
+                              styles.toleranceUnit,
+                              { color: colors.textMuted },
+                            ]}
+                          >
+                            %
+                          </Text>
+                        </View>
                       </View>
+                      <Text
+                        style={[
+                          styles.toleranceHint,
+                          { color: colors.textMuted },
+                        ]}
+                      >
+                        Jeśli cena realizacji odbiegnie od ceny referencyjnej o
+                        więcej niż {toleranceValue.toLocaleString("pl-PL")}%,
+                        zlecenie zostanie anulowane, a Ty otrzymasz
+                        powiadomienie z powodem.
+                      </Text>
+                      <Text
+                        style={[
+                          styles.toleranceHint,
+                          { color: colors.textMuted },
+                        ]}
+                      >
+                        {marketOpenNow
+                          ? "Zlecenie zostanie wykonane od razu po potwierdzeniu."
+                          : "Rynek jest zamknięty. Zlecenie zostanie zapisane i wykonane przy najbliższym otwarciu."}
+                      </Text>
                     </View>
-                    <Text
-                      style={[
-                        styles.toleranceHint,
-                        { color: colors.textMuted },
-                      ]}
-                    >
-                      Jeśli cena realizacji odbiegnie od ceny referencyjnej o
-                      więcej niż {toleranceValue.toLocaleString("pl-PL")}%,
-                      zlecenie zostanie anulowane, a Ty otrzymasz powiadomienie
-                      z powodem.
-                    </Text>
-                    <Text
-                      style={[
-                        styles.toleranceHint,
-                        { color: colors.textMuted },
-                      ]}
-                    >
-                      {marketOpenNow
-                        ? "Zlecenie zostanie wykonane od razu po potwierdzeniu."
-                        : "Rynek jest zamknięty. Zlecenie zostanie zapisane i wykonane przy najbliższym otwarciu."}
-                    </Text>
-                  </View>
+                  )}
 
                   <View style={styles.modalActions}>
                     <Pressable
@@ -1488,6 +1719,14 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     gap: 12,
     marginBottom: 16,
+  },
+  bondBlock: {
+    width: "100%",
+    marginBottom: 16,
+  },
+  bondWarning: {
+    fontSize: 11,
+    lineHeight: 16,
   },
   toleranceBlock: {
     width: "100%",
