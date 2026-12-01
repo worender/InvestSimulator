@@ -32,9 +32,6 @@ export interface TreasuryBond {
   qa: TreasuryBondQa[];
 }
 
-const PURCHASE_CHANNELS =
-  "w oddziałach PKO Banku Polskiego w całym kraju, w Punktach Obsługi Klientów Biura Maklerskiego PKO BP, przez internet na stronie www.zakup.obligacjeskarbowe.pl oraz telefonicznie pod numerami 801 310 210 lub (+48) 81 535 66 55.";
-
 const EARLY_REDEMPTION_TIMING =
   "Dyspozycję przedterminowego wykupu można złożyć po upływie siedmiu dni kalendarzowych od dnia zakupu i nie później niż dwadzieścia dni kalendarzowych przed dniem wykupu, z wyłączeniem dnia ustalenia praw do odsetek. Wypłata następuje po upływie pięciu dni roboczych od złożenia dyspozycji, a odsetki naliczane są do piątego dnia roboczego po jej złożeniu.";
 
@@ -54,10 +51,6 @@ const OTS_QA: TreasuryBondQa[] = [
       "Oprocentowanie jest stałe przez cały okres życia obligacji i wynosi 2,00% w skali roku. Stałe oprocentowanie sprawia, że kupujący obligacje trzymiesięczne już w momencie zakupu zna wysokość odsetek, jakie otrzyma po trzech miesiącach oszczędzania.",
   },
   {
-    question: "Zakup obligacji",
-    answer: `Obligacje trzymiesięczne można kupić ${PURCHASE_CHANNELS} Cena sprzedaży jednej obligacji wynosi 100,00 zł. Nabywca lub pełnomocnik może dokonywać operacji związanych z obligacjami w dowolnie wybranym oddziale PKO Banku Polskiego lub Punkcie Obsługi Klientów Biura Maklerskiego PKO BP, niezależnie od miejsca zakupu.`,
-  },
-  {
     question: "Wykup obligacji",
     answer:
       "Po upływie 3 miesięcy od dnia zakupu kwota równa 100 zł wraz z należnymi odsetkami za każdą obligację wpływa na konto nabywcy lub pozostaje do odebrania na rachunku rejestrowym.",
@@ -73,11 +66,7 @@ const ROR_QA: TreasuryBondQa[] = [
   {
     question: "Oprocentowanie",
     answer:
-      "Obligacje roczne mają zmienne oprocentowanie aktualizowane co miesiąc. W pierwszym miesięcznym okresie odsetkowym oprocentowanie wynosi 4,00% w skali roku. W kolejnych okresach jest wyznaczane jako stopa referencyjna NBP plus marża 0,00%. Odsetki są wypłacane co miesiąc, a okresy odsetkowe wskazuje list emisyjny. Oprocentowanie kolejnych okresów ogłaszane jest na stronach www.obligacjeskarbowe.pl i www.gov.pl/finanse/dlug-publiczny.",
-  },
-  {
-    question: "Zakup obligacji",
-    answer: `Obligacje roczne można kupić ${PURCHASE_CHANNELS} Cena sprzedaży jednej obligacji wynosi 100,00 zł. Obsługa obligacji jest odmiejscowiona, więc operacje można wykonywać w dowolnie wybranym oddziale lub punkcie obsługi.`,
+      "Obligacje roczne mają zmienne oprocentowanie aktualizowane co miesiąc. W pierwszym miesięcznym okresie odsetkowym oprocentowanie wynosi 4,00% w skali roku. W kolejnych okresach jest wyznaczane jako stopa referencyjna NBP plus marża 0,00%. Odsetki są wypłacane co miesiąc, a okresy odsetkowe wskazuje list emisyjny.",
   },
   {
     question: "Wykup",
@@ -95,16 +84,7 @@ const DOR_QA: TreasuryBondQa[] = [
   {
     question: "Oprocentowanie",
     answer:
-      "Obligacje dwuletnie mają zmienne oprocentowanie aktualizowane co miesiąc. Oprocentowanie pierwszego okresu odsetkowego jest wskazane w liście emisyjnym i wynosi 4,15% w skali roku. Od drugiego miesięcznego okresu oprocentowanie jest sumą stopy referencyjnej NBP i marży 0,15%. Odsetki są wypłacane co miesiąc, a okresy odsetkowe wskazuje list emisyjny. Oprocentowanie kolejnych okresów ogłaszane jest na stronach www.obligacjeskarbowe.pl i www.gov.pl/finanse/dlug-publiczny.",
-  },
-  {
-    question: "Zakup obligacji",
-    answer: `Obligacje dwuletnie można kupić ${PURCHASE_CHANNELS} Cena sprzedaży jednej obligacji wynosi 100,00 zł. Nabywca lub pełnomocnik może dokonywać operacji w dowolnie wybranym oddziale PKO Banku Polskiego lub Punkcie Obsługi Klientów Biura Maklerskiego PKO BP.`,
-  },
-  {
-    question: "Wykup",
-    answer:
-      "Po upływie 2 lat od dnia zakupu kwota równa 100 zł za każdą obligację wraz z należnymi odsetkami za ostatni miesięczny okres oszczędzania wpływa na konto nabywcy lub pozostaje do odebrania na rachunku rejestrowym.",
+      "Obligacje dwuletnie mają zmienne oprocentowanie aktualizowane co miesiąc. Oprocentowanie pierwszego okresu odsetkowego jest wskazane w liście emisyjnym i wynosi 4,15% w skali roku. Od drugiego miesięcznego okresu oprocentowanie jest sumą stopy referencyjnej NBP i marży 0,15%. Odsetki są wypłacane co miesiąc, a okresy odsetkowe wskazuje list emisyjny.",
   },
   {
     question: "Wcześniejsze zakończenie oszczędzania",
@@ -118,10 +98,6 @@ const TOS_QA: TreasuryBondQa[] = [
     question: "Oprocentowanie",
     answer:
       "Oprocentowanie jest stałe i wynosi 4,40% w skali roku, z roczną kapitalizacją odsetek. W pierwszym roku odsetki są naliczane od wartości 100 zł, a w kolejnych latach od wartości 100 zł powiększonej o odsetki naliczone za poprzedni rok. Stałe oprocentowanie sprawia, że kupujący zna wysokość odsetek, jakie otrzyma po trzech latach oszczędzania.",
-  },
-  {
-    question: "Zakup obligacji",
-    answer: `Obligacje trzyletnie można kupić ${PURCHASE_CHANNELS} Cena sprzedaży jednej obligacji wynosi 100,00 zł. Nabywca lub pełnomocnik może dokonywać operacji w dowolnie wybranym oddziale PKO Banku Polskiego lub Punkcie Obsługi Klientów Biura Maklerskiego PKO BP.`,
   },
   {
     question: "Wykup obligacji",
@@ -140,10 +116,6 @@ const COI_QA: TreasuryBondQa[] = [
     question: "Oprocentowanie",
     answer:
       "Obligacje czteroletnie mają zmienne oprocentowanie uzależnione od inflacji. W pierwszym rocznym okresie odsetkowym oprocentowanie wynosi 4,75% w skali roku. Od drugiego okresu jest ustalane jako suma inflacji za 12 miesięcy ogłoszonej przez Prezesa GUS w miesiącu poprzedzającym pierwszy miesiąc okresu odsetkowego oraz marży 1,50%. Przy ujemnej inflacji przyjmuje się wartość zero, a marża gwarantuje przyrost oszczędności wyższy od inflacji. Obligacje mają cztery okresy odsetkowe, a odsetki są wypłacane po każdym pełnym roku oszczędzania.",
-  },
-  {
-    question: "Zakup obligacji",
-    answer: `Obligacje czteroletnie można kupić ${PURCHASE_CHANNELS} Cena sprzedaży jednej obligacji wynosi 100,00 zł. Nabywca lub pełnomocnik może dokonywać operacji w dowolnie wybranym oddziale PKO Banku Polskiego lub Punkcie Obsługi Klientów Biura Maklerskiego PKO BP.`,
   },
   {
     question: "Wykup obligacji",
@@ -175,7 +147,7 @@ const ROS_QA: TreasuryBondQa[] = [
   },
   {
     question: "Zakup obligacji",
-    answer: `Beneficjenci programu Rodzina 800+ mogą nabywać obligacje do wysokości przyznanego świadczenia wychowawczego. Limit oblicza się jako sumę miesięcznych kwot świadczenia od początku jego przyznania, z uwzględnieniem miesiąca zakupu, pomniejszoną o wartość wcześniej zakupionych rodzinnych obligacji skarbowych. Cena zakupu jednej obligacji jest stała i wynosi 100 zł. Obligacje można kupić ${PURCHASE_CHANNELS}`,
+    answer: `Beneficjenci programu Rodzina 800+ mogą nabywać obligacje do wysokości przyznanego świadczenia wychowawczego. Limit oblicza się jako sumę miesięcznych kwot świadczenia od początku jego przyznania, z uwzględnieniem miesiąca zakupu, pomniejszoną o wartość wcześniej zakupionych rodzinnych obligacji skarbowych. Cena zakupu jednej obligacji jest stała i wynosi 100 zł.`,
   },
   {
     question: "Wykup",
@@ -197,7 +169,7 @@ const EDO_QA: TreasuryBondQa[] = [
   },
   {
     question: "Zakup obligacji",
-    answer: `Obligacje dziesięcioletnie można kupić ${PURCHASE_CHANNELS} Cena sprzedaży jednej obligacji wynosi 100,00 zł. Nabywca lub pełnomocnik może dokonywać operacji w dowolnie wybranym oddziale PKO Banku Polskiego lub Punkcie Obsługi Klientów Biura Maklerskiego PKO BP.`,
+    answer: `Cena sprzedaży jednej obligacji wynosi 100,00 zł. Nabywca lub pełnomocnik może dokonywać operacji w dowolnie wybranym oddziale PKO Banku Polskiego lub Punkcie Obsługi Klientów Biura Maklerskiego PKO BP.`,
   },
   {
     question: "Wykup",
@@ -229,7 +201,7 @@ const ROD_QA: TreasuryBondQa[] = [
   },
   {
     question: "Zakup obligacji",
-    answer: `Osoby, które nabyły prawo do świadczenia wychowawczego, mogą nabywać obligacje do wysokości przyznanego świadczenia. Limit oblicza się jako sumę miesięcznych kwot świadczenia od początku jego przyznania, z uwzględnieniem miesiąca zakupu, pomniejszoną o wartość wcześniej zakupionych rodzinnych obligacji skarbowych. Cena zakupu jednej obligacji jest stała i wynosi 100 zł. Obligacje można kupić ${PURCHASE_CHANNELS}`,
+    answer: `Osoby, które nabyły prawo do świadczenia wychowawczego, mogą nabywać obligacje do wysokości przyznanego świadczenia. Limit oblicza się jako sumę miesięcznych kwot świadczenia od początku jego przyznania, z uwzględnieniem miesiąca zakupu, pomniejszoną o wartość wcześniej zakupionych rodzinnych obligacji skarbowych. Cena zakupu jednej obligacji jest stała i wynosi 100 zł.`,
   },
   {
     question: "Wykup",
