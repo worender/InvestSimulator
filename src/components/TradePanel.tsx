@@ -258,6 +258,12 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
       ? (heldAssetValue * orderDraft.quantity) / heldAsset.ownedQuantity
       : orderDraftTotal;
   const heldLeverage = heldAsset?.leverage ?? 1;
+  const sellCredit =
+    heldAsset && heldAsset.ownedQuantity > 0 && sellQuantity > 0
+      ? heldLeverage > 1
+        ? (heldAssetValue * sellQuantity) / heldAsset.ownedQuantity
+        : sellQuantity * sellUnitPrice
+      : sellQuantity * sellUnitPrice;
   const draftLeverage = orderDraft?.leverage ?? leverage;
   const draftIsLeveraged = draftLeverage > 1;
   const orderDraftCharge =
@@ -806,7 +812,7 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
             onPress={handleExecuteBuy}
             disabled={!hasEnoughCash || busy}
             accessibilityRole="button"
-            accessibilityLabel={`Zleć kupno ${parsedQuantity} szt. ${instrument.symbol}`}
+            accessibilityLabel={`Zleć kupno ${parsedQuantity} szt. ${instrument.symbol} za ${formatNativeMoney(buyRequiredCash, portfolioCurrency)}`}
             style={({ pressed }) => [
               styles.tradeBtn,
               {
@@ -827,8 +833,10 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
                 styles.tradeBtnText,
                 { color: hasEnoughCash ? "#ffffff" : colors.textMuted },
               ]}
+              numberOfLines={2}
             >
-              Zleć kupno po {formatNativeMoney(buyUnitPrice, portfolioCurrency)}
+              Zleć kupno za{" "}
+              {formatNativeMoney(buyRequiredCash, portfolioCurrency)}
             </Text>
           </Pressable>
 
@@ -853,7 +861,7 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
             onPress={handleExecuteSell}
             disabled={!hasEnoughUnits || busy}
             accessibilityRole="button"
-            accessibilityLabel={`Zleć sprzedaż ${sellQuantity} szt. ${instrument.symbol}`}
+            accessibilityLabel={`Zleć sprzedaż ${sellQuantity} szt. ${instrument.symbol} za ${formatNativeMoney(sellCredit, portfolioCurrency)}`}
             style={({ pressed }) => [
               styles.tradeBtn,
               {
@@ -874,9 +882,10 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
                 styles.tradeBtnText,
                 { color: hasEnoughUnits ? "#ffffff" : colors.textMuted },
               ]}
+              numberOfLines={2}
             >
-              Zleć sprzedaż po{" "}
-              {formatNativeMoney(sellUnitPrice, portfolioCurrency)}
+              Zleć sprzedaż za{" "}
+              {formatNativeMoney(sellCredit, portfolioCurrency)}
             </Text>
           </Pressable>
 
@@ -1351,44 +1360,8 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
                           </Text>
                         </View>
                       </View>
-                      <Text
-                        style={[
-                          styles.toleranceHint,
-                          { color: colors.textMuted },
-                        ]}
-                      >
-                        Zlecenie zostanie wykonane od razu po potwierdzeniu.
-                      </Text>
                     </View>
-                  ) : isZeroToleranceAsset ? (
-                    <View style={styles.bondBlock}>
-                      <Text
-                        style={[
-                          styles.toleranceHint,
-                          { color: colors.textMuted },
-                        ]}
-                      >
-                        {isInstantTrade
-                          ? "Rynek jest otwarty. Zlecenie zostanie wykonane od razu po potwierdzeniu, bez widełek cenowych."
-                          : `Rynek jest zamknięty. Zlecenie bez widełek cenowych zostanie wykonane na otwarciu: ${executionLabel}.`}
-                      </Text>
-                      {orderDraft?.type === "BUY" && (
-                        <Text
-                          style={[
-                            styles.toleranceHint,
-                            { color: colors.textMuted },
-                          ]}
-                        >
-                          Rezerwujemy{" "}
-                          {formatNativeMoney(
-                            orderDraftCharge,
-                            portfolioCurrency,
-                          )}
-                          .
-                        </Text>
-                      )}
-                    </View>
-                  ) : (
+                  ) : isZeroToleranceAsset ? null : (
                     <View style={styles.toleranceBlock}>
                       <Text
                         style={[styles.summaryKey, { color: colors.textMuted }]}
@@ -1470,27 +1443,6 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
                           </Text>
                         </View>
                       </View>
-                      <Text
-                        style={[
-                          styles.toleranceHint,
-                          { color: colors.textMuted },
-                        ]}
-                      >
-                        Jeśli cena realizacji odbiegnie od ceny referencyjnej o
-                        więcej niż {toleranceValue.toLocaleString("pl-PL")}%,
-                        zlecenie zostanie anulowane, a Ty otrzymasz
-                        powiadomienie z powodem.
-                      </Text>
-                      <Text
-                        style={[
-                          styles.toleranceHint,
-                          { color: colors.textMuted },
-                        ]}
-                      >
-                        {marketOpenNow
-                          ? "Zlecenie zostanie wykonane od razu po potwierdzeniu."
-                          : "Rynek jest zamknięty. Zlecenie zostanie zapisane i wykonane przy najbliższym otwarciu."}
-                      </Text>
                     </View>
                   )}
 
@@ -1748,6 +1700,8 @@ const styles = StyleSheet.create({
   tradeBtnText: {
     fontSize: 13,
     fontWeight: "700",
+    flexShrink: 1,
+    textAlign: "center",
   },
   validationWarning: {
     fontSize: 11,
@@ -1910,10 +1864,5 @@ const styles = StyleSheet.create({
   toleranceUnit: {
     fontSize: 11,
     fontWeight: "600",
-  },
-  toleranceHint: {
-    fontSize: 11,
-    lineHeight: 16,
-    marginBottom: 4,
   },
 });
