@@ -33,11 +33,12 @@ export function isWithinTolerance(
 export function findExecutionCandle(
   candles: CandleData[],
   scheduledAt: number,
+  lookbackMs = CANDLE_LOOKBACK_MS,
 ): CandleData | null {
   let best: CandleData | null = null;
   for (const candle of candles) {
     if (!Number.isFinite(candle.timestamp)) continue;
-    if (candle.timestamp < scheduledAt - CANDLE_LOOKBACK_MS) continue;
+    if (candle.timestamp < scheduledAt - lookbackMs) continue;
     if (candle.timestamp > scheduledAt + CANDLE_LOOKAHEAD_MS) continue;
     if (!best || candle.timestamp < best.timestamp) best = candle;
   }

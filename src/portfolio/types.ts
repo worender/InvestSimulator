@@ -13,6 +13,7 @@ export interface TransactionHistoryItem {
   price: number;
   total: number;
   leverage?: number;
+  financingCost?: number;
 }
 
 export interface PendingOrderItem {
@@ -40,12 +41,17 @@ export interface PortfolioAssetItem {
   ownedQuantity: number;
   leverage: number;
   marginValue: number;
+  financingCost: number;
+  liquidationPrice: number;
+  needsLiquidation: boolean;
   averageBuyPrice: number;
   currentPrice: number;
   totalValue: number;
   profitCurrency: number;
   profitPercent: number;
   firstPurchasedDate: string;
+  firstPurchasedAt: number;
+  liquidationCheckStart: number;
   returns: {
     oneMonth: number;
     threeMonths: number;

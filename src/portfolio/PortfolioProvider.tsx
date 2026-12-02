@@ -10,6 +10,7 @@ import {
 } from "react";
 import { AppState, type AppStateStatus } from "react-native";
 import {
+  getStockCandles,
   getStockQuotesBatch,
   subscribeQuoteDetails,
   type StockQuoteDetails,
@@ -17,6 +18,7 @@ import {
 import { getBondAccruedUnitValue, getTreasuryBond } from "../bonds";
 import { convertCurrency, currencySymbol } from "../currency";
 import {
+  createTransaction,
   getCategories,
   getPositions,
   getTransactions,
@@ -28,14 +30,24 @@ import {
 } from "../database/database";
 import { getPendingOrders, processPendingOrders } from "../database/orders";
 import { MARKET_INSTRUMENT_INFO } from "../instrumentCategories";
+import { NOTIFICATION_GROUPS, notify } from "../notificationBus";
 import { useTheme } from "../theme";
+import { calculateFinancingCost, getFinancingRate } from "../trading/financing";
 import { getPositionEquity } from "../trading/leverage";
+import { shouldLiquidate } from "../trading/liquidation";
+import {
+  findLiquidationFill,
+  getLiquidationCandleDays,
+  getLiquidationCandleDurationMs,
+  getLiquidationCandleInterval,
+} from "../trading/liquidationHistory";
 import { getPillarOption, resolvePillarKey } from "./pillars";
 import type {
   PendingOrderItem,
   Portfolio,
   PortfolioAssetItem,
   PortfolioCategory,
+  PortfolioPillarKey,
   TransactionHistoryItem,
 } from "./types";
 
@@ -74,24 +86,41 @@ function buildHistory(
       quantity: transaction.quantity,
       price: transaction.price,
       total: transaction.quantity * transaction.price,
+      financingCost: transaction.financing_cost ?? 0,
     }));
 }
 
 function buildActivePurchaseHistory(
   lots: Position[],
+  kind: PortfolioPillarKey,
 ): TransactionHistoryItem[] {
+  const now = Date.now();
+
   return lots
     .filter((lot) => lot.remaining_quantity > 0)
     .sort((a, b) => a.opened_at - b.opened_at)
-    .map((lot) => ({
-      id: String(lot.id),
-      date: dateOnly(lot.opened_at),
-      type: "BUY",
-      quantity: lot.remaining_quantity,
-      price: lot.buy_price,
-      total: lot.remaining_quantity * lot.buy_price,
-      leverage: lot.leverage > 0 ? lot.leverage : 1,
-    }));
+    .map((lot) => {
+      const leverage = lot.leverage > 0 ? lot.leverage : 1;
+      const notional = lot.remaining_quantity * lot.buy_price;
+      const margin = notional / leverage;
+      const borrowed = Math.max(0, notional - margin);
+
+      return {
+        id: String(lot.id),
+        date: dateOnly(lot.opened_at),
+        type: "BUY",
+        quantity: lot.remaining_quantity,
+        price: lot.buy_price,
+        total: notional,
+        leverage,
+        financingCost: calculateFinancingCost(
+          borrowed,
+          getFinancingRate(kind),
+          lot.opened_at,
+          now,
+        ),
+      };
+    });
 }
 
 function buildCategory(
@@ -130,6 +159,13 @@ function buildCategory(
       (earliest, lot) => (lot.opened_at < earliest ? lot.opened_at : earliest),
       lots[0].opened_at,
     );
+    const firstLeveragedLot = lots.reduce((earliest, lot) => {
+      const lotLeverage = lot.leverage > 0 ? lot.leverage : 1;
+      return lotLeverage > 1 ? Math.min(earliest, lot.opened_at) : earliest;
+    }, Number.POSITIVE_INFINITY);
+    const liquidationCheckStart = Number.isFinite(firstLeveragedLot)
+      ? firstLeveragedLot
+      : firstLot;
     const exchange = lots.find((lot) => lot.exchange)?.exchange ?? "";
     const quote = quotes[quoteKey(symbol, exchange)];
     const instrumentCurrency =
@@ -154,7 +190,36 @@ function buildCategory(
       return sum + (lot.remaining_quantity * lot.buy_price) / lotLeverage;
     }, 0);
     const leverage = marginCost > 0 ? totalCost / marginCost : 1;
-    const rawProfit = quantity * currentPrice - totalCost;
+    const financingCost = lots.reduce((sum, lot) => {
+      const lotLeverage = lot.leverage > 0 ? lot.leverage : 1;
+      const notional = lot.remaining_quantity * lot.buy_price;
+      const margin = notional / lotLeverage;
+      const borrowed = Math.max(0, notional - margin);
+      return (
+        sum +
+        calculateFinancingCost(
+          borrowed,
+          getFinancingRate(kind),
+          lot.opened_at,
+          now,
+        )
+      );
+    }, 0);
+    const liquidationPrice =
+      leverage > 1 && quantity > 0
+        ? averageBuyPrice - (0.5 * marginCost) / quantity
+        : 0;
+    const hasLiveQuote = Boolean(quote && quote.price > 0);
+    const needsLiquidation =
+      hasLiveQuote &&
+      shouldLiquidate({
+        quantity,
+        buyPrice: averageBuyPrice,
+        currentPrice,
+        leverage,
+        carryingCost: financingCost,
+      });
+    const rawProfit = quantity * currentPrice - totalCost - financingCost;
     const profitCurrency = Math.max(-marginCost, rawProfit);
     const totalValue = getPositionEquity(marginCost, profitCurrency);
     const profitPercent =
@@ -170,12 +235,17 @@ function buildCategory(
       ownedQuantity: quantity,
       leverage,
       marginValue: marginCost,
+      financingCost,
+      liquidationPrice,
+      needsLiquidation,
       averageBuyPrice,
       currentPrice,
       totalValue,
       profitCurrency,
       profitPercent,
       firstPurchasedDate: dateOnly(firstLot),
+      firstPurchasedAt: firstLot,
+      liquidationCheckStart,
       returns: {
         oneMonth: 0,
         threeMonths: 0,
@@ -184,7 +254,7 @@ function buildCategory(
       description: info.description,
       assetClassInfo: info.assetClassInfo,
       riskLevel: info.riskLevel,
-      purchaseHistory: buildActivePurchaseHistory(lots),
+      purchaseHistory: buildActivePurchaseHistory(lots, kind),
       salesHistory: buildHistory(transactions, symbol, "SELL"),
     });
   }
@@ -205,10 +275,16 @@ function buildCategory(
       walletCurrency,
       rates,
     );
-    const marginWallet =
-      (item.ownedQuantity * costWalletPrice) / item.leverage;
+    const marginWallet = (item.ownedQuantity * costWalletPrice) / item.leverage;
+    const financingWallet = convertCurrency(
+      item.financingCost,
+      item.currency,
+      walletCurrency,
+      rates,
+    );
     const profitWallet =
-      item.ownedQuantity * (currentWalletPrice - costWalletPrice);
+      item.ownedQuantity * (currentWalletPrice - costWalletPrice) -
+      financingWallet;
     totalValue += getPositionEquity(marginWallet, profitWallet);
     costValue += marginWallet;
   }
@@ -241,6 +317,9 @@ export function PortfolioProvider({ children }: PropsWithChildren) {
   const [loading, setLoading] = useState(true);
   const requestId = useRef(0);
   const pendingOrdersProcessed = useRef<number | null>(null);
+  const liquidatingRef = useRef<Set<string>>(new Set());
+  const liquidationScanAtRef = useRef(0);
+  const liquidationScanInFlightRef = useRef(false);
 
   const load = useCallback(
     async (options?: {
@@ -263,7 +342,10 @@ export function PortfolioProvider({ children }: PropsWithChildren) {
           try {
             await processPendingOrders(userId);
           } catch (error) {
-            console.error("Nie udało się przetworzyć zleceń oczekujących:", error);
+            console.error(
+              "Nie udało się przetworzyć zleceń oczekujących:",
+              error,
+            );
           }
         }
 
@@ -419,7 +501,11 @@ export function PortfolioProvider({ children }: PropsWithChildren) {
     const subscription = AppState.addEventListener(
       "change",
       (state: AppStateStatus) => {
-        if (state === "active") refreshPortfolioQuotes();
+        if (state === "active") {
+          // Po powrocie z tła sprawdzamy zaległe likwidacje od razu.
+          liquidationScanAtRef.current = 0;
+          refreshPortfolioQuotes();
+        }
       },
     );
 
@@ -428,6 +514,120 @@ export function PortfolioProvider({ children }: PropsWithChildren) {
       subscription.remove();
     };
   }, [load]);
+
+  useEffect(() => {
+    if (!loggedIn || loading) return;
+    if (liquidationScanInFlightRef.current) return;
+
+    const now = Date.now();
+    if (now - liquidationScanAtRef.current < 60_000) return;
+
+    const liquidationKey = (
+      walletId: number,
+      item: PortfolioAssetItem,
+    ): string =>
+      `${walletId}:${item.id}:${item.firstPurchasedDate}:${item.averageBuyPrice.toFixed(6)}`;
+
+    const candidates = portfolios.flatMap((portfolio) =>
+      portfolio.categories.flatMap((category) =>
+        category.items
+          .filter(
+            (item) =>
+              item.leverage > 1 &&
+              item.ownedQuantity > 0 &&
+              item.liquidationPrice > 0 &&
+              !liquidatingRef.current.has(
+                liquidationKey(portfolio.walletId, item),
+              ),
+          )
+          .map((item) => ({ portfolio, item })),
+      ),
+    );
+
+    liquidationScanAtRef.current = now;
+
+    if (candidates.length === 0) return;
+
+    liquidationScanInFlightRef.current = true;
+
+    void (async () => {
+      try {
+        for (const { portfolio, item } of candidates) {
+          const key = liquidationKey(portfolio.walletId, item);
+          if (liquidatingRef.current.has(key)) continue;
+          liquidatingRef.current.add(key);
+
+          try {
+            const elapsed = Math.max(0, now - item.liquidationCheckStart);
+            const interval = getLiquidationCandleInterval(elapsed);
+            const candles = await getStockCandles(
+              item.symbol,
+              interval,
+              getLiquidationCandleDays(elapsed),
+              item.exchange || undefined,
+            );
+            const fill = candles
+              ? findLiquidationFill(
+                  candles,
+                  item.liquidationPrice,
+                  item.liquidationCheckStart,
+                  getLiquidationCandleDurationMs(interval),
+                )
+              : null;
+
+            if (!fill && !item.needsLiquidation) {
+              liquidatingRef.current.delete(key);
+              continue;
+            }
+
+            const execution = fill ?? {
+              price: item.currentPrice,
+              timestamp: now,
+            };
+            const fxRate = convertCurrency(
+              1,
+              item.currency,
+              portfolio.currency,
+              rates,
+            );
+
+            await createTransaction({
+              id_wallet: portfolio.walletId,
+              symbol: item.symbol,
+              type: "SELL",
+              quantity: item.ownedQuantity,
+              price: execution.price,
+              createdAt: execution.timestamp,
+              currency: item.currency,
+              exchange: item.exchange,
+              name: item.name,
+              fxRate,
+            });
+
+            const executionDate = new Date(execution.timestamp).toLocaleString(
+              "pl-PL",
+            );
+            notify({
+              variant: "warning",
+              title: "Automatyczna likwidacja",
+              category: NOTIFICATION_GROUPS.transactions,
+              message: `${item.symbol}: depozyt spadł do 50% wartości początkowej. Pozycja została zamknięta po ${execution.price.toLocaleString("pl-PL", { maximumFractionDigits: 4 })} ${item.currency} (${executionDate}).`,
+            });
+          } catch (error) {
+            console.error(
+              "Nie udało się automatycznie zlikwidować pozycji:",
+              error,
+            );
+            // Wpis zostaje, aby nie ponawiać likwidacji przy każdym odświeżeniu
+          }
+        }
+
+        await load({ forceRefresh: true, background: true });
+      } finally {
+        liquidationScanInFlightRef.current = false;
+      }
+    })();
+  }, [portfolios, loggedIn, loading, load, rates]);
 
   const setActiveWalletId = useCallback((walletId: number) => {
     setActiveWalletIdState(walletId);

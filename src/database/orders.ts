@@ -1,12 +1,10 @@
-import {
-  getStockCandles,
-  getStockQuoteDetails,
-} from "../api/marketService";
+import { getStockCandles, getStockQuoteDetails } from "../api/marketService";
 import { BOND_NOMINAL_VALUE, isTreasuryBond } from "../bonds";
 import { NOTIFICATION_GROUPS, notify } from "../notificationBus";
 import { resolvePillarKey } from "../portfolio/pillars";
 import { applyTradePricing } from "../pricing";
-import { getCategoryLeverage } from "../trading/leverage";
+import { DEFAULT_LEVERAGE, getMaxLeverage } from "../trading/leverage";
+import { getMarketSchedule } from "../trading/marketHours";
 import {
   calculateDeviationPercent,
   findExecutionCandle,
@@ -70,6 +68,7 @@ export interface CreateOrderInput {
   name?: string;
   exchange?: string;
   currency?: string;
+  leverage?: number;
 }
 
 export type OrderExecutionStatus = "EXECUTED" | "CANCELLED" | "PENDING";
@@ -88,6 +87,8 @@ export interface ExecuteOrderOptions {
 
 const executingOrderIds = new Set<number>();
 const processingByUser = new Map<number, Promise<OrderExecutionResult[]>>();
+const MINUTE_MS = 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 async function getReadyDatabase() {
   await initializeDatabase();
@@ -104,6 +105,15 @@ function formatPrice(value: number, currency?: string | null): string {
 
 function formatOrderDate(timestamp: number): string {
   return new Date(timestamp).toLocaleDateString("pl-PL");
+}
+
+function skipsPriceTolerance(
+  symbol: string,
+  exchange?: string | null,
+): boolean {
+  if (isTreasuryBond(symbol, exchange)) return true;
+  const kind = getMarketSchedule(exchange, symbol).kind;
+  return kind === "always" || kind === "futures";
 }
 
 function notifyExecuted(
@@ -190,7 +200,9 @@ export async function createOrder(input: CreateOrderInput): Promise<Order> {
   const tolerancePercent = validateNumberReal(input.tolerance_percent);
   const scheduledAt = validateDate(input.scheduled_at);
   const createdAt =
-    input.created_at !== undefined ? validateDate(input.created_at) : Date.now();
+    input.created_at !== undefined
+      ? validateDate(input.created_at)
+      : Date.now();
 
   if (quantity <= 0 || referencePrice <= 0) {
     throw new Error("Ilość i cena muszą być większe od zera");
@@ -204,23 +216,34 @@ export async function createOrder(input: CreateOrderInput): Promise<Order> {
     throw new Error("Data realizacji zlecenia nie może być z przeszłości");
   }
 
+  const requestedLeverage =
+    input.leverage !== undefined
+      ? validateNumberReal(input.leverage)
+      : DEFAULT_LEVERAGE;
+
+  if (requestedLeverage < DEFAULT_LEVERAGE || requestedLeverage > 100) {
+    throw new Error("Nieprawidłowa dźwignia finansowa");
+  }
+
+  const isImmediate = scheduledAt <= createdAt + 60_000;
+
   let categoryId: number | null = null;
   if (input.type === "BUY") {
     if (input.category_id === undefined) {
-      throw new Error("Dla zlecenia kupna wymagany jest identyfikator kategorii");
+      throw new Error(
+        "Dla zlecenia kupna wymagany jest identyfikator kategorii",
+      );
     }
     categoryId = validateId(input.category_id, "identyfikator kategorii");
   }
 
   const fxRate =
     input.fx_rate !== undefined ? validateNumberReal(input.fx_rate) : null;
-  const currency = input.currency
-    ? validateCurrencyCode(input.currency)
-    : null;
+  const currency = input.currency ? validateCurrencyCode(input.currency) : null;
 
   const database = await getReadyDatabase();
   let orderId = 0;
-  let orderLeverage = 1;
+  let orderLeverage = requestedLeverage;
 
   await database.withTransactionAsync(async () => {
     const wallet = await database.getFirstAsync<Wallet>(
@@ -246,9 +269,16 @@ export async function createOrder(input: CreateOrderInput): Promise<Order> {
       if (!category) {
         throw new Error("Kategoria nie należy do wybranego portfela");
       }
-      orderLeverage = getCategoryLeverage(
+
+      const maxLeverage = getMaxLeverage(
         resolvePillarKey(category.kind, category.name),
       );
+
+      if (orderLeverage > maxLeverage) {
+        throw new Error(
+          `Maksymalna dźwignia dla tego filaru to ${maxLeverage}:1`,
+        );
+      }
     }
 
     let reservedAmount = 0;
@@ -265,10 +295,10 @@ export async function createOrder(input: CreateOrderInput): Promise<Order> {
         symbol,
         input.exchange,
       );
-      const isBond = isTreasuryBond(symbol, input.exchange);
       const marginValue = pricedValue / orderLeverage;
-      reservedAmount = isBond
-        ? pricedValue
+      // Bufor ±x% ma sens tylko wtedy, gdy zlecenie czeka na otwarcie rynku.
+      reservedAmount = isImmediate
+        ? marginValue
         : marginValue * (1 + tolerancePercent / 100);
 
       if (!Number.isFinite(reservedAmount) || reservedAmount <= 0) {
@@ -483,6 +513,41 @@ async function fetchHistoricalOpen(
   return { price, timestamp: candle.timestamp };
 }
 
+/**
+ * Realizacja zlecenia CFD na otwarciu sesji. Piątkowe zamknięcie i
+ * niedzielne otwarcie dzieli luka, której dzienna świeca nie oddaje,
+ * więc szukamy pierwszej świecy 5-minutowej po `scheduled_at`.
+ */
+async function fetchFuturesOpen(
+  order: Order,
+  now: number,
+): Promise<{ price: number; timestamp: number } | null> {
+  const elapsedDays = Math.max(
+    0,
+    Math.ceil((now - order.scheduled_at) / DAY_MS),
+  );
+  const days = Math.min(60, Math.max(7, elapsedDays + 2));
+  const candles = await getStockCandles(
+    order.symbol,
+    "5m",
+    days,
+    order.exchange ?? undefined,
+    { forceRefresh: true },
+  );
+  const candle = candles
+    ? findExecutionCandle(candles, order.scheduled_at, 5 * MINUTE_MS)
+    : null;
+
+  if (!candle) return fetchHistoricalOpen(order, now);
+
+  const price = candle.open > 0 ? candle.open : candle.close;
+  if (!Number.isFinite(price) || price <= 0) {
+    return fetchHistoricalOpen(order, now);
+  }
+
+  return { price, timestamp: candle.timestamp };
+}
+
 async function fetchCurrentPrice(
   order: Order,
 ): Promise<{ price: number; timestamp: number } | null> {
@@ -521,7 +586,9 @@ export async function executeOrder(
         : await fetchCurrentPrice(order)
       : isTreasuryBond(order.symbol, order.exchange)
         ? { price: BOND_NOMINAL_VALUE, timestamp: now }
-        : await fetchHistoricalOpen(order, now);
+        : getMarketSchedule(order.exchange, order.symbol).kind === "futures"
+          ? await fetchFuturesOpen(order, now)
+          : await fetchHistoricalOpen(order, now);
 
     if (!execution) {
       return {
@@ -532,7 +599,7 @@ export async function executeOrder(
     }
 
     if (
-      !isTreasuryBond(order.symbol, order.exchange) &&
+      !skipsPriceTolerance(order.symbol, order.exchange) &&
       !isWithinTolerance(
         order.reference_price,
         execution.price,
@@ -569,8 +636,7 @@ export async function executeOrder(
         exchange: order.exchange ?? undefined,
         currency: order.currency ?? undefined,
         fxRate: order.fx_rate ?? undefined,
-        prepaidAmount:
-          order.type === "BUY" ? order.reserved_amount : undefined,
+        prepaidAmount: order.type === "BUY" ? order.reserved_amount : undefined,
         leverage: order.leverage > 0 ? order.leverage : 1,
       });
     } catch (error) {
@@ -624,10 +690,7 @@ export async function processPendingOrders(
       try {
         results.push(await executeOrder(order, { now }));
       } catch (error) {
-        console.error(
-          `Nie udało się przetworzyć zlecenia ${order.id}:`,
-          error,
-        );
+        console.error(`Nie udało się przetworzyć zlecenia ${order.id}:`, error);
       }
     }
     return results;

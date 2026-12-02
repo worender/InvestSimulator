@@ -1,7 +1,12 @@
 import { Platform } from "expo";
 import * as SQLite from "expo-sqlite";
+import type { PortfolioPillarKey } from "../portfolio/types";
 import { applyTradePricing } from "../pricing";
 import { MAX_CUSTOM_ACCENTS, normalizeHexColor } from "../settings/color";
+import {
+  calculateFinancingCost,
+  getFinancingRate,
+} from "../trading/financing";
 import {
   normalizeAndValidateSymbol,
   validateAvatarUrl,
@@ -72,6 +77,7 @@ export interface Transaction {
   fee: number | null;
   total_wallet: number | null;
   category_id: number | null;
+  financing_cost: number;
 }
 
 export interface PortfolioItem {
@@ -292,6 +298,7 @@ export async function initializeDatabase(): Promise<void> {
           fee REAL,
           total_wallet REAL,
           category_id INTEGER,
+          financing_cost REAL NOT NULL DEFAULT 0,
           FOREIGN KEY (id_wallet) REFERENCES wallet (id)
         );
 
@@ -456,6 +463,12 @@ async function migrateDatabase(database: SQLite.SQLiteDatabase): Promise<void> {
   await ensureColumn(database, "transactions", "fee", "REAL");
   await ensureColumn(database, "transactions", "total_wallet", "REAL");
   await ensureColumn(database, "transactions", "category_id", "INTEGER");
+  await ensureColumn(
+    database,
+    "transactions",
+    "financing_cost",
+    "REAL NOT NULL DEFAULT 0",
+  );
   await ensureColumn(
     database,
     "orders",
@@ -1673,6 +1686,7 @@ export async function createTransaction(
     const buyPriceWallet = totalValue / quantity;
     const marginValue = totalValue / leverage;
     let walletTotal = marginValue;
+    let financingCost = 0;
 
     if (input.type === "BUY") {
       if (wallet.balance + prepaidAmount + 1e-9 < marginValue) {
@@ -1729,8 +1743,10 @@ export async function createTransaction(
         input.id_wallet,
       );
     } else {
-      const positions = await database.getAllAsync<Position>(
-        `SELECT p.*
+      const positions = await database.getAllAsync<
+        Position & { category_kind: string | null }
+      >(
+        `SELECT p.*, c.kind AS category_kind
          FROM positions p
          INNER JOIN category_assets c
            ON c.id = p.category_id
@@ -1770,9 +1786,22 @@ export async function createTransaction(
           position.buy_price_wallet && position.buy_price_wallet > 0
             ? position.buy_price_wallet
             : position.buy_price * fxRate;
-        const margin = (positionBuyPrice * soldFromPosition) / positionLeverage;
+        const notional = positionBuyPrice * soldFromPosition;
+        const margin = notional / positionLeverage;
+        const borrowed = Math.max(0, notional - margin);
+        const lotFinancing = calculateFinancingCost(
+          borrowed,
+          getFinancingRate(
+            position.category_kind as PortfolioPillarKey | null,
+          ),
+          position.opened_at,
+          createdAt,
+        );
+        financingCost += lotFinancing;
+
         const profit =
-          (sellUnitValue - positionBuyPrice) * soldFromPosition;
+          (sellUnitValue - positionBuyPrice) * soldFromPosition -
+          lotFinancing;
         creditedValue += Math.max(0, margin + profit);
 
         await database.runAsync(
@@ -1800,8 +1829,8 @@ export async function createTransaction(
     const result = await database.runAsync(
       `INSERT INTO transactions
        (symbol, type, quantity, price, created_at, id_wallet, name, exchange,
-        currency, fx_rate, fee, total_wallet, category_id)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        currency, fx_rate, fee, total_wallet, category_id, financing_cost)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       symbol,
       input.type,
       quantity,
@@ -1815,6 +1844,7 @@ export async function createTransaction(
       fee,
       walletTotal,
       input.category_id ?? null,
+      financingCost,
     );
 
     transactionId = result.lastInsertRowId;

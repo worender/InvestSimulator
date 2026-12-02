@@ -1,6 +1,8 @@
 import type { PortfolioPillarKey } from "../portfolio/types";
 
-export const CATEGORY_LEVERAGE: Record<PortfolioPillarKey, number> = {
+export const DEFAULT_LEVERAGE = 1;
+
+export const MAX_CATEGORY_LEVERAGE: Record<PortfolioPillarKey, number> = {
   stocks: 1,
   bonds: 1,
   cfd: 10,
@@ -8,11 +10,24 @@ export const CATEGORY_LEVERAGE: Record<PortfolioPillarKey, number> = {
   etf: 1,
 };
 
-export function getCategoryLeverage(
-  kind?: PortfolioPillarKey | null,
-): number {
+export function getMaxLeverage(kind?: PortfolioPillarKey | null): number {
   if (!kind) return 1;
-  return CATEGORY_LEVERAGE[kind] ?? 1;
+  return MAX_CATEGORY_LEVERAGE[kind] ?? 1;
+}
+
+export function getDefaultLeverage(): number {
+  return DEFAULT_LEVERAGE;
+}
+
+export function isValidLeverage(
+  leverage: number,
+  kind?: PortfolioPillarKey | null,
+): boolean {
+  return (
+    Number.isFinite(leverage) &&
+    leverage >= DEFAULT_LEVERAGE &&
+    leverage <= getMaxLeverage(kind)
+  );
 }
 
 export function getMarginAmount(notional: number, leverage: number): number {

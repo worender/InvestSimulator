@@ -116,7 +116,8 @@ function PurchaseHistoryRow({
       : 1;
   const margin = transaction.total / leverage;
   const currentValue = transaction.quantity * currentPrice;
-  const profit = currentValue - transaction.total;
+  const financingCost = transaction.financingCost ?? 0;
+  const profit = currentValue - transaction.total - financingCost;
   const equity = Math.max(0, margin + profit);
   const profitPercent = margin > 0 ? (profit / margin) * 100 : 0;
 
@@ -292,6 +293,37 @@ function AssetRow({
             profit={asset.profitCurrency}
           />
         </View>
+      )}
+
+      {asset.leverage > 1 && (
+        <Text
+          style={[
+            styles.leverageNotice,
+            {
+              color: asset.needsLiquidation
+                ? colors.negative
+                : colors.textMuted,
+            },
+          ]}
+        >
+          Dźwignia{" "}
+          {asset.leverage.toLocaleString("pl-PL", {
+            maximumFractionDigits: 2,
+          })}
+          :1 · depozyt {formatCurrency(asset.marginValue, asset.currency)}
+          {asset.financingCost > 0
+            ? ` · koszt finansowania ${formatCurrency(
+                asset.financingCost,
+                asset.currency,
+              )}`
+            : ""}
+          {asset.liquidationPrice > 0
+            ? ` · likwidacja przy ${formatCurrency(
+                asset.liquidationPrice,
+                asset.currency,
+              )}`
+            : ""}
+        </Text>
       )}
 
       {canExpand && (
@@ -496,6 +528,7 @@ const styles = StyleSheet.create({
   assetSymbol: { fontSize: 15, fontWeight: "700" },
   assetType: { fontSize: 11, marginTop: 2 },
   assetFullName: { fontSize: 11, marginTop: 3 },
+  leverageNotice: { fontSize: 10, lineHeight: 14, marginTop: 6 },
   detailsButton: {
     width: 36,
     height: 36,

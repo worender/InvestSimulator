@@ -1,6 +1,6 @@
 import { isTreasuryBond } from "../bonds";
 
-export type MarketSessionKind = "regular" | "weekdays" | "always";
+export type MarketSessionKind = "regular" | "weekdays" | "always" | "futures";
 
 export interface MarketSchedule {
   timeZone: string;
@@ -237,15 +237,6 @@ const MEXICO_CITY: MarketSchedule = {
   kind: "regular",
 };
 
-const WEEKDAYS: MarketSchedule = {
-  timeZone: "Europe/Warsaw",
-  openHour: 0,
-  openMinute: 0,
-  closeHour: 23,
-  closeMinute: 59,
-  kind: "weekdays",
-};
-
 const ALWAYS: MarketSchedule = {
   timeZone: "UTC",
   openHour: 0,
@@ -253,6 +244,15 @@ const ALWAYS: MarketSchedule = {
   closeHour: 23,
   closeMinute: 59,
   kind: "always",
+};
+
+const FUTURES: MarketSchedule = {
+  timeZone: "America/New_York",
+  openHour: 18,
+  openMinute: 0,
+  closeHour: 17,
+  closeMinute: 0,
+  kind: "futures",
 };
 
 const TOKEN_SCHEDULES: Record<string, MarketSchedule> = {
@@ -487,10 +487,7 @@ export function getMarketSchedule(
   const normalizedSymbol = (symbol ?? "").trim().toUpperCase();
   const tokens = normalizedExchange.split(/[^A-Z0-9]+/).filter(Boolean);
 
-  if (
-    normalizedQuoteType === "BOND" ||
-    isTreasuryBond(symbol, exchange)
-  ) {
+  if (normalizedQuoteType === "BOND" || isTreasuryBond(symbol, exchange)) {
     return ALWAYS;
   }
 
@@ -517,7 +514,7 @@ export function getMarketSchedule(
     tokens.includes("CBOT") ||
     tokens.includes("INDEX")
   ) {
-    return WEEKDAYS;
+    return FUTURES;
   }
 
   for (const token of tokens) {
@@ -532,12 +529,31 @@ export function getMarketSchedule(
   return WARSAW;
 }
 
+/**
+ * Dla rynków ciągłych (krypto, obligacje) i futures harmonogram jest
+ * źródłem prawdy.
+ */
+export function isScheduleAuthoritative(schedule: MarketSchedule): boolean {
+  return schedule.kind === "always" || schedule.kind === "futures";
+}
+
 export function isMarketOpenAt(
   timestamp: number,
   schedule: MarketSchedule,
 ): boolean {
   if (schedule.kind === "always") return true;
   const parts = getZonedParts(timestamp, schedule.timeZone);
+
+  if (schedule.kind === "futures") {
+    const currentMinutes = parts.hour * 60 + parts.minute;
+    const openMinutes = schedule.openHour * 60 + schedule.openMinute;
+    const closeMinutes = schedule.closeHour * 60 + schedule.closeMinute;
+    if (parts.weekday === 0) return currentMinutes >= openMinutes;
+    if (parts.weekday === 6) return false;
+    if (parts.weekday === 5) return currentMinutes < closeMinutes;
+    return true;
+  }
+
   if (!isWeekday(parts.weekday)) return false;
   if (schedule.kind === "weekdays") return true;
   const currentMinutes = parts.hour * 60 + parts.minute;
@@ -553,6 +569,30 @@ export function resolveNextMarketOpen(
   if (schedule.kind === "always") return timestamp;
 
   const parts = getZonedParts(timestamp, schedule.timeZone);
+
+  if (schedule.kind === "futures") {
+    if (isMarketOpenAt(timestamp, schedule)) return timestamp;
+
+    // Rynek jest zamknięty tylko w weekend, więc najbliższe otwarcie to
+    // najbliższa niedziela o godzinie otwarcia.
+    for (let offset = 0; offset <= 7; offset += 1) {
+      if ((parts.weekday + offset) % 7 !== 0) continue;
+      const date = new Date(
+        Date.UTC(parts.year, parts.month - 1, parts.day + offset),
+      );
+      const open = zonedTimeToUtc(
+        date.getUTCFullYear(),
+        date.getUTCMonth() + 1,
+        date.getUTCDate(),
+        schedule.openHour,
+        schedule.openMinute,
+        schedule.timeZone,
+      );
+      if (open > timestamp) return open;
+    }
+
+    return timestamp + 7 * 24 * 60 * 60 * 1000;
+  }
 
   if (schedule.kind === "weekdays") {
     if (isWeekday(parts.weekday)) return timestamp;

@@ -52,11 +52,12 @@ import {
 } from "../pricing";
 import { useInstrumentQuote } from "../quotes";
 import { useTheme } from "../theme";
-import { getCategoryLeverage } from "../trading/leverage";
+import { DEFAULT_LEVERAGE, getMaxLeverage } from "../trading/leverage";
 import {
   formatMarketDateTime,
   getMarketSchedule,
   isMarketOpenAt,
+  isScheduleAuthoritative,
   resolveNextMarketOpen,
 } from "../trading/marketHours";
 import { useLayoutMode } from "../useLayoutMode";
@@ -77,6 +78,7 @@ interface OrderDraft {
   total: number;
   fxRate: number;
   pillarKey: PortfolioPillarKey;
+  leverage: number;
   categoryId?: number;
 }
 
@@ -87,8 +89,24 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
   const { activePortfolio, reload } = usePortfolios();
 
   const isCrypto = instrument.pillarKey === "crypto";
-  const leverage = getCategoryLeverage(instrument.pillarKey);
+  const maxLeverage = getMaxLeverage(instrument.pillarKey);
+  const canUseLeverage = maxLeverage > 1;
+  const instrumentKey = `${instrument.symbol}:${instrument.exchange}`;
+  const [leverageSelection, setLeverageSelection] = useState({
+    key: instrumentKey,
+    value: DEFAULT_LEVERAGE,
+  });
+  const leverage =
+    leverageSelection.key === instrumentKey
+      ? leverageSelection.value
+      : DEFAULT_LEVERAGE;
+  const setLeverage = (value: number) =>
+    setLeverageSelection({ key: instrumentKey, value });
   const isLeveraged = leverage > 1;
+  const leverageOptions = [1, 2, 5, 10].filter((value) => value <= maxLeverage);
+  if (!leverageOptions.includes(maxLeverage)) {
+    leverageOptions.push(maxLeverage);
+  }
   const [inputMode, setInputMode] = useState<InputMode>("quantity");
   const [quantityStr, setQuantityStr] = useState("1");
   const [amountStr, setAmountStr] = useState("");
@@ -187,8 +205,9 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
     instrument.symbol,
     instrument.quoteType,
   );
-  const marketOpenNow =
-    instrument.isMarketOpen || isMarketOpenAt(marketNow, marketSchedule);
+  const marketOpenNow = isScheduleAuthoritative(marketSchedule)
+    ? isMarketOpenAt(marketNow, marketSchedule)
+    : instrument.isMarketOpen || isMarketOpenAt(marketNow, marketSchedule);
   const scheduledAt = marketOpenNow
     ? marketNow
     : resolveNextMarketOpen(marketNow, marketSchedule);
@@ -204,9 +223,15 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
     20,
     Math.max(0.1, parseFloat(toleranceStr.replace(",", ".")) || 0),
   );
-  const effectiveTolerance = isBond ? 0 : toleranceValue;
+  // CFD, krypto i obligacje nie mają widełek cenowych
+  const isZeroToleranceAsset =
+    isBond ||
+    instrument.pillarKey === "cfd" ||
+    instrument.pillarKey === "crypto";
+  const isInstantTrade = isZeroToleranceAsset && marketOpenNow;
+  const effectiveTolerance = isZeroToleranceAsset ? 0 : toleranceValue;
   const buyReserveFactor =
-    isBond || marketOpenNow ? 1 : 1 + toleranceValue / 100;
+    isInstantTrade || marketOpenNow ? 1 : 1 + effectiveTolerance / 100;
   const buyRequiredCash = buyMargin * buyReserveFactor;
   const hasEnoughCash =
     effectiveInstrumentPrice > 0 &&
@@ -232,13 +257,27 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
     heldAsset && heldAsset.ownedQuantity > 0 && orderDraft
       ? (heldAssetValue * orderDraft.quantity) / heldAsset.ownedQuantity
       : orderDraftTotal;
+  const heldLeverage = heldAsset?.leverage ?? 1;
+  const draftLeverage = orderDraft?.leverage ?? leverage;
+  const draftIsLeveraged = draftLeverage > 1;
   const orderDraftCharge =
     orderDraft?.type === "BUY"
-      ? (orderDraftTotal / leverage) *
-        (marketOpenNow || isBond ? 1 : 1 + toleranceValue / 100)
-      : isLeveraged
+      ? (orderDraftTotal / draftLeverage) *
+        (isInstantTrade || marketOpenNow ? 1 : 1 + effectiveTolerance / 100)
+      : heldLeverage > 1
         ? orderDraftSellCredit
         : orderDraftTotal;
+
+  const orderDraftChargeLabel =
+    orderDraft?.type !== "BUY"
+      ? "WPŁYW"
+      : isZeroToleranceAsset
+        ? isInstantTrade
+          ? "OBCIĄŻENIE"
+          : "REZERWACJA"
+        : marketOpenNow
+          ? "OBCIĄŻENIE"
+          : "REZERWACJA (Z WIDEŁKAMI)";
 
   const formatNumber = (num: number, maxDecimals = 2) =>
     num.toLocaleString("pl-PL", {
@@ -357,6 +396,7 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
       total: buyTotal,
       fxRate,
       pillarKey: instrument.pillarKey,
+      leverage,
     };
 
     const existing = activePortfolio.categories.find(
@@ -411,6 +451,7 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
       total: sellTotal,
       fxRate,
       pillarKey: instrument.pillarKey,
+      leverage: heldAsset?.leverage ?? DEFAULT_LEVERAGE,
     });
   };
 
@@ -471,8 +512,10 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
         instrument.symbol,
         instrument.quoteType,
       );
-      const openNow =
-        instrument.isMarketOpen || isMarketOpenAt(confirmNow, confirmSchedule);
+      const openNow = isScheduleAuthoritative(confirmSchedule)
+        ? isMarketOpenAt(confirmNow, confirmSchedule)
+        : instrument.isMarketOpen ||
+          isMarketOpenAt(confirmNow, confirmSchedule);
       const orderScheduledAt = openNow
         ? confirmNow
         : resolveNextMarketOpen(confirmNow, confirmSchedule);
@@ -491,6 +534,8 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
         tolerance_percent: effectiveTolerance,
         fx_rate: orderDraft.fxRate,
         scheduled_at: isBond ? confirmNow : orderScheduledAt,
+        leverage:
+          orderDraft.type === "BUY" ? orderDraft.leverage : DEFAULT_LEVERAGE,
       });
 
       let result: OrderExecutionResult | null = null;
@@ -510,6 +555,10 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
           orderDraft.type === "BUY" && order.reserved_amount > 0
             ? ` Zarezerwowano ${formatNativeMoney(order.reserved_amount, portfolioCurrency)}.`
             : "";
+        const toleranceText =
+          effectiveTolerance > 0
+            ? ` Widełki cenowe: ±${effectiveTolerance.toLocaleString("pl-PL")}%.`
+            : " Bez widełek cenowych — realizacja po cenie otwarcia rynku.";
         notify({
           variant: "info",
           title:
@@ -517,7 +566,7 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
               ? "Zlecenie kupna przyjęte"
               : "Zlecenie sprzedaży przyjęte",
           category: NOTIFICATION_GROUPS.transactions,
-          message: `Zlecenie ${orderDraft.type === "BUY" ? "kupna" : "sprzedaży"} ${orderDraft.quantity} szt. ${instrument.symbol} zostanie zrealizowane ${formatMarketDateTime(orderScheduledAt, instrument.exchange, instrument.symbol, instrument.quoteType)}. Widełki cenowe: ±${toleranceValue.toLocaleString("pl-PL")}%.${reservedText}`,
+          message: `Zlecenie ${orderDraft.type === "BUY" ? "kupna" : "sprzedaży"} ${orderDraft.quantity} szt. ${instrument.symbol} zostanie zrealizowane ${formatMarketDateTime(orderScheduledAt, instrument.exchange, instrument.symbol, instrument.quoteType)}.${toleranceText}${reservedText}`,
         });
       } else if (result.status === "PENDING") {
         notify({
@@ -605,6 +654,47 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
       </View>
 
       <View style={[styles.divider, { backgroundColor: colors.borderGlass }]} />
+
+      {canUseLeverage && (
+        <View style={styles.leverageRow}>
+          <Text style={[styles.leverageLabel, { color: colors.textMuted }]}>
+            DŹWIGNIA
+          </Text>
+          <View style={styles.leverageChips}>
+            {leverageOptions.map((value) => {
+              const selected = leverage === value;
+              return (
+                <Pressable
+                  key={value}
+                  onPress={() => setLeverage(value)}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Ustaw dźwignię ${value}:1`}
+                  style={[
+                    styles.leverageChip,
+                    {
+                      borderColor: selected
+                        ? colors.accent
+                        : colors.borderGlass,
+                      backgroundColor: selected
+                        ? colors.accent + "22"
+                        : "transparent",
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.leverageChipText,
+                      { color: selected ? colors.accent : colors.textMuted },
+                    ]}
+                  >
+                    {value}x
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        </View>
+      )}
 
       <View style={styles.quantitySelectorRow}>
         <Pressable
@@ -1047,7 +1137,7 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
                     </View>
                   </View>
 
-                  {isLeveraged ? (
+                  {draftIsLeveraged ? (
                     <View style={styles.summaryMetaRow}>
                       <View style={styles.summaryMetaColumn}>
                         <Text
@@ -1061,7 +1151,7 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
                         <Text
                           style={[styles.summaryVal, { color: colors.text }]}
                         >
-                          {leverage}:1
+                          {draftLeverage}:1
                         </Text>
                       </View>
                       <View style={styles.summaryMetaColumn}>
@@ -1080,7 +1170,7 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
                         >
                           {formatNativeMoney(
                             orderDraft?.type === "BUY"
-                              ? orderDraftTotal / leverage
+                              ? orderDraftTotal / draftLeverage
                               : orderDraftTotal,
                             portfolioCurrency,
                           )}
@@ -1109,11 +1199,7 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
                       <Text
                         style={[styles.summaryKey, { color: colors.textMuted }]}
                       >
-                        {orderDraft?.type === "BUY"
-                          ? marketOpenNow
-                            ? "OBCIĄŻENIE"
-                            : "REZERWACJA (Z WIDEŁKAMI)"
-                          : "WPŁYW"}
+                        {orderDraftChargeLabel}
                       </Text>
                       <Text
                         style={[
@@ -1273,6 +1359,34 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
                       >
                         Zlecenie zostanie wykonane od razu po potwierdzeniu.
                       </Text>
+                    </View>
+                  ) : isZeroToleranceAsset ? (
+                    <View style={styles.bondBlock}>
+                      <Text
+                        style={[
+                          styles.toleranceHint,
+                          { color: colors.textMuted },
+                        ]}
+                      >
+                        {isInstantTrade
+                          ? "Rynek jest otwarty. Zlecenie zostanie wykonane od razu po potwierdzeniu, bez widełek cenowych."
+                          : `Rynek jest zamknięty. Zlecenie bez widełek cenowych zostanie wykonane na otwarciu: ${executionLabel}.`}
+                      </Text>
+                      {orderDraft?.type === "BUY" && (
+                        <Text
+                          style={[
+                            styles.toleranceHint,
+                            { color: colors.textMuted },
+                          ]}
+                        >
+                          Rezerwujemy{" "}
+                          {formatNativeMoney(
+                            orderDraftCharge,
+                            portfolioCurrency,
+                          )}
+                          .
+                        </Text>
+                      )}
                     </View>
                   ) : (
                     <View style={styles.toleranceBlock}>
@@ -1516,6 +1630,34 @@ const styles = StyleSheet.create({
   },
   divider: {
     height: StyleSheet.hairlineWidth,
+  },
+  leverageRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 12,
+  },
+  leverageLabel: {
+    fontSize: 10,
+    fontWeight: "700",
+    letterSpacing: 0.7,
+  },
+  leverageChips: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    justifyContent: "flex-end",
+    gap: 6,
+    flex: 1,
+  },
+  leverageChip: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 9,
+    borderWidth: 1,
+  },
+  leverageChipText: {
+    fontSize: 11,
+    fontWeight: "700",
   },
   quantitySelectorRow: {
     flexDirection: "row",
