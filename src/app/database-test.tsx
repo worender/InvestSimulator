@@ -369,7 +369,6 @@ export default function DatabaseTestScreen() {
           await updateNotificationSettings({
             user_id: userId,
             notifications_enabled: 1,
-            push_notifications_enabled: 1,
             portfolio: 1,
             market: 1,
             news: 1,

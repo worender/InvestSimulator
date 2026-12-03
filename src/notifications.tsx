@@ -29,6 +29,8 @@ import {
   subscribeToNotifications,
   type AppNotification,
 } from "./notificationBus";
+import { isNotificationAllowed } from "./settings/notificationSettings";
+import { useTheme } from "./theme";
 
 /** Wartość kontekstu powiadomień. */
 type NotificationContextValue = {
@@ -84,6 +86,7 @@ const NotificationLayerContext =
  * @param props Właściwości komponentu; `children` — drzewo aplikacji.
  */
 export function NotificationProvider({ children }: PropsWithChildren) {
+  const { notificationsEnabled, notificationCategories } = useTheme();
   const [queue, setQueue] = useState<AppNotification[]>([]);
   // Warstwy powiadomień wewnątrz natywnych modali. Modal tworzy osobną
   // warstwę natywną, więc powiadomienie z korzenia aplikacji zostałoby pod nim.
@@ -95,10 +98,45 @@ export function NotificationProvider({ children }: PropsWithChildren) {
   useEffect(
     () =>
       subscribeToNotifications((notification) => {
+        if (
+          !isNotificationAllowed(
+            notification.category,
+            notificationsEnabled,
+            notificationCategories,
+          )
+        ) {
+          return;
+        }
+
         setQueue((current) => mergeNotificationQueue(current, notification));
       }),
-    [],
+    [notificationCategories, notificationsEnabled],
   );
+
+  // Wyłączenie głównego przełącznika lub kategorii ukrywa także powiadomienia,
+  // które czekają już w kolejce.
+  useEffect(() => {
+    setQueue((current) => {
+      const next = current.filter((notification) =>
+        isNotificationAllowed(
+          notification.category,
+          notificationsEnabled,
+          notificationCategories,
+        ),
+      );
+
+      if (next.length === current.length) return current;
+
+      const kept = new Set(next.map((notification) => notification.id));
+      current.forEach((notification) => {
+        if (kept.has(notification.id)) return;
+        shownAtRef.current.delete(notification.id);
+        seenRef.current.delete(notification.id);
+      });
+
+      return next;
+    });
+  }, [notificationCategories, notificationsEnabled]);
 
   const dismiss = useCallback(() => {
     setQueue((current) => {
