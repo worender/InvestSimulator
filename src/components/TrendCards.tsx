@@ -10,7 +10,7 @@ import {
   getDynamicTrends,
   getStockCandles,
 } from "../api/marketService";
-import { currencySymbol, resolveCurrency } from "../currency";
+import { resolveCurrency } from "../currency";
 import { useDisplayCurrency } from "../displayCurrency";
 import { NOTIFICATION_GROUPS, notify } from "../notificationBus";
 import { useTheme } from "../theme";
@@ -513,7 +513,7 @@ function toModalInstrument(asset: DynamicTrendAsset) {
     stock: asset.symbol,
     title: asset.name.toUpperCase(),
     currency,
-    symbol: currencySymbol(currency),
+    symbol: asset.symbol,
     exchange: asset.exchange,
   };
 }

@@ -129,7 +129,7 @@ export function InstrumentCard({
   const [activeTab, setActiveTab] = useState<InstrumentCardTab>("instrument");
   const [isMarketOpen, setIsMarketOpen] = useState(false);
 
-  const activeSymbol = instrument.symbol || instrument.stock;
+  const activeSymbol = instrument.stock || instrument.symbol;
   const activeName = instrument.title;
   const activeExchange = instrument.exchange;
   const activeCurrency = instrument.currency;
