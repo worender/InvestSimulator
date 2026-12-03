@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import {
   buildFallbackFinancialData,
@@ -6,6 +6,14 @@ import {
   getStockData,
   StockFinancialData,
 } from "../api/marketService";
+import {
+  BOND_CURRENCY,
+  BOND_NOMINAL_VALUE,
+  getBondEarlyRedemptionFeeLabel,
+  getBondMaturityLabel,
+  getBondRateLabel,
+  getTreasuryBond,
+} from "../bonds";
 import {
   convertForDisplay,
   displaySymbol,
@@ -17,6 +25,7 @@ import {
   type MarketDetailField,
 } from "../instrumentCategories";
 import { NOTIFICATION_GROUPS, notify } from "../notificationBus";
+import { useInstrumentQuote } from "../quotes";
 import { useTheme } from "../theme";
 import { Section } from "./Section";
 import { Skeleton } from "./Skeleton";
@@ -145,7 +154,22 @@ export function useInstrumentFinancialData(
     instrument.financialData,
   ]);
 
-  return { financialData, loading };
+  const liveQuote = useInstrumentQuote(instrument.stock, instrument.exchange);
+
+  const mergedFinancialData = useMemo(() => {
+    if (!financialData || !liveQuote || liveQuote.price <= 0) {
+      return financialData;
+    }
+    return {
+      ...financialData,
+      price: liveQuote.price,
+      change: liveQuote.change,
+      changePercent: liveQuote.changePercent,
+      currency: liveQuote.currency || financialData.currency,
+    };
+  }, [financialData, liveQuote]);
+
+  return { financialData: mergedFinancialData, loading };
 }
 
 interface DataItemProps {
@@ -254,6 +278,7 @@ export function InstrumentDetails({
   };
 
   const cell = grid ? styles.gridCell : undefined;
+  const bond = getTreasuryBond(financialData?.symbol);
   const template = getMarketDetailTemplate(category);
 
   /**
@@ -336,7 +361,68 @@ export function InstrumentDetails({
         </Section>
       )}
 
-      {financialData && (
+      {bond && (
+        <View style={grid && styles.grid}>
+          <View style={cell}>
+            <Section label="Parametry obligacji">
+              <DataItem
+                label="Cena emisyjna"
+                value={formatCurrency(BOND_NOMINAL_VALUE, BOND_CURRENCY)}
+              />
+              <DataItem label="Oprocentowanie" value={getBondRateLabel(bond)} />
+              <DataItem
+                label="Okres zapadalności"
+                value={getBondMaturityLabel(bond)}
+              />
+              <DataItem label="Kapitalizacja" value={bond.capitalization} />
+              <DataItem label="Wypłata odsetek" value={bond.interestPayment} />
+              <DataItem
+                label="Opłata przedterminowa"
+                value={getBondEarlyRedemptionFeeLabel(bond)}
+                divider={false}
+              />
+            </Section>
+          </View>
+          <View style={cell}>
+            <Section label="Pytania i odpowiedzi">
+              {bond.qa.map((item, index) => (
+                <View
+                  key={item.question}
+                  style={[
+                    styles.qaItem,
+                    index < bond.qa.length - 1 && {
+                      borderBottomWidth: StyleSheet.hairlineWidth,
+                      borderBottomColor: theme.colors.borderGlass,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.qaQuestion,
+                      { color: theme.colors.text, fontSize: theme.fontSize.sm },
+                    ]}
+                  >
+                    {item.question}
+                  </Text>
+                  <Text
+                    style={[
+                      styles.qaAnswer,
+                      {
+                        color: theme.colors.textMuted,
+                        fontSize: theme.fontSize.xs,
+                      },
+                    ]}
+                  >
+                    {item.answer}
+                  </Text>
+                </View>
+              ))}
+            </Section>
+          </View>
+        </View>
+      )}
+
+      {!bond && financialData && (
         <View style={grid && styles.grid}>
           {template.map((section) => {
             const rows = section.fields
@@ -405,5 +491,15 @@ const styles = StyleSheet.create({
   gridCell: {
     flexGrow: 1,
     flexBasis: 300,
+  },
+  qaItem: {
+    paddingVertical: 14,
+    gap: 6,
+  },
+  qaQuestion: {
+    fontWeight: "600",
+  },
+  qaAnswer: {
+    lineHeight: 18,
   },
 });

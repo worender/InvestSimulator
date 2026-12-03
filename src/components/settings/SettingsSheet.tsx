@@ -1,7 +1,16 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
 import type { PropsWithChildren } from "react";
-import { useCallback, useEffect, useMemo, useState } from "react";
 import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import {
+  findNodeHandle,
   Keyboard,
   KeyboardAvoidingView,
   Modal,
@@ -12,6 +21,8 @@ import {
   Text,
   useWindowDimensions,
   View,
+  type ScrollViewInstance,
+  type TextInputInstance,
 } from "react-native";
 import {
   Gesture,
@@ -44,6 +55,19 @@ type SettingsSheetProps = PropsWithChildren<{
   contentHorizontalPadding?: number;
 }>;
 
+type SettingsSheetKeyboardContextValue = {
+  scrollToInput: (input: TextInputInstance | null) => void;
+};
+
+const SettingsSheetKeyboardContext =
+  createContext<SettingsSheetKeyboardContextValue>({
+    scrollToInput: () => undefined,
+  });
+
+export function useSettingsSheetKeyboard() {
+  return useContext(SettingsSheetKeyboardContext);
+}
+
 export function SettingsSheet({
   title,
   subtitle,
@@ -61,8 +85,33 @@ export function SettingsSheet({
   const translateY = useSharedValue(windowHeight);
   const sheetHeightAnimated = useSharedValue(windowHeight);
   const dragStart = useSharedValue(0);
+  const scrollRef = useRef<ScrollViewInstance | null>(null);
+  const focusedInputRef = useRef<TextInputInstance | null>(null);
 
   useLockScreenWhileActive(true);
+
+  const scrollToInput = useCallback((input: TextInputInstance | null) => {
+    if (!input) return;
+    focusedInputRef.current = input;
+
+    const scroll = () => {
+      const nodeHandle = findNodeHandle(input);
+      if (nodeHandle == null) return;
+      scrollRef.current?.scrollResponderScrollNativeHandleToKeyboard(
+        nodeHandle,
+        16,
+        true,
+      );
+    };
+
+    scroll();
+    setTimeout(scroll, 320);
+  }, []);
+
+  const keyboardContextValue = useMemo(
+    () => ({ scrollToInput }),
+    [scrollToInput],
+  );
 
   useEffect(() => {
     if (Platform.OS === "web") return undefined;
@@ -70,18 +119,24 @@ export function SettingsSheet({
     const isIos = Platform.OS === "ios";
     const showSubscription = Keyboard.addListener(
       isIos ? "keyboardWillShow" : "keyboardDidShow",
-      (event) => setKeyboardHeight(event.endCoordinates.height),
+      (event) => {
+        setKeyboardHeight(event.endCoordinates.height);
+        scrollToInput(focusedInputRef.current);
+      },
     );
     const hideSubscription = Keyboard.addListener(
       isIos ? "keyboardWillHide" : "keyboardDidHide",
-      () => setKeyboardHeight(0),
+      () => {
+        focusedInputRef.current = null;
+        setKeyboardHeight(0);
+      },
     );
 
     return () => {
       showSubscription.remove();
       hideSubscription.remove();
     };
-  }, []);
+  }, [scrollToInput]);
 
   const isKeyboardOpen = keyboardHeight > 0;
   // Gdy klawiatura jest otwarta, arkusz zajmuje całą przestrzeń nad nią,
@@ -338,25 +393,30 @@ export function SettingsSheet({
                 </View>
               </View>
 
-              <ScrollView
-                style={styles.content}
-                contentContainerStyle={[
-                  styles.contentContainer,
+              <SettingsSheetKeyboardContext.Provider
+                value={keyboardContextValue}
+              >
+                <ScrollView
+                  ref={scrollRef}
+                  style={styles.content}
+                  contentContainerStyle={[
+                    styles.contentContainer,
                     {
                       paddingBottom:
                         contentBottomPadding ??
                         (height === "auto" ? 8 : 28 + bottom),
                       paddingHorizontal: contentHorizontalPadding ?? 20,
                     },
-                ]}
-                onContentSizeChange={(_width, nextHeight) => {
-                  if (height === "auto") setContentHeight(nextHeight);
-                }}
-                keyboardShouldPersistTaps="handled"
-                showsVerticalScrollIndicator={false}
-              >
-                {children}
-              </ScrollView>
+                  ]}
+                  onContentSizeChange={(_width, nextHeight) => {
+                    if (height === "auto") setContentHeight(nextHeight);
+                  }}
+                  keyboardShouldPersistTaps="handled"
+                  showsVerticalScrollIndicator={false}
+                >
+                  {children}
+                </ScrollView>
+              </SettingsSheetKeyboardContext.Provider>
             </Reanimated.View>
           </View>
         </KeyboardAvoidingView>

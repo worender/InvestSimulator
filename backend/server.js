@@ -243,6 +243,19 @@ const KNOWN_US_SYMBOLS = new Set([
   "VTI",
 ]);
 
+/**
+ * Zaokrągla cenę zachowując sensowną precyzję.
+ */
+const roundQuoteValue = (value) => {
+  if (!Number.isFinite(value)) return value;
+  const absolute = Math.abs(value);
+  if (absolute >= 1) return Math.round(value * 100) / 100;
+  if (absolute === 0) return 0;
+  const decimals = Math.min(12, 2 - Math.floor(Math.log10(absolute)));
+  const factor = 10 ** decimals;
+  return Math.round(value * factor) / factor;
+};
+
 const normalizeYahooSymbol = (value, exchange) => {
   const symbol = String(value).trim().toUpperCase();
   if (!symbol) return symbol;
@@ -492,10 +505,10 @@ app.get("/api/candles", authenticateToken, async (req, res) => {
       .filter((q) => q.open !== null && q.close !== null)
       .map((q) => ({
         timestamp: new Date(q.date).getTime(), // Konwersja daty na timestamp w milisekundach
-        open: Math.round(q.open * 100) / 100,
-        high: Math.round(q.high * 100) / 100,
-        low: Math.round(q.low * 100) / 100,
-        close: Math.round(q.close * 100) / 100,
+        open: roundQuoteValue(q.open),
+        high: roundQuoteValue(q.high),
+        low: roundQuoteValue(q.low),
+        close: roundQuoteValue(q.close),
       }));
 
     // 3. Zapis do cache'u

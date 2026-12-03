@@ -1,6 +1,6 @@
 import type { StockFinancialData } from "./api/marketService";
-import type { AssetCategoryKey } from "./database/mockPortfolioData";
-import type { InstrumentFilterCategory } from "./database/mockSearchableInstruments";
+import { isTreasuryBond } from "./bonds";
+import type { AssetCategoryKey } from "./portfolio/types";
 
 /**
  * Kategoria rynkowa instrumentu, używana w panelu szczegółów i w module kupna/sprzedaży.
@@ -13,6 +13,13 @@ export type InstrumentMarketCategory =
   | "bonds"
   | "cfd"
   | "crypto";
+
+export type InstrumentFilterCategory =
+  | "STOCKS"
+  | "BONDS"
+  | "CFD"
+  | "CRYPTO"
+  | "ETF";
 
 // Sposób formatowania pojedynczego pola danych rynkowych
 export type MarketDetailFormat =
@@ -381,6 +388,7 @@ export function resolveMarketCategory(input: {
       return isCryptoInstrument(symbol, exchange) ? "crypto" : "cfd";
   }
 
+  if (isTreasuryBond(symbol, exchange)) return "bonds";
   if (isCryptoInstrument(symbol, exchange)) return "crypto";
   if (isCfdInstrument(symbol, exchange)) return "cfd";
   return "stocks";
