@@ -279,7 +279,9 @@ type ThemeContextValue = {
    * wczytywane ponownie. Nieistniejące konto — nic się nie dzieje.
    */
   switchAccount: (userId: number) => Promise<void>;
+  /** Promise'y operacji ładowania danych podczas przełączania aktywnego konta. */
   accountLoadingPromises: readonly Promise<unknown>[];
+  /** Czyści listę Promise'ów używanych podczas przełączania kont. */
   clearAccountLoadingPromises: () => void;
   /** Tworzy konto i od razu je aktywuje; przy błędzie pokazuje powiadomienie i zwraca `null`. */
   addAccount: (input: {

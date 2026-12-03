@@ -91,13 +91,6 @@ function AppStack() {
   );
 }
 
-const styles = StyleSheet.create({
-  loadingOverlay: {
-    ...StyleSheet.absoluteFill,
-    zIndex: 1000,
-    elevation: 1000,
-  },
-});
 
 /**
  * Główny układ: owija aplikację we wszystkie dostawcy kontekstów.
@@ -121,3 +114,14 @@ export default function RootLayout() {
     </GestureHandlerRootView>
   );
 }
+
+
+
+/** Ustawiwnie styli nakładki ładowania tak, aby była widoczna nad wszystkimi innymi elementami. */
+const styles = StyleSheet.create({
+  loadingOverlay: {
+    ...StyleSheet.absoluteFill,
+    zIndex: 1000,
+    elevation: 1000,
+  },
+});
