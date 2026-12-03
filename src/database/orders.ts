@@ -121,10 +121,15 @@ function notifyExecuted(
   price: number,
   refund: number,
   walletCurrency: string | null,
+  tax: number,
 ): void {
   const refundText =
     refund > 0 && walletCurrency
       ? ` Zwrot ${formatPrice(refund, walletCurrency)} wrócił do wolnych środków.`
+      : "";
+  const taxText =
+    order.type === "SELL" && tax > 0 && walletCurrency
+      ? ` Odprowadzono podatek w kwocie ${formatPrice(tax, walletCurrency)}.`
       : "";
   notify({
     variant: "success",
@@ -133,7 +138,7 @@ function notifyExecuted(
         ? "Zlecenie kupna zrealizowane"
         : "Zlecenie sprzedaży zrealizowane",
     category: NOTIFICATION_GROUPS.transactions,
-    message: `${order.symbol}: ${order.quantity} szt. po ${formatPrice(price, order.currency)}. Zlecenie z ${formatOrderDate(order.created_at)}.${refundText}`,
+    message: `${order.symbol}: ${order.quantity} szt. po ${formatPrice(price, order.currency)}. Zlecenie z ${formatOrderDate(order.created_at)}.${refundText}${taxText}`,
   });
 }
 
@@ -666,7 +671,13 @@ export async function executeOrder(
       execution.price,
       execution.timestamp,
     );
-    notifyExecuted(executed, execution.price, refund, walletCurrency);
+    notifyExecuted(
+      executed,
+      execution.price,
+      refund,
+      walletCurrency,
+      transaction.tax ?? 0,
+    );
     return { status: "EXECUTED", order: executed };
   } finally {
     executingOrderIds.delete(order.id);

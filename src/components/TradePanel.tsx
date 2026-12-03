@@ -32,6 +32,7 @@ import {
   formatAmountInput,
   FX_FEE_PERCENT,
   parseAmountInput,
+  roundMoney,
 } from "../currency";
 import { createCategory } from "../database/database";
 import {
@@ -53,6 +54,7 @@ import {
 import { useInstrumentQuote } from "../quotes";
 import { useTheme } from "../theme";
 import { DEFAULT_LEVERAGE, getMaxLeverage } from "../trading/leverage";
+import { calculateCapitalGainsTax } from "../trading/tax";
 import {
   formatMarketDateTime,
   getMarketSchedule,
@@ -80,6 +82,7 @@ interface OrderDraft {
   pillarKey: PortfolioPillarKey;
   leverage: number;
   categoryId?: number;
+  tax?: number;
 }
 
 export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
@@ -200,6 +203,22 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
         (symbolAlias !== null && itemSymbol === symbolAlias)
       );
     });
+  const heldProfitWallet = heldAsset
+    ? convertCurrency(
+        heldAsset.profitCurrency,
+        heldAsset.currency,
+        portfolioCurrency,
+        rates,
+      )
+    : 0;
+  const estimateSellTax = (quantity: number) =>
+    heldAsset && ownedQuantity > 0
+      ? roundMoney(
+          calculateCapitalGainsTax(
+            (heldProfitWallet * quantity) / ownedQuantity,
+          ),
+        )
+      : 0;
   const marketSchedule = getMarketSchedule(
     instrument.exchange,
     instrument.symbol,
@@ -458,6 +477,7 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
       fxRate,
       pillarKey: instrument.pillarKey,
       leverage: heldAsset?.leverage ?? DEFAULT_LEVERAGE,
+      tax: estimateSellTax(sellQuantity),
     });
   };
 
@@ -1225,6 +1245,51 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
                       </Text>
                     </View>
                   </View>
+
+                  {orderDraft?.type === "SELL" ? (
+                    <View style={styles.summaryMetaRow}>
+                      <View style={styles.summaryMetaColumn}>
+                        <Text
+                          style={[
+                            styles.summaryKey,
+                            { color: colors.textMuted },
+                          ]}
+                        >
+                          PODATEK
+                        </Text>
+                        <Text
+                          style={[styles.summaryVal, { color: colors.text }]}
+                        >
+                          {formatNativeMoney(
+                            orderDraft.tax ?? 0,
+                            portfolioCurrency,
+                          )}
+                        </Text>
+                      </View>
+                      <View style={styles.summaryMetaColumn}>
+                        <Text
+                          style={[
+                            styles.summaryKey,
+                            { color: colors.textMuted },
+                          ]}
+                        >
+                          NA KONTO
+                        </Text>
+                        <Text
+                          style={[styles.summaryVal, { color: colors.text }]}
+                        >
+                          {formatNativeMoney(
+                            Math.max(
+                              0,
+                              roundMoney(orderDraftCharge) -
+                                (orderDraft.tax ?? 0),
+                            ),
+                            portfolioCurrency,
+                          )}
+                        </Text>
+                      </View>
+                    </View>
+                  ) : null}
 
                   <View style={styles.executionRow}>
                     <View style={styles.summaryMetaColumn}>

@@ -192,6 +192,12 @@ export function currencySymbol(value?: string): string {
 
 export const FX_FEE_PERCENT = 1.44;
 
+export function roundMoney(value: number): number {
+  if (!Number.isFinite(value)) return 0;
+  const rounded = Math.round((value + 1e-9) * 100) / 100;
+  return Object.is(rounded, -0) ? 0 : rounded;
+}
+
 export function convertCurrency(
   value: number,
   fromCurrency: string,

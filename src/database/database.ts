@@ -1,5 +1,6 @@
 import { Platform } from "expo";
 import * as SQLite from "expo-sqlite";
+import { roundMoney } from "../currency";
 import type { PortfolioPillarKey } from "../portfolio/types";
 import { applyTradePricing } from "../pricing";
 import { MAX_CUSTOM_ACCENTS, normalizeHexColor } from "../settings/color";
@@ -7,6 +8,7 @@ import {
   calculateFinancingCost,
   getFinancingRate,
 } from "../trading/financing";
+import { calculateCapitalGainsTax } from "../trading/tax";
 import {
   normalizeAndValidateSymbol,
   validateAvatarUrl,
@@ -78,6 +80,7 @@ export interface Transaction {
   total_wallet: number | null;
   category_id: number | null;
   financing_cost: number;
+  tax: number;
 }
 
 export interface PortfolioItem {
@@ -299,6 +302,7 @@ export async function initializeDatabase(): Promise<void> {
           total_wallet REAL,
           category_id INTEGER,
           financing_cost REAL NOT NULL DEFAULT 0,
+          tax REAL NOT NULL DEFAULT 0,
           FOREIGN KEY (id_wallet) REFERENCES wallet (id)
         );
 
@@ -467,6 +471,12 @@ async function migrateDatabase(database: SQLite.SQLiteDatabase): Promise<void> {
     database,
     "transactions",
     "financing_cost",
+    "REAL NOT NULL DEFAULT 0",
+  );
+  await ensureColumn(
+    database,
+    "transactions",
+    "tax",
     "REAL NOT NULL DEFAULT 0",
   );
   await ensureColumn(
@@ -1687,6 +1697,7 @@ export async function createTransaction(
     const marginValue = totalValue / leverage;
     let walletTotal = marginValue;
     let financingCost = 0;
+    let tax = 0;
 
     if (input.type === "BUY") {
       if (wallet.balance + prepaidAmount + 1e-9 < marginValue) {
@@ -1770,6 +1781,7 @@ export async function createTransaction(
       const sellUnitValue = totalValue / quantity;
       let quantityToSell = quantity;
       let creditedValue = 0;
+      let realizedProfit = 0;
 
       for (const position of positions) {
         if (quantityToSell <= 0) {
@@ -1802,6 +1814,7 @@ export async function createTransaction(
         const profit =
           (sellUnitValue - positionBuyPrice) * soldFromPosition -
           lotFinancing;
+        realizedProfit += profit;
         creditedValue += Math.max(0, margin + profit);
 
         await database.runAsync(
@@ -1815,7 +1828,8 @@ export async function createTransaction(
         quantityToSell -= soldFromPosition;
       }
 
-      walletTotal = creditedValue;
+      tax = roundMoney(calculateCapitalGainsTax(realizedProfit));
+      walletTotal = Math.max(0, roundMoney(creditedValue) - tax);
 
       await database.runAsync(
         `UPDATE wallet
@@ -1829,8 +1843,8 @@ export async function createTransaction(
     const result = await database.runAsync(
       `INSERT INTO transactions
        (symbol, type, quantity, price, created_at, id_wallet, name, exchange,
-        currency, fx_rate, fee, total_wallet, category_id, financing_cost)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        currency, fx_rate, fee, total_wallet, category_id, financing_cost, tax)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       symbol,
       input.type,
       quantity,
@@ -1845,6 +1859,7 @@ export async function createTransaction(
       walletTotal,
       input.category_id ?? null,
       financingCost,
+      tax,
     );
 
     transactionId = result.lastInsertRowId;
