@@ -77,6 +77,9 @@ function AppStack() {
           />
         </View>
       )}
+      {/* switchAccount umieszcza tu operacje pobierania danych nowego konta.
+          Po ich zakończeniu lub po 5 s ekran odtwarza animację końcową,
+          a callback czyści listę tych operacji. */}
       {accountLoadingPromises.length > 0 && (
         <View style={styles.loadingOverlay}>
           <LoadingScreen
@@ -117,7 +120,6 @@ export default function RootLayout() {
 
 
 
-/** Ustawiwnie styli nakładki ładowania tak, aby była widoczna nad wszystkimi innymi elementami. */
 const styles = StyleSheet.create({
   loadingOverlay: {
     ...StyleSheet.absoluteFill,

@@ -1,3 +1,9 @@
+/**
+ * Webowa implementacja animowanego ekranu oczekiwania z wykresem postępu.
+ *
+ * @module src/components/LoadingScreen.web
+ */
+
 import { useCallback, useEffect, useRef } from "react";
 import { StyleSheet, View } from "react-native";
 import Svg, { Circle, Path } from "react-native-svg";
@@ -10,10 +16,29 @@ import Animated, {
   withTiming,
 } from "react-native-reanimated";
 
+/**
+ * Właściwości komponentu {@link LoadingScreen}.
+ *
+ * @inline
+ */
 type LoadingScreenProps = {
+  /**
+   * Operacje, na które komponent ma czekać. Ekran kończy oczekiwanie po
+   * rozstrzygnięciu wszystkich obietnic — zarówno spełnionych, jak i odrzuconych.
+   * Pusta tablica wyłącza animację i nie powoduje wywołania `onFinished`.
+   */
   promises?: readonly Promise<unknown>[];
+  /** Funkcja wywoływana po zakończeniu animacji końcowej. */
   onFinished?: () => void;
+  /**
+   * Maksymalny czas oczekiwania na operacje przed rozpoczęciem animacji końcowej,
+   * w milisekundach. Domyślnie `60000`.
+   */
   timeoutMs?: number;
+  /**
+   * Czas trwania animacji końcowej po rozstrzygnięciu wszystkich operacji
+   * lub upływie limitu czasu, w milisekundach. Domyślnie `400`.
+   */
   finishDurationMs?: number;
 };
 
@@ -22,6 +47,19 @@ const AnimatedPath = Animated.createAnimatedComponent(Path);
 const AnimatedCircle = Animated.createAnimatedComponent(Circle);
 const CHART_PATH = "M12 100 L72 72 L130 88 L188 42 L248 64";
 
+/**
+ * Wyświetla animowany wykres podczas oczekiwania na zakończenie operacji.
+ *
+ * Animacja kończy się po rozstrzygnięciu wszystkich obietnic z `promises`
+ * albo po upływie `timeoutMs`. Odrzucenie obietnicy również jest traktowane
+ * jako jej rozstrzygnięcie. Gdy `promises` jest puste, komponent nie uruchamia
+ * animacji ani nie wywołuje `onFinished`.
+ *
+ * Po zakończeniu animacji końcowej wywoływane jest `onFinished`; komponent
+ * pozostaje widoczny, dopóki rodzic go nie ukryje lub nie odmontuje.
+ *
+ * @param props Właściwości komponentu.
+ */
 export function LoadingScreen({
   promises = EMPTY_PROMISES,
   onFinished,
