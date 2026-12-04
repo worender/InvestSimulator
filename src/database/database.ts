@@ -367,13 +367,25 @@ export interface DailySnapshotValue {
 }
 
 /**
+ * Wpis lokalnego cache API wraz z czasem pobrania.
+ *
+ * @typeParam T Typ przechowywanych danych.
+ */
+export interface ApiCacheEntry<T> {
+  /** Dane API. */
+  data: T;
+  /** Czas pobrania w milisekundach od epoki Unix. */
+  fetchedAt: number;
+}
+
+/**
  * Tworzy tabele (jeśli nie istnieją), dane domyślne i synchronizuje artykuły edukacyjne.
  *
  * Wykonywana raz na uruchomienie aplikacji — kolejne wywołania zwracają tę
  * samą obietnicę. Tabele: `users`, `wallet`, `category_assets`,
  * `positions`, `portfolio_snapshots`, `transactions`, `favorite_assets`,
  * `notification_settings`, `settings`, `custom_accent_colors`,
- * `category_article`, `article`, `source`, `article_source`, `saved_article`.
+ * `category_article`, `article`, `source`, `article_source`, `saved_article`, `api_cache`.
  * Włącza też sprawdzanie kluczy obcych (`PRAGMA foreign_keys = ON`).
  */
 export async function initializeDatabase(): Promise<void> {
@@ -534,6 +546,12 @@ export async function initializeDatabase(): Promise<void> {
           PRIMARY KEY (user_id, saved_article_id),
           FOREIGN KEY (user_id) REFERENCES users (id),
           FOREIGN KEY (saved_article_id) REFERENCES article (id)
+        );
+
+        CREATE TABLE IF NOT EXISTS api_cache (
+          cache_key TEXT PRIMARY KEY NOT NULL,
+          payload TEXT NOT NULL,
+          fetched_at INTEGER NOT NULL
         );
   `);
     await seedDefaultData(database);
@@ -2240,6 +2258,7 @@ export async function getWatchlistAssets(
 export async function clearLocalDatabase(): Promise<void> {
   const database = await getReadyDatabase();
   await database.withTransactionAsync(async () => {
+    await database.runAsync("DELETE FROM api_cache");
     await database.runAsync("DELETE FROM saved_article");
     await database.runAsync("DELETE FROM article_source");
     await database.runAsync("DELETE FROM source");
@@ -2257,6 +2276,7 @@ export async function clearLocalDatabase(): Promise<void> {
     await database.runAsync("DELETE FROM settings");
     await database.runAsync("DELETE FROM custom_accent_colors");
     await database.runAsync("DELETE FROM users");
+    
   });
 }
 
@@ -2406,4 +2426,92 @@ export async function setArticleSaved(
     userId,
     slug,
   );
+}
+
+/**
+ * Pobiera dane z lokalnego cache API.
+ *
+ * @param cacheKey Klucz cache.
+ * @returns Dane z cache lub `null`, jeśli nie znaleziono.
+ */
+export async function getApiCache<T>(
+  cacheKey: string,
+): Promise<ApiCacheEntry<T> | null> {
+  const database = await getReadyDatabase();
+  const row = await database.getFirstAsync<{
+    payload: string;
+    fetched_at: number;
+  }>(
+    "SELECT payload, fetched_at FROM api_cache WHERE cache_key = ?",
+    cacheKey,
+  );
+
+  if (!row) return null;
+
+  return {
+    data: JSON.parse(row.payload) as T,
+    fetchedAt: row.fetched_at,
+  };
+}
+
+
+/**
+ * Typ wartości, które mogą być użyte w parametrach cache API.
+ */
+type ApiCacheKeyValue = string | number | boolean | null | undefined;
+
+/**
+ * Tworzy klucz cache dla danych API na podstawie nazwy i parametrów.
+ *
+ * @param namespace Nazwa cache (np. `"api/stock-price"`).
+ * @param params Parametry zapytania (np. `{ symbol: "AAPL", date: "2023-08-15" }`).
+ * @returns Klucz cache w formacie `namespace?key1=value1&key2=value2`.
+ */
+export function createApiCacheKey(
+  namespace: string,
+  params: Readonly<Record<string, ApiCacheKeyValue>> = {},
+): string {
+  const serializedParams = Object.entries(params)
+    .filter(([, value]) => value !== undefined)
+    .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
+    .map(
+      ([key, value]) =>
+        `${encodeURIComponent(key)}=${encodeURIComponent(String(value))}`,
+    )
+    .join("&");
+
+  return serializedParams ? `${namespace}?${serializedParams}` : namespace;
+}
+
+/**
+ * Zapisuje dane API w lokalnym cache.
+ *
+ * @param cacheKey Klucz cache.
+ * @param data Dane do zapisania.
+ * @returns Czas zapisania w milisekundach od epoki Unix.
+ */
+export async function setApiCache<T>(
+  cacheKey: string,
+  data: T,
+): Promise<number> {
+  const payload = JSON.stringify(data);
+  if (payload === undefined) {
+    throw new Error("Nie można zapisać danych API w cache");
+  }
+
+  const fetchedAt = Date.now();
+  const database = await getReadyDatabase();
+
+  await database.runAsync(
+    `INSERT INTO api_cache (cache_key, payload, fetched_at)
+     VALUES (?, ?, ?)
+     ON CONFLICT(cache_key) DO UPDATE SET
+       payload = excluded.payload,
+       fetched_at = excluded.fetched_at`,
+    cacheKey,
+    payload,
+    fetchedAt,
+  );
+
+  return fetchedAt;
 }
