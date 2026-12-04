@@ -379,6 +379,13 @@ export interface ApiCacheEntry<T> {
 }
 
 /**
+ * Sprawdza w czasie działania, czy nieznana wartość ma oczekiwany typ.
+ *
+ * @typeParam T Typ poprawnych danych.
+ */
+export type ApiCacheValidator<T> = (value: unknown) => value is T;
+
+/**
  * Tworzy tabele (jeśli nie istnieją), dane domyślne i synchronizuje artykuły edukacyjne.
  *
  * Wykonywana raz na uruchomienie aplikacji — kolejne wywołania zwracają tę
@@ -2432,10 +2439,12 @@ export async function setArticleSaved(
  * Pobiera dane z lokalnego cache API.
  *
  * @param cacheKey Klucz cache.
+ * @param isValid Funkcja walidująca dane po odczycie.
  * @returns Dane z cache lub `null`, jeśli nie znaleziono.
  */
 export async function getApiCache<T>(
   cacheKey: string,
+  isValid: ApiCacheValidator<T>,
 ): Promise<ApiCacheEntry<T> | null> {
   const database = await getReadyDatabase();
   const row = await database.getFirstAsync<{
@@ -2448,8 +2457,28 @@ export async function getApiCache<T>(
 
   if (!row) return null;
 
+  let data: unknown;
+  try {
+    data = JSON.parse(row.payload);
+  } catch (error) {
+    console.error(`Nieprawidłowy JSON w cache API (${cacheKey}):`, error);
+    await database.runAsync(
+      "DELETE FROM api_cache WHERE cache_key = ?",
+      cacheKey,
+    );
+    throw new Error(`Nie można odczytać uszkodzonych danych cache: ${cacheKey}`);
+  }
+
+  if (!isValid(data)) {
+    await database.runAsync(
+      "DELETE FROM api_cache WHERE cache_key = ?",
+      cacheKey,
+    );
+    throw new Error(`Dane cache nie przeszły walidacji: ${cacheKey}`);
+  }
+
   return {
-    data: JSON.parse(row.payload) as T,
+    data,
     fetchedAt: row.fetched_at,
   };
 }
@@ -2488,15 +2517,28 @@ export function createApiCacheKey(
  *
  * @param cacheKey Klucz cache.
  * @param data Dane do zapisania.
+ * @param isValid Funkcja walidująca dane przed i po serializacji.
  * @returns Czas zapisania w milisekundach od epoki Unix.
  */
 export async function setApiCache<T>(
   cacheKey: string,
   data: T,
+  isValid: ApiCacheValidator<T>,
 ): Promise<number> {
+  if (!isValid(data)) {
+    throw new Error(`Dane API nie przeszły walidacji przed zapisem: ${cacheKey}`);
+  }
+
   const payload = JSON.stringify(data);
   if (payload === undefined) {
     throw new Error("Nie można zapisać danych API w cache");
+  }
+
+  const serializedData: unknown = JSON.parse(payload);
+  if (!isValid(serializedData)) {
+    throw new Error(
+      `Dane API nie przeszły walidacji po serializacji: ${cacheKey}`,
+    );
   }
 
   const fetchedAt = Date.now();

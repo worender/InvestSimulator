@@ -252,3 +252,4 @@ export function validateBoolean(value: number): number {
   }
   return value;
 }
+

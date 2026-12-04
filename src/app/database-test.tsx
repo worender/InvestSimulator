@@ -21,6 +21,7 @@ import {
   addCounterToFavoriteAsset,
   addFavoriteAsset,
   clearLocalDatabase,
+  createApiCacheKey,
   createCategory,
   createDailySnapshots,
   createPortfolioSnapshot,
@@ -30,7 +31,9 @@ import {
   createWallet,
   deleteLocalDatabase,
   deleteWallet,
+  getApiCache,
   getCategories,
+  getDatabase,
   getFavoriteAssets,
   getNotificationSettings,
   getPortfolio,
@@ -46,6 +49,7 @@ import {
   getWatchlistAssets,
   initializeDatabase,
   removeFavoriteAsset,
+  setApiCache,
   updateFavoriteAsset,
   updateNotificationSettings,
   updatePosition,
@@ -69,6 +73,23 @@ type TestResult = {
 
 /** Funkcja testu — kończy się błędem, gdy test nie przechodzi. */
 type TestFunction = () => Promise<void>;
+
+type CacheTestData = {
+  value: string;
+  updatedAt: number;
+};
+
+function isCacheTestData(value: unknown): value is CacheTestData {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "value" in value &&
+    typeof value.value === "string" &&
+    "updatedAt" in value &&
+    typeof value.updatedAt === "number" &&
+    Number.isFinite(value.updatedAt)
+  );
+}
 
 /**
  * Rzuca błąd, gdy warunek nie jest spełniony.
@@ -133,10 +154,10 @@ async function expectError(
 }
 
 /**
- * Ekran z przyciskiem „Uruchom wszystkie testy”, który kolejno wykonuje 36 testów
+ * Ekran z przyciskiem „Uruchom wszystkie testy”, który kolejno wykonuje testy
  * bazy (użytkownicy, ustawienia, ulubione aktywa, portfele, kategorie, pozycje,
- * kupno i sprzedaż z FIFO, snapshoty, usuwanie i czyszczenie bazy) i na bieżąco
- * pokazuje wyniki oraz liczbę testów zaliczonych i niezaliczonych.
+ * kupno i sprzedaż z FIFO, snapshoty, API cache, usuwanie i czyszczenie bazy)
+ * i na bieżąco pokazuje wyniki oraz liczbę testów zaliczonych i niezaliczonych.
  */
 export default function DatabaseTestScreen() {
   const [results, setResults] = useState<TestResult[]>([]);
@@ -169,6 +190,7 @@ export default function DatabaseTestScreen() {
     setResults([]);
 
     const testUserName = `DB Test ${Date.now()}`;
+    const cacheTestRunId = Date.now();
     let userId = 1;
     let walletId = 0;
     let categoryId = 0;
@@ -1067,6 +1089,104 @@ export default function DatabaseTestScreen() {
           assert(user !== null, "Baza nie została ponownie zainicjalizowana");
 
           userId = 1;
+        },
+      ],
+      [
+        "Tworzenie deterministycznego klucza cache API",
+        async () => {
+          const firstKey = createApiCacheKey("test:api-cache", {
+            symbol: "PKO&A",
+            exchange: "GPW",
+            interval: "1d",
+            omitted: undefined,
+          });
+          const reorderedKey = createApiCacheKey("test:api-cache", {
+            interval: "1d",
+            exchange: "GPW",
+            symbol: "PKO&A",
+          });
+          const differentKey = createApiCacheKey("test:api-cache", {
+            interval: "1d",
+            exchange: "GPW",
+            symbol: "PKO",
+          });
+
+          assertEqual(
+            firstKey,
+            "test:api-cache?exchange=GPW&interval=1d&symbol=PKO%26A",
+            "Klucz nie serializuje i nie koduje parametrów poprawnie",
+          );
+          assertEqual(
+            firstKey,
+            reorderedKey,
+            "Kolejność parametrów zmienia klucz",
+          );
+          assert(
+            firstKey !== differentKey,
+            "Różne parametry nie utworzyły różnych kluczy",
+          );
+        },
+      ],
+      [
+        "Zapis i walidacja danych API w cache",
+        async () => {
+          const cacheKey = createApiCacheKey("test:api-cache-write", {
+            runId: cacheTestRunId,
+          });
+          const data: CacheTestData = {
+            value: "poprawne dane",
+            updatedAt: Date.now(),
+          };
+          const fetchedAt = await setApiCache(cacheKey, data, isCacheTestData);
+          const cached = await getApiCache(cacheKey, isCacheTestData);
+
+          assert(cached !== null, "Nie odnaleziono zapisanego wpisu cache");
+          if (cached === null) return;
+          assertEqual(cached.data.value, data.value, "Zapisano błędne dane");
+          assertEqual(
+            cached.fetchedAt,
+            fetchedAt,
+            "Niepoprawny czas zapisania cache",
+          );
+
+          const invalidKey = createApiCacheKey("test:api-cache-invalid-write", {
+            runId: cacheTestRunId,
+          });
+          await expectError(() =>
+            setApiCache(
+              invalidKey,
+              { value: "błędne dane", updatedAt: Number.NaN },
+              isCacheTestData,
+            ),
+          );
+          assertEqual(
+            await getApiCache(invalidKey, isCacheTestData),
+            null,
+            "Niepoprawne dane zostały zapisane w cache",
+          );
+        },
+      ],
+      [
+        "Odrzucanie niepoprawnych danych odczytanych z cache",
+        async () => {
+          const cacheKey = createApiCacheKey("test:api-cache-invalid-read", {
+            runId: cacheTestRunId,
+          });
+          const database = await getDatabase();
+          await database.runAsync(
+            `INSERT OR REPLACE INTO api_cache (cache_key, payload, fetched_at)
+             VALUES (?, ?, ?)`,
+            cacheKey,
+            JSON.stringify({ value: "błędne dane", updatedAt: "nie jest liczbą" }),
+            Date.now(),
+          );
+
+          await expectError(() => getApiCache(cacheKey, isCacheTestData));
+          assertEqual(
+            await getApiCache(cacheKey, isCacheTestData),
+            null,
+            "Niepoprawny wpis nie został usunięty z cache",
+          );
         },
       ],
       [
