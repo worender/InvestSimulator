@@ -370,7 +370,9 @@ export function ThemeProvider({ children }: PropsWithChildren) {
   const [rates, setRates] = useState<ExchangeRates>({ ...FALLBACK_RATES });
   const [ratesUpdatedAt, setRatesUpdatedAt] = useState<number | null>(null);
   const [ratesLoading, setRatesLoading] = useState(false);
-  const [accountLoadingPromises, setAccountLoadingPromises] = useState<readonly Promise<unknown>[]>([]);
+  const [accountLoadingPromises, setAccountLoadingPromises] = useState<
+    readonly Promise<unknown>[]
+  >([]);
   const rateRequest = useRef(0);
 
   const applyProfile = useCallback((profile: UserProfile) => {
@@ -441,7 +443,6 @@ export function ThemeProvider({ children }: PropsWithChildren) {
       setRates({ ...FALLBACK_RATES });
     } finally {
       if (rateRequest.current === requestId) setRatesLoading(false);
-      
     }
   }, []);
 
@@ -510,14 +511,14 @@ export function ThemeProvider({ children }: PropsWithChildren) {
     return;
   }, []);
 
-   const switchAccount = useCallback(
+  const switchAccount = useCallback(
     async (userId: number) => {
       const profilePromise = getUserProfile(userId);
       const settingsPromise = getSettings(userId);
       const notificationPromise = getNotificationSettings(userId);
       const accentsPromise = getCustomAccentColors(userId);
       const activeAccountPromise = setActiveAccountId(userId);
-  
+
       setAccountLoadingPromises([
         profilePromise,
         settingsPromise,
@@ -525,7 +526,7 @@ export function ThemeProvider({ children }: PropsWithChildren) {
         accentsPromise,
         activeAccountPromise,
       ]);
-  
+
       const [profile, settings, notificationSettings, customAccents] =
         await Promise.all([
           profilePromise,
@@ -533,30 +534,30 @@ export function ThemeProvider({ children }: PropsWithChildren) {
           notificationPromise,
           accentsPromise,
         ]);
-  
+
       await activeAccountPromise;
-  
+
       if (!profile) {
         throw new Error("Nie znaleziono konta");
       }
       applyProfile(profile);
-  
+
       if (settings) {
         applySettings(settings);
       }
-  
+
       if (notificationSettings) {
         applyNotificationSettings(notificationSettings);
       }
-  
+
       setCustomAccents(customAccents);
     },
     [applyProfile, applySettings, applyNotificationSettings],
   );
 
-const clearAccountLoadingPromises = useCallback(() => {
-  setAccountLoadingPromises([]);
-}, []);
+  const clearAccountLoadingPromises = useCallback(() => {
+    setAccountLoadingPromises([]);
+  }, []);
 
   const addAccount = useCallback(
     async (input: { username: string; avatarUri?: string | null }) => {
@@ -863,6 +864,7 @@ const clearAccountLoadingPromises = useCallback(() => {
       changeMultiCurrency,
       changeNotificationCategory,
       changeNotificationsEnabled,
+      clearAccountLoadingPromises,
       colors,
       customAccents,
       defaultCurrency,
