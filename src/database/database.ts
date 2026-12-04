@@ -340,8 +340,6 @@ export interface NotificationSettings {
   user_id: number;
   /** Główny przełącznik powiadomień w aplikacji. */
   notifications_enabled: number;
-  /** Powiadomienia push. */
-  push_notifications_enabled: number;
   /** Powiadomienia o portfelu. */
   portfolio: number;
   /** Powiadomienia rynkowe. */
@@ -457,13 +455,12 @@ export async function initializeDatabase(): Promise<void> {
         CREATE TABLE IF NOT EXISTS notification_settings (
           id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
           user_id INTEGER NOT NULL UNIQUE,
-          notifications_enabled INTEGER DEFAULT 0,
-          push_notifications_enabled INTEGER DEFAULT 0,
-          portfolio INTEGER DEFAULT 0,
-          market INTEGER DEFAULT 0,
-          news INTEGER DEFAULT 0,
-          transactions INTEGER DEFAULT 0,
-          reminders INTEGER DEFAULT 0,
+          notifications_enabled INTEGER DEFAULT 1,
+          portfolio INTEGER DEFAULT 1,
+          market INTEGER DEFAULT 1,
+          news INTEGER DEFAULT 1,
+          transactions INTEGER DEFAULT 1,
+          reminders INTEGER DEFAULT 1,
           FOREIGN KEY (user_id) REFERENCES users (id)
         );
 
@@ -573,9 +570,9 @@ async function seedDefaultData(database: SQLite.SQLiteDatabase): Promise<void> {
 
   await database.runAsync(
     `INSERT OR IGNORE INTO notification_settings
-      (user_id, notifications_enabled, push_notifications_enabled,
+      (user_id, notifications_enabled,
        portfolio, market, news, transactions, reminders)
-     VALUES (1, 0, 0, 0, 0, 0, 0, 0)`,
+     VALUES (1, 1, 1, 1, 1, 1, 1)`,
   );
 }
 
@@ -826,9 +823,9 @@ export async function createUserProfile(input: {
 
     await database.runAsync(
       `INSERT INTO notification_settings
-       (user_id, notifications_enabled, push_notifications_enabled,
+       (user_id, notifications_enabled,
         portfolio, market, news, transactions, reminders)
-       VALUES (?, 0, 0, 0, 0, 0, 0, 0)`,
+       VALUES (?, 1, 1, 1, 1, 1, 1)`,
       userId,
     );
 
@@ -1126,24 +1123,19 @@ export async function updateNotificationSettings(
     notifications_enabled:
       settings.notifications_enabled ??
       currentSettings?.notifications_enabled ??
-      0,
-    push_notifications_enabled:
-      settings.push_notifications_enabled ??
-      currentSettings?.push_notifications_enabled ??
-      0,
-    portfolio: settings.portfolio ?? currentSettings?.portfolio ?? 0,
-    market: settings.market ?? currentSettings?.market ?? 0,
-    news: settings.news ?? currentSettings?.news ?? 0,
-    transactions: settings.transactions ?? currentSettings?.transactions ?? 0,
-    reminders: settings.reminders ?? currentSettings?.reminders ?? 0,
+      1,
+    portfolio: settings.portfolio ?? currentSettings?.portfolio ?? 1,
+    market: settings.market ?? currentSettings?.market ?? 1,
+    news: settings.news ?? currentSettings?.news ?? 1,
+    transactions: settings.transactions ?? currentSettings?.transactions ?? 1,
+    reminders: settings.reminders ?? currentSettings?.reminders ?? 1,
   };
 
   await database.runAsync(
     `UPDATE notification_settings
-     SET notifications_enabled = ?, push_notifications_enabled = ?, portfolio = ?, market = ?, news = ?, transactions = ?, reminders = ?
+     SET notifications_enabled = ?, portfolio = ?, market = ?, news = ?, transactions = ?, reminders = ?
      WHERE user_id = ?`,
     nextSettings.notifications_enabled,
-    nextSettings.push_notifications_enabled,
     nextSettings.portfolio,
     nextSettings.market,
     nextSettings.news,
