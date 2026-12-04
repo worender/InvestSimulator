@@ -1,38 +1,74 @@
+/**
+ * Sekcja obserwowanych instrumentów na ekranie głównym.
+ *
+ * @module src/components/WatchedInstrumentsSection
+ */
+
 import { useEffect, useMemo, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
+import { useIsFocused } from "expo-router";
 import {
   getCachedQuoteDetails,
   getStockQuoteDetails,
+  searchInstruments,
   type StockQuoteDetails,
 } from "../api/marketService";
+import { getTopFavoriteAssets } from "../database/database";
 import { useDisplayCurrency } from "../displayCurrency";
 import { usePortfolios } from "../portfolio/PortfolioProvider";
 import { useQuoteDetailsVersion } from "../quotes";
 import { useTheme } from "../theme";
-import { useWatchlist, type WatchlistInstrument } from "../watchlist";
+import { DEFAULT_WATCHLIST, type WatchlistInstrument } from "../watchlist";
 import { InstrumentCard } from "./InstrumentCard";
 import { InstrumentRow } from "./InstrumentRow";
 
+/** Posiadana pozycja w instrumencie. */
 type Holding = {
+  /** Liczba jednostek. */
   quantity: number;
+  /** Średnia cena zakupu. */
   averagePrice: number;
+  /** Waluta ceny zakupu. */
   currency?: string;
 };
 
+/** Symbole Yahoo, które w portfelu występują pod inną nazwą (np. `BTC-USD` → `BTC`). */
 const HOLDING_ALIASES: Record<string, string> = {
   "BTC-USD": "BTC",
   "ETH-USD": "ETH",
 };
 
+/**
+ * Formatuje procent ze znakiem `+` dla wartości nieujemnych.
+ *
+ * @param value Wartość w procentach.
+ * @returns Np. `"+2.35%"`.
+ */
 const formatPercent = (value: number) =>
   `${value >= 0 ? "+" : ""}${value.toFixed(2)}%`;
 
+/**
+ * Lista obserwowanych instrumentów z bieżącą ceną, zmianą dzienną i — jeśli
+ * instrument jest w portfelu — wynikiem pozycji (kwotowym i procentowym).
+ *
+ * Instrumenty to 4 najczęściej odwiedzane ulubione aktywa aktywnego konta
+ * (`getTopFavoriteAssets`), uzupełnione o nazwę i giełdę z wyszukiwarki. Gdy
+ * konto nie ma ulubionych, pokazywane są `DEFAULT_WATCHLIST` z podpowiedzią,
+ * jak dodać własne. Notowania z pamięci podręcznej są pokazywane od razu, a potem odświeżane.
+ * Pozycje są brane z aktywnego portfela (`usePortfolios`). Gdy waluta notowania
+ * różni się od waluty zakupu, cena jest przeliczana po bieżących kursach.
+ * Dotknięcie wiersza otwiera {@link InstrumentCard}.
+ */
 export function WatchedInstrumentsSection() {
-  const { colors, rates } = useTheme();
+  const { colors, rates, activeAccount } = useTheme();
+  const isFocused = useIsFocused();
+  const [usingDefaults, setUsingDefaults] = useState(false);
+  const [refreshKey, setRefreshKey] = useState(0);
   const display = useDisplayCurrency();
-  const { instruments } = useWatchlist();
   const { activePortfolio } = usePortfolios();
   useQuoteDetailsVersion();
+
+  const [instruments, setInstruments] = useState<WatchlistInstrument[]>([]);
 
   const holdings = useMemo(() => {
     const map: Record<string, Holding> = {};
@@ -71,10 +107,62 @@ export function WatchedInstrumentsSection() {
   useEffect(() => {
     let active = true;
 
+    const loadFavoriteInstruments = async () => {
+      if (!activeAccount) {
+        setUsingDefaults(true);
+        setInstruments([...DEFAULT_WATCHLIST]);
+        return;
+      }
+
+      const assets = await getTopFavoriteAssets(activeAccount.id, 4);
+
+      if (assets.length === 0) {
+        setUsingDefaults(true);
+        setInstruments([...DEFAULT_WATCHLIST]);
+        return;
+      }
+
+      setUsingDefaults(false);
+
+      const resolved = await Promise.all(
+        assets.map(async (asset) => {
+          const results = await searchInstruments(asset.symbol);
+          const match = results.find(
+            (item) =>
+              item.symbol.trim().toUpperCase() ===
+              asset.symbol.trim().toUpperCase(),
+          );
+
+          const quote = await getStockQuoteDetails(asset.symbol, match?.exchange);
+          return {
+            symbol: asset.symbol,
+            name: match?.name ?? asset.symbol,
+            exchange: match?.exchange || match?.exchangeName || "",
+            currency: quote?.currency ?? "PLN",
+          };
+        }),
+      );
+
+      if (active) {
+        setInstruments(resolved);
+      }
+    };
+
+    void loadFavoriteInstruments();
+
+    return () => {
+      active = false;
+    };
+  }, [activeAccount, isFocused, refreshKey]);
+
+  useEffect(() => {
+    let active = true;
+
     const loadQuotes = async () => {
       if (!cachedInitial.allFound) {
         setLoading(true);
       }
+
       const entries = await Promise.all(
         instruments.map(async (instrument) => {
           const quote = await getStockQuoteDetails(
@@ -169,6 +257,12 @@ export function WatchedInstrumentsSection() {
         );
       })}
 
+      {usingDefaults && (
+        <Text style={[styles.defaultNotice, { color: colors.textMuted }]}>
+          Tutaj pojawią się aktywa oznaczone serduszkiem
+        </Text>
+      )}
+
       {selected && (
         <InstrumentCard
           instrument={{
@@ -178,7 +272,10 @@ export function WatchedInstrumentsSection() {
             symbol: selected.symbol,
             exchange: selected.exchange,
           }}
-          onClose={() => setSelected(null)}
+          onClose={() => {
+            setSelected(null);
+            setRefreshKey((current) => current + 1);
+          }}
         />
       )}
     </View>
@@ -206,5 +303,11 @@ const styles = StyleSheet.create({
     fontSize: 12,
     lineHeight: 18,
     textAlign: "center",
+  },
+  defaultNotice: {
+    fontSize: 12,
+    lineHeight: 18,
+    textAlign: "center",
+    padding: 16,
   },
 });

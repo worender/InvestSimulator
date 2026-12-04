@@ -1,3 +1,9 @@
+/**
+ * Ekran „Rynek”: listy instrumentów, notowania i wyszukiwanie.
+ *
+ * @module src/app/(tabs)/market
+ */
+
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { BlurTargetView } from "expo-blur";
 import { useIsFocused } from "expo-router";
@@ -45,6 +51,7 @@ import { Skeleton } from "../../components/Skeleton";
 import { isTreasuryBond } from "../../bonds";
 import { StockCandleChart } from "../../components/StockCandleChart";
 import { resolveCurrency } from "../../currency";
+import { addCounterToFavoriteAsset, getWatchlistAssets } from "../../database/database";
 import {
   resolveMarketCategory,
   type InstrumentMarketCategory,
@@ -65,11 +72,24 @@ import { useKeyboardShortcut } from "../../useKeyboardShortcut";
 import { useLayoutMode } from "../../useLayoutMode";
 import { useResetOnPanelBlur } from "../../useResetOnPanelBlur";
 import { useScrollAwareNavigation } from "../../useScrollAwareNavigation";
-import { useWatchlist } from "../../watchlist";
+import { DEFAULT_WATCHLIST } from "../../watchlist";
 
+/**
+ * Tworzy klucz notowania w słowniku notowań.
+ *
+ * @param symbol Symbol instrumentu.
+ * @param exchange Giełda.
+ * @returns Tekst `symbol_giełda`.
+ */
 const quoteKey = (symbol: string, exchange?: string) =>
   `${symbol}_${exchange || ""}`;
 
+/**
+ * Uzupełnia walutę instrumentu (gdy brak — wyznacza ją `resolveCurrency`).
+ *
+ * @param instrument Instrument.
+ * @returns Instrument z pewną walutą.
+ */
 const withResolvedCurrency = (
   instrument: MarketInstrument,
 ): MarketInstrument & { currency: string } => ({
@@ -77,6 +97,12 @@ const withResolvedCurrency = (
   currency: instrument.currency || resolveCurrency(instrument),
 });
 
+/**
+ * Zamienia instrument z trendów Yahoo na instrument listy rynku.
+ *
+ * @param asset Instrument z trendów.
+ * @returns Instrument listy rynku z wyznaczoną walutą.
+ */
 const toMarketInstrument = (asset: DynamicTrendAsset): MarketInstrument => ({
   symbol: asset.symbol,
   name: asset.name,
@@ -85,14 +111,27 @@ const toMarketInstrument = (asset: DynamicTrendAsset): MarketInstrument => ({
   currency: resolveCurrency(asset),
 });
 
-// Ekran "Rynek" wyświetlający notowania giełdowe i umożliwiający wyszukiwanie instrumentów
+/**
+ * Ekran „Rynek” z notowaniami i wyszukiwarką instrumentów.
+ *
+ * Zakładki (`MARKET_TABS`): obserwowane, stałe listy (Polska, liderzy, CFD,
+ * krypto) oraz listy dynamiczne z Yahoo (zyskujące, najaktywniejsze; pamięć
+ * podręczna 10 min). Zakładka „Obserwowane” pokazuje do 10 aktywów konta
+ * z bazy (`getWatchlistAssets`: najpierw ulubione, potem odwiedzane), a gdy
+ * nie ma żadnych — `DEFAULT_WATCHLIST`. Notowania są pobierane dla widocznej
+ * listy. Dotknięcie instrumentu zwiększa jego licznik odwiedzin
+ * (`addCounterToFavoriteAsset`). Na telefonie
+ * dotknięcie instrumentu otwiera `InstrumentCard`; na desktopie wybiera go do
+ * prawego panelu (`InstrumentPanel`), a strzałki góra/dół zmieniają wybór.
+ * Skróty klawiszowe działają tylko na widocznej zakładce.
+ */
 export default function MarketScreen() {
-  const { colors } = useTheme();
+  const { colors, activeAccount } = useTheme();
+  const isFocused = useIsFocused();
   const { bottom, top } = useSafeAreaInsets();
   // Widok treści rozmywanej pod nagłówkiem (wymagane przez BlurView na Androidzie)
   const blurTargetRef = useRef<ComponentRef<typeof View>>(null);
   const scrollNav = useScrollAwareNavigation();
-  const { instruments: watchlistInstruments } = useWatchlist();
   useQuoteDetailsVersion();
 
   const [searchOpen, setSearchOpen] = useState(false);
@@ -106,6 +145,9 @@ export default function MarketScreen() {
   const [dynamicInstruments, setDynamicInstruments] = useState<
     Record<DynamicMarketTabKey, MarketInstrument[]>
   >({ gainers: [], active: [] });
+  const [watchlistInstruments, setWatchlistInstruments] =
+  useState<MarketInstrument[]>([]);
+  const [watchlistRefreshKey, setWatchlistRefreshKey] = useState(0);
   const [dynamicLoading, setDynamicLoading] = useState<
     Record<DynamicMarketTabKey, boolean>
   >({
@@ -175,6 +217,58 @@ export default function MarketScreen() {
     setCompletedQuery("");
     setSearchLoading(false);
   });
+
+  useEffect(() => {
+    let active = true;
+  
+    const loadWatchlist = async () => {
+      if (!activeAccount) {
+        setWatchlistInstruments([]);
+        return;
+      }
+  
+      const assets = await getWatchlistAssets(activeAccount.id);
+  
+      if (assets.length === 0) {
+        setWatchlistInstruments(
+          DEFAULT_WATCHLIST.map((instrument) => ({
+            ...instrument,
+            exchangeName: instrument.exchange,
+          })),
+        );
+        return;
+      }
+  
+      const resolved = await Promise.all(
+        assets.map(async (asset) => {
+          const results = await searchInstruments(asset.symbol);
+          const match = results.find(
+            (item) =>
+              item.symbol.trim().toUpperCase() ===
+              asset.symbol.trim().toUpperCase(),
+          );
+  
+          return {
+            symbol: asset.symbol,
+            name: match?.name ?? asset.symbol,
+            exchange: match?.exchange ?? match?.exchangeName ?? "",
+            exchangeName: match?.exchangeName ?? match?.exchange ?? "",
+            currency: resolveCurrency(match ?? { symbol: asset.symbol }),
+          };
+        }),
+      );
+  
+      if (active) {
+        setWatchlistInstruments(resolved);
+      }
+    };
+  
+    void loadWatchlist();
+  
+    return () => {
+      active = false;
+    };
+  }, [activeAccount, isFocused, selectedTab, watchlistRefreshKey]);
 
   // Efekt wywoływany przy zmianie zapytania wyszukiwania; wprowadza opóźnienie 280ms przed wykonaniem wyszukiwania
   useEffect(() => {
@@ -406,6 +500,7 @@ export default function MarketScreen() {
   const closeModal = useCallback(() => {
     setModalVisible(false);
     setModalInstrument(null);
+    setWatchlistRefreshKey((current) => current + 1);
   }, []);
 
   const searchTerm = searchQuery.trim();
@@ -437,7 +532,7 @@ export default function MarketScreen() {
   }, []);
 
   // Skróty na webie działają tylko na widocznej zakładce (pozostałe zostają zamontowane w tle)
-  const isFocused = useIsFocused();
+  
   const openSearchShortcut = useCallback((event: KeyboardEvent) => {
     event.preventDefault();
     setSearchOpen(true);
@@ -583,7 +678,19 @@ export default function MarketScreen() {
                           borderBottomColor: colors.borderGlass,
                         },
                       ]}
-                      onPress={() =>
+                      onPress={() => {
+                        if (activeAccount) {
+                          void addCounterToFavoriteAsset(
+                            activeAccount.id,
+                            item.symbol,
+                          ).catch((error) => {
+                            console.error(
+                              "Nie udało się zwiększyć licznika aktywa:",
+                              error,
+                            );
+                          });
+                        }
+
                         pressInstrument(
                           {
                             symbol: item.symbol,
@@ -595,8 +702,8 @@ export default function MarketScreen() {
                             symbol: item.symbol,
                             exchange: item.exchange,
                           }),
-                        )
-                      }
+                        );
+                      }}
                       activeOpacity={0.6}
                     >
                       <View style={styles.stockMeta}>
@@ -758,7 +865,14 @@ export default function MarketScreen() {
   );
 }
 
-// Prawy panel na desktopie: wykres i szczegóły finansowe wybranego instrumentu (na mobile to samo jest w modalu)
+/**
+ * Prawy panel na desktopie: wykres i szczegóły finansowe wybranego instrumentu
+ * (na mobile to samo jest w modalu).
+ *
+ * @param props Właściwości panelu.
+ * @param props.instrument Wybrany instrument (z walutą).
+ * @param props.paddingTop Górny odstęp pod nagłówkiem.
+ */
 function InstrumentPanel({
   instrument,
   marketCategory,

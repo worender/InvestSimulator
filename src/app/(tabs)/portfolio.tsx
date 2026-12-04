@@ -1,3 +1,9 @@
+/**
+ * Ekran „Portfolio”: portfele, kategorie aktywów i handel.
+ *
+ * @module src/app/(tabs)/portfolio
+ */
+
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { BlurTargetView } from "expo-blur";
 import { useRef, useState, type ComponentRef } from "react";
@@ -44,6 +50,17 @@ import { useLayoutMode } from "../../useLayoutMode";
 import { useResetOnPanelBlur } from "../../useResetOnPanelBlur";
 import { useScrollAwareNavigation } from "../../useScrollAwareNavigation";
 
+/**
+ * Ekran „Portfolio”.
+ *
+ * Pokazuje wybrany portfel (`SinglePortfolioCard`; przycisk w nagłówku przełącza kolejne portfele po kolei)
+ * i kafelki kategorii aktywów (`AssetCategoryCard`). Kafelek otwiera
+ * `PortfolioCategoryModal` z pozycjami kategorii, a wybrana pozycja otwiera
+ * `InstrumentCard`. Przycisk „+” w nagłówku pozwala
+ * dodać portfel (do 5) albo wyszukać instrument i otworzyć go w zakładce handlu.
+ *
+ * Dane pochodzą z bazy SQLite przez `PortfolioProvider`.
+ */
 export default function PortfolioScreen() {
   const { colors, activeAccount } = useTheme();
   const { bottom, top } = useSafeAreaInsets();

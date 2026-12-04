@@ -39,12 +39,16 @@ import {
 } from "../instrumentCategories";
 import { useLockScreenWhileActive } from "../interactionLock";
 import { NotificationHost } from "../notifications";
+import {
+  addFavoriteAsset,
+  getFavoriteAsset,
+  updateFavoriteAsset,
+} from "../database/database";
 import { resolvePillarFromQuoteType } from "../portfolio/pillars";
 import { usePortfolios } from "../portfolio/PortfolioProvider";
 import { useInstrumentQuote } from "../quotes";
 import type { TradeInstrument } from "../portfolio/types";
 import { useTheme } from "../theme";
-import { useWatchlist } from "../watchlist";
 import { CategorySelector } from "./CategorySelector";
 import type { ChartInterval } from "./ChartFullscreenModal";
 import {
@@ -120,14 +124,15 @@ export function InstrumentCard({
   const theme = useTheme();
   const { bottom } = useSafeAreaInsets();
   const { height: windowHeight } = useWindowDimensions();
-  const { isWatched, toggle: toggleWatchlist } = useWatchlist();
   const { activePortfolio } = usePortfolios();
+  const { activeAccount } = theme;
 
   // Blokuje gesty ekranu pod spodem
   useLockScreenWhileActive(true);
 
   const [activeTab, setActiveTab] = useState<InstrumentCardTab>("instrument");
   const [isMarketOpen, setIsMarketOpen] = useState(false);
+  const [isFavoriteState, setIsFavoriteState] = useState(false);
 
   const activeSymbol = instrument.stock || instrument.symbol;
   const activeName = instrument.title;
@@ -228,15 +233,47 @@ export function InstrumentCard({
     );
   }, [activePortfolio, activeSymbol]);
 
-  const isFavorite = isWatched(activeSymbol);
+  const isFavorite = Boolean(activeAccount && activeSymbol && isFavoriteState);
 
-  const toggleFavorite = () => {
-    toggleWatchlist({
-      symbol: activeSymbol,
-      name: activeName,
-      exchange: activeExchange,
-      currency: activeCurrency,
-    });
+  useEffect(() => {
+    let active = true;
+
+    if (!activeAccount || !activeSymbol) {
+      return () => {
+        active = false;
+      };
+    }
+
+    void getFavoriteAsset(activeAccount.id, activeSymbol)
+      .then((asset) => {
+        if (active) setIsFavoriteState(asset?.favorite === 1);
+      })
+      .catch((error) => {
+        console.error("Nie udało się odczytać statusu ulubionego aktywa:", error);
+        if (active) setIsFavoriteState(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [activeAccount, activeSymbol]);
+
+  const toggleFavorite = async () => {
+    if (!activeAccount || !activeSymbol) return;
+
+    try {
+      const asset = await getFavoriteAsset(activeAccount.id, activeSymbol);
+
+      if (asset) {
+        await updateFavoriteAsset(activeAccount.id, activeSymbol);
+        setIsFavoriteState((current) => !current);
+      } else {
+        await addFavoriteAsset(activeAccount.id, activeSymbol, 1);
+        setIsFavoriteState(true);
+      }
+    } catch (error) {
+      console.error("Nie udało się zmienić statusu ulubionego aktywa:", error);
+    }
   };
 
   /**
