@@ -441,7 +441,7 @@ const TRENDS_CACHE_TTL = 10 * 60 * 1000; // 10 minut
 /** Po ilu ms notowania są uznawane za nieaktualne: 2 minuty. */
 const QUOTES_CACHE_TTL = 2 * 60 * 1000; // 2 minuty
 /** Po ilu ms dane finansowe są uznawane za nieaktualne: 10 minut. */
-const FINANCIALS_CACHE_TTL = 10 * 60 * 1000; // 10 minut
+const FINANCIALS_CACHE_TTL = 1 * 15 * 1000; // 10 minut
 /** Po ilu ms wyniki historyczne są uznawane za nieaktualne: 10 minut. */
 const PERFORMANCE_CACHE_TTL = 10 * 60 * 1000; // 10 minut
 
@@ -599,10 +599,7 @@ const fetchStockCandlesFromApi = async (
       );
       if (!cached) return null;
 
-      candlesCache.set(memoryKey, {
-        data: cached.data,
-        timestamp: cached.fetchedAt,
-      });
+      
       return cached.data;
     } catch (error) {
       console.error("Błąd odczytu cache świec:", error);
@@ -1032,6 +1029,8 @@ export interface StockQuoteDetails {
  * brakujące wartości liczbowe mają wartość `0`.
  */
 export interface StockFinancialData {
+  /** True when these values were shown from persistent cache after a fetch failure. */
+  isHistorical?: boolean;
   /** Symbol z żądania. */
   symbol: string;
   /** Waluta notowań. */
@@ -1110,6 +1109,82 @@ export interface StockFinancialData {
   performanceYTD?: number;
 }
 
+const isStockFinancialData = (
+  value: unknown,
+): value is StockFinancialData => {
+  if (
+    typeof value !== "object" ||
+    value === null ||
+    Array.isArray(value)
+  ) {
+    return false;
+  }
+
+  const data = value as Record<string, unknown>;
+
+  const requiredNumberFields = [
+    "price",
+    "change",
+    "changePercent",
+    "volume",
+    "averageVolume",
+    "marketCap",
+    "sharesOutstanding",
+    "bookValue",
+    "dividendRate",
+    "dividendYield",
+    "payoutRatio",
+    "fiveYearAvgDividendYield",
+    "beta",
+    "trailingPE",
+    "forwardPE",
+    "priceToBook",
+    "priceToSales",
+    "enterpriseValue",
+    "enterpriseValueToRevenue",
+    "enterpriseValueToEbitda",
+    "priceToFreeCashFlow",
+    "profitMargins",
+    "floatShares",
+    "sharesShort",
+    "shortRatio",
+    "shortPercentOfFloat",
+    "fiveYearAvgReturn",
+    "threeYearAvgReturn",
+    "oneYearAvgReturn",
+  ] as const;
+
+  const optionalNumberFields = [
+    "performance1Y",
+    "performance3Y",
+    "performance5Y",
+    "performanceYTD",
+  ] as const;
+
+  return (
+    typeof data.symbol === "string" &&
+    typeof data.currency === "string" &&
+    typeof data.lastSplitFactor === "string" &&
+    (data.isHistorical === undefined ||
+      typeof data.isHistorical === "boolean") &&
+    requiredNumberFields.every(
+      (field) =>
+        typeof data[field] === "number" &&
+        Number.isFinite(data[field]),
+    ) &&
+    optionalNumberFields.every(
+      (field) =>
+        data[field] === undefined ||
+        (typeof data[field] === "number" &&
+          Number.isFinite(data[field])),
+    ) &&
+    (data.exDividendDate === undefined ||
+      typeof data.exDividendDate === "string") &&
+    (data.lastSplitDate === undefined ||
+      typeof data.lastSplitDate === "string")
+  );
+};
+
 /**
  * Wysyła żądanie do backendu z tokenem JWT w nagłówku `Authorization`.
  *
@@ -1173,6 +1248,7 @@ const fetchStockDataFromApi = async (
   symbol: string,
   exchange?: string,
 ): Promise<StockFinancialData | null> => {
+  const cacheKey = `${symbol}_${exchange || ""}`;
   const exchangeParam = exchange
     ? `&exchange=${encodeURIComponent(exchange)}`
     : "";
@@ -1192,11 +1268,62 @@ const fetchStockDataFromApi = async (
       throw new Error("Nieprawidłowy format danych finansowych");
     }
 
-    const result = data as StockFinancialData;
-    const cacheKey = `${symbol}_${exchange || ""}`;
+    if (!isStockFinancialData(data)) {
+      throw new Error("Nieprawidłowy format danych finansowych");
+    }
+
+    const result: StockFinancialData = { ...data, isHistorical: false };
+    const persistentKey = createApiCacheKey("market:financials", {
+      symbol,
+      exchange,
+    });
     financialsCache.set(cacheKey, { data: result, timestamp: Date.now() });
+    try {
+      await setApiCache<StockFinancialData>(
+        persistentKey,
+        data,
+        isStockFinancialData,
+      );
+    } catch (error) {
+      console.error("Błąd zapisu danych finansowych do cache:", error);
+
+    }
+    
+
     return result;
   } catch (error) {
+    const persistentKey = createApiCacheKey("market:financials", {
+      symbol,
+      exchange,
+    });
+
+    try {
+      const cached = await getApiCache<StockFinancialData>(
+        persistentKey,
+        isStockFinancialData,
+      );
+
+      if (cached) {
+        const historicalData: StockFinancialData = {
+          ...cached.data,
+          isHistorical: true,
+        };
+        financialsCache.set(cacheKey, {
+          data: historicalData,
+          timestamp: cached.fetchedAt,
+        });
+        notify({
+          variant: "warning",
+          title: "Brak aktualnych danych finansowych",
+          category: NOTIFICATION_GROUPS.marketFinancials,
+          message: `Nie udało się pobrać aktualnych danych finansowych dla ${symbol}. Wyświetlamy dane historyczne, mogą być nieaktualne.`,
+        });
+        return historicalData;
+      }
+    } catch (cacheError) {
+      console.error("Błąd odczytu danych finansowych z cache:", cacheError);
+    }
+
     console.error(`Błąd getStockData dla ${symbol}:`, error);
     notify({
       variant: "error",
