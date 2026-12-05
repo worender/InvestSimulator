@@ -362,6 +362,16 @@ export function StockCandleChart({
         initialRangeIndex={rangeIndex}
         initialInterval={interval}
       />
+      {latest && (
+        <Text
+          style={[
+            styles.muted,
+            { color: colors.textMuted, marginTop: 6 },
+          ]}
+        >
+          Ostatnie dane: {formatCandleTime(latest.timestamp, interval)}
+        </Text>
+      )}
     </View>
   );
 }
