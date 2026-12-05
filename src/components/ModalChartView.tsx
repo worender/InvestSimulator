@@ -472,25 +472,27 @@ export function ModalChartView({
 
     const loadData = async () => {
       let current: StockFinancialData | null | undefined =
-        propFinancialData ?? instrument.financialData;
-      if (!current) {
-        const cached = getCachedStockData(
-          instrument.stock,
-          instrument.exchange,
-        );
-        if (cached) {
-          current = cached;
-          if (isMounted) {
-            setFinancialData(cached);
-          }
-        } else {
-          setLoading(true);
-        }
-        current = await getStockData(instrument.stock, instrument.exchange);
-        if (isMounted && current) {
-          setFinancialData(current);
-        }
+        propFinancialData ??
+        instrument.financialData ??
+        getCachedStockData(instrument.stock, instrument.exchange);
+      if (current) {
+        if (isMounted) setFinancialData(current);
+      } else {
+        setLoading(true);
       }
+
+      const refreshed = await getStockData(instrument.stock, instrument.exchange, {
+        forceRefresh: true,
+      });
+      if (refreshed) {
+        current = refreshed;
+      } else if (current) {
+        current = { ...current, isHistorical: true };
+      }
+      if (isMounted && current) {
+        setFinancialData(current);
+      }
+
       if (current) {
         const enriched = await enrichFinancialData(
           current,
@@ -631,6 +633,21 @@ export function ModalChartView({
       },
       chartContainer: {
         paddingTop: theme.spacing.sm,
+      },
+      historicalDataNotice: {
+        flexDirection: "row" as const,
+        alignItems: "center" as const,
+        gap: theme.spacing.sm,
+        marginTop: theme.spacing.sm,
+        padding: theme.spacing.sm,
+        borderRadius: theme.radius.md,
+        backgroundColor: theme.colors.warning + "18",
+      },
+      historicalDataNoticeText: {
+        flex: 1,
+        color: theme.colors.warning,
+        fontSize: theme.fontSize.xs,
+        lineHeight: 18,
       },
       periodBanner: {
         flexDirection: "row" as const,
@@ -773,6 +790,20 @@ export function ModalChartView({
                   initialInterval={initialInterval}
                 />
               </View>
+
+              {financialData?.isHistorical && (
+                <View style={styles.historicalDataNotice}>
+                  <Ionicons
+                    name="time-outline"
+                    size={16}
+                    color={theme.colors.warning}
+                  />
+                  <Text style={styles.historicalDataNoticeText}>
+                    Nie udało się pobrać aktualnych danych. Wyświetlane wartości
+                    są historyczne i mają charakter poglądowy.
+                  </Text>
+                </View>
+              )}
 
               <Section label="Zwrot">
                 <CategorySelector
