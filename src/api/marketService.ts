@@ -24,6 +24,7 @@ import * as Crypto from "expo-crypto";
 import * as SecureStore from "expo-secure-store";
 import { Platform } from "react-native";
 import { NOTIFICATION_GROUPS, notify } from "../notificationBus";
+import { createApiCacheKey, getApiCache, setApiCache } from "../database/database";
 
 /** Domyślny port backendu (musi zgadzać się z `PORT` w `backend/.env`). */
 const API_PORT = 3000;
@@ -157,6 +158,24 @@ export interface CandleData {
   close: number;
 }
 
+/**
+ * Sprawdza, czy wartość jest tablicą świec giełdowych.
+ * @param value Wartość do sprawdzenia.
+ * @returns `true`, gdy wartość jest tablicą świec.
+ */
+const isCandleDataArray = (value: unknown): value is CandleData[] =>
+  Array.isArray(value) &&
+  value.every(
+    (candle) =>
+      typeof candle === "object" &&
+      candle !== null &&
+      Number.isFinite(candle.timestamp) &&
+      Number.isFinite(candle.open) &&
+      Number.isFinite(candle.high) &&
+      Number.isFinite(candle.low) &&
+      Number.isFinite(candle.close),
+  );
+
 /** Wynik wyszukiwarki instrumentów — element odpowiedzi `GET /api/instruments/search`. */
 export interface InstrumentSearchResult {
   /** Symbol Yahoo, np. `"PKO.WA"`, `"AAPL"`. */
@@ -262,11 +281,21 @@ const requestToken = async (): Promise<string | null> => {
     }
 
     const baseUrl = await getApiBaseUrl();
-    const response = await fetch(`${baseUrl}/api/guest`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ deviceId }),
-    });
+
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 5_000); // 5 sekund
+
+    let response: Response;
+    try {
+      response = await fetch(`${baseUrl}/api/guest`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ deviceId }),
+        signal: controller.signal,
+      });
+    } finally {
+      clearTimeout(timeoutId);
+    }
 
     if (!response.ok) {
       const details = await response.text();
@@ -406,7 +435,7 @@ interface CacheItem<T> {
 }
 
 /** Po ilu ms świece są uznawane za nieaktualne: 5 minut. */
-const CANDLES_CACHE_TTL = 5 * 60 * 1000; // 5 minut
+const CANDLES_CACHE_TTL = 1 * 30 * 1000; // 5 minut
 /** Po ilu ms trendy są uznawane za nieaktualne: 10 minut. */
 const TRENDS_CACHE_TTL = 10 * 60 * 1000; // 10 minut
 /** Po ilu ms notowania są uznawane za nieaktualne: 2 minuty. */
@@ -553,13 +582,42 @@ const fetchStockCandlesFromApi = async (
   days: number = 30,
   exchange?: string,
 ): Promise<CandleData[] | null> => {
-  const token = await getValidToken();
-  if (!token) {
-    console.error("Nie udało się uzyskać tokenu JWT");
-    return null;
-  }
+
+  const memoryKey = `${symbol}_${interval}_${days}_${exchange || ""}`;
+  const persistentKey = createApiCacheKey("market:candles", {
+    symbol,
+    interval,
+    days,
+    exchange,
+  });
+
+  const restoreCachedCandles = async (): Promise<CandleData[] | null> => {
+    try {
+      const cached = await getApiCache<CandleData[]>(
+        persistentKey,
+        isCandleDataArray,
+      );
+      if (!cached) return null;
+
+      candlesCache.set(memoryKey, {
+        data: cached.data,
+        timestamp: cached.fetchedAt,
+      });
+      return cached.data;
+    } catch (error) {
+      console.error("Błąd odczytu cache świec:", error);
+      return null;
+    }
+  };
+
+  let allowCacheFallback = true;
 
   try {
+    const token = await getValidToken();
+    if (!token) {
+      throw new Error("Nie udało się uzyskać tokenu JWT");
+    }
+
     const baseUrl = await getApiBaseUrl();
     const exchangeQuery = exchange
       ? `&exchange=${encodeURIComponent(exchange)}`
@@ -588,42 +646,84 @@ const fetchStockCandlesFromApi = async (
       return null;
     }
 
-    const request = (authToken: string) =>
-      fetch(url, {
-        headers: { Authorization: `Bearer ${authToken}` },
-      });
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 5_000);
 
-    let response = await request(token);
+    try {
+        const request = (authToken: string) =>
+          fetch(url, {
+            headers: { Authorization: `Bearer ${authToken}` },
+            signal: controller.signal,
+          });
 
-    // Token wygasł (401/403), usuwamy go i ponawiamy próbę tylko raz
-    if (response.status === 401 || response.status === 403) {
-      const refreshedToken = await refreshAuthToken(token);
-      if (refreshedToken && refreshedToken !== token) {
-        response = await request(refreshedToken);
+        let response = await request(token);
+      
+
+        // Token wygasł (401/403), usuwamy go i ponawiamy próbę tylko raz
+        if (response.status === 401 || response.status === 403) {
+          const refreshedToken = await refreshAuthToken(token);
+          if (refreshedToken && refreshedToken !== token) {
+            response = await request(refreshedToken);
+          }
+        }
+      
+
+      if (!response.ok) {
+        allowCacheFallback = true;
+
+        throw new Error(`Błąd serwera: ${response.status}`);
       }
+
+      const rawData: unknown = await response.json();
+      if (!isCandleDataArray(rawData)) {
+        throw new Error("Nieprawidłowy format danych świec");
+      }
+
+      const data = rawData as CandleData[];
+      clearFetchError(symbol);
+
+      const fetchedAt = Date.now();
+      candlesCache.set(memoryKey, { data, timestamp: fetchedAt });
+
+      try {
+        await setApiCache<CandleData[]>(persistentKey, data, isCandleDataArray);
+      } catch (error) {
+        console.error("Błąd zapisu świec do cache:", error);
+      }
+
+      return data;
+    } finally {
+      clearTimeout(timeoutId);
     }
-
-    if (!response.ok) {
-      throw new Error(`Błąd serwera: ${response.status}`);
-    }
-
-    const data = (await response.json()) as CandleData[];
-    clearFetchError(symbol);
-
-    const cacheKey = `${symbol}_${interval}_${days}_${exchange || ""}`;
-    candlesCache.set(cacheKey, { data, timestamp: Date.now() });
-    return data;
   } catch (error) {
-    console.error("Błąd pobierania świec giełdowych:", error);
-    recordFetchError(symbol, error as Error);
-    notify({
-      variant: "warning",
-      title: "Brak notowań",
-      category: NOTIFICATION_GROUPS.marketChart,
-      message: `Nie udało się pobrać danych wykresu dla ${symbol}. Spróbuj ponownie za chwilę.`,
-    });
+    if (allowCacheFallback) {
+      const cached = await restoreCachedCandles();
+      if (cached) {
+        notify({
+          variant: "warning",
+          title: "Brak aktualnych danych",
+          category: NOTIFICATION_GROUPS.marketChart,
+          message: `Nie udało się pobrać aktualnych danych wykresu dla ${symbol}. Wyświetlamy dane historyczne, mogą być nieaktualne.`,
+        });
+
+        return cached;
+      }
+      
+    }else{
+      console.error("Błąd pobierania świec giełdowych:", error);
+      recordFetchError(symbol, error as Error);
+
+      notify({
+        variant: "warning",
+        title: "Brak aktualnych danych",
+        category: NOTIFICATION_GROUPS.marketChart,
+        message: `Nie udało się pobrać aktualnych danych wykresu dla ${symbol}. Spróbuj ponownie za chwilę.`,
+      });
+    }
+     
     return null;
   }
+
 };
 
 /**
