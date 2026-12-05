@@ -435,7 +435,7 @@ interface CacheItem<T> {
 }
 
 /** Po ilu ms świece są uznawane za nieaktualne: 5 minut. */
-const CANDLES_CACHE_TTL = 1 * 30 * 1000; // 5 minut
+const CANDLES_CACHE_TTL = 5 * 60 * 1000; // 5 minut
 /** Po ilu ms trendy są uznawane za nieaktualne: 10 minut. */
 const TRENDS_CACHE_TTL = 10 * 60 * 1000; // 10 minut
 /** Po ilu ms notowania są uznawane za nieaktualne: 2 minuty. */
