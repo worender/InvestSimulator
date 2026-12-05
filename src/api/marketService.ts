@@ -563,18 +563,20 @@ export const clearMarketCache = (): void => {
 };
 
 /**
- * Pobiera świece z `GET /api/candles` i zapisuje je w cache.
+ * Pobiera świece z `GET /api/candles`, zapisuje udane dane w cache'u
+ * pamięciowym i próbuje utrwalić je w SQLite.
  *
- * Gdy dla symbolu niedawno wystąpił błąd ({@link canRetryFetch}), nie wysyła
- * żądania i pokazuje powiadomienie z czasem do kolejnej próby. Po odpowiedzi
- * `401`/`403` jednorazowo odświeża token i ponawia żądanie. Błąd pobierania
- * jest zapisywany ({@link recordFetchError}) i zgłaszany powiadomieniem.
+ * Gdy ponowienie jest zablokowane przez {@link canRetryFetch}, pokazuje
+ * powiadomienie i zwraca `null`. Po odpowiedzi `401`/`403` jednorazowo
+ * odświeża token. Samo żądanie HTTP świec (bez pobierania tokenu i ustalania
+ * adresu backendu) ma limit 5 sekund. Po błędzie próbuje odczytać dane
+ * z trwałego cache'u SQLite; jeśli je znajdzie, zwraca je i pokazuje ostrzeżenie.
  *
  * @param symbol Symbol instrumentu.
  * @param interval Interwał świec.
  * @param days Liczba dni wstecz.
  * @param exchange Giełda instrumentu.
- * @returns Świece albo `null` przy błędzie.
+ * @returns Świece z API lub trwałego cache'u, albo `null`, gdy ich brak.
  */
 const fetchStockCandlesFromApi = async (
   symbol: string,
@@ -726,16 +728,18 @@ const fetchStockCandlesFromApi = async (
 /**
  * Zwraca świece (OHLC) instrumentu do wykresu.
  *
- * Dane z cache są zwracane od razu; jeśli są starsze niż
- * `CANDLES_CACHE_TTL`, świeże dane są pobierane w tle i trafią do cache
- * na następne wywołanie. Bez cache (lub z `forceRefresh`) czeka na backend.
+ * Dane z cache'u pamięciowego są zwracane od razu; jeśli są starsze niż
+ * `CANDLES_CACHE_TTL`, API jest odświeżane w tle. Bez cache pamięciowego
+ * (lub z `forceRefresh`) funkcja czeka na żądanie API. Gdy ono się nie uda,
+ * może zwrócić świece z trwałego cache'u SQLite i pokazać ostrzeżenie.
  *
  * @param symbol Symbol instrumentu, np. `"PKO"`, `"AAPL"`.
  * @param interval Interwał świec: `"1m"`, `"5m"`, `"15m"`, `"1h"`, `"1d"` (domyślnie) lub `"1wk"`.
  * @param days Liczba dni wstecz (domyślnie 30).
  * @param exchange Giełda instrumentu, np. `"GPW"`, `"NASDAQ"`.
- * @param options.forceRefresh Gdy `true`, pomija cache i czeka na świeże dane.
- * @returns Świece albo `null`, gdy nie udało się ich pobrać.
+ * @param options.forceRefresh Gdy `true`, pomija cache pamięciowy i czeka na
+ * odpowiedź API; przy błędzie nadal może zwrócić świece z cache'u SQLite.
+ * @returns Świece albo `null`, gdy brak danych w API i trwałym cache'u.
  */
 export const getStockCandles = async (
   symbol: string,
@@ -1029,7 +1033,7 @@ export interface StockQuoteDetails {
  * brakujące wartości liczbowe mają wartość `0`.
  */
 export interface StockFinancialData {
-  /** True when these values were shown from persistent cache after a fetch failure. */
+  /** Czy dane pochodzą z trwałego cache'u po nieudanej próbie pobrania z API. */
   isHistorical?: boolean;
   /** Symbol z żądania. */
   symbol: string;
@@ -1109,6 +1113,12 @@ export interface StockFinancialData {
   performanceYTD?: number;
 }
 
+/**
+ * Sprawdza kształt danych finansowych, w tym wpisów odczytanych z cache'u.
+ *
+ * @param value Wartość do sprawdzenia.
+ * @returns `true`, gdy wartość spełnia typ {@link StockFinancialData}.
+ */
 const isStockFinancialData = (
   value: unknown,
 ): value is StockFinancialData => {
@@ -1237,12 +1247,14 @@ export const authenticatedFetch = async (
 };
 
 /**
- * Pobiera dane finansowe z `GET /api/instruments/financials` i zapisuje je
- * w cache. Przy błędzie pokazuje powiadomienie.
+ * Pobiera dane finansowe z `GET /api/instruments/financials` i zapisuje
+ * odpowiedź w cache'u pamięciowym oraz SQLite. Gdy API jest niedostępne,
+ * zwraca dane z SQLite z `isHistorical: true`; przy ich braku zwraca `null`.
  *
  * @param symbol Symbol instrumentu.
  * @param exchange Giełda instrumentu.
- * @returns Dane finansowe albo `null` przy błędzie.
+ * @returns Aktualne dane (`isHistorical: false`), historyczne dane z cache'u
+ * (`isHistorical: true`) albo `null`, gdy brak danych.
  */
 const fetchStockDataFromApi = async (
   symbol: string,
@@ -1335,14 +1347,18 @@ const fetchStockDataFromApi = async (
 /**
  * Zwraca pełne dane finansowe instrumentu (ekran szczegółów).
  *
- * Zwraca cache od razu, a po `FINANCIALS_CACHE_TTL` odświeża go w tle.
+ * Zwraca dane z cache'u pamięciowego od razu, a po `FINANCIALS_CACHE_TTL`
+ * odświeża je w tle. Przy braku wpisu lub `forceRefresh` próbuje pobrać dane
+ * z API; po błędzie może zwrócić trwały cache oznaczony `isHistorical: true`.
  * Niekompletne dane można uzupełnić przez {@link enrichFinancialData}, a gdy
- * backend nie zwróci nic — zbudować z notowań przez {@link buildFallbackFinancialData}.
+ * danych nadal brak — zbudować je przez {@link buildFallbackFinancialData}.
  *
  * @param symbol Symbol instrumentu.
  * @param exchange Giełda instrumentu.
- * @param options.forceRefresh Gdy `true`, pomija cache i czeka na świeże dane.
- * @returns Dane finansowe albo `null` przy błędzie.
+ * @param options.forceRefresh Gdy `true`, pomija cache pamięciowy i próbuje
+ * pobrać dane z API; przy błędzie nadal może zwrócić dane z trwałego cache'u.
+ * @returns Dane finansowe z flagą `isHistorical` określającą ich źródło albo
+ * `null`, gdy brak danych w API i trwałym cache'u.
  */
 export const getStockData = async (
   symbol: string,
