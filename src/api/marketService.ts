@@ -441,9 +441,9 @@ const TRENDS_CACHE_TTL = 10 * 60 * 1000; // 10 minut
 /** Po ilu ms notowania są uznawane za nieaktualne: 2 minuty. */
 const QUOTES_CACHE_TTL = 2 * 60 * 1000; // 2 minuty
 /** Po ilu ms dane finansowe są uznawane za nieaktualne: 10 minut. */
-const FINANCIALS_CACHE_TTL = 1 * 15 * 1000; // 10 minut
+const FINANCIALS_CACHE_TTL = 1 * 15 * 1000; // 10 minut ///Uwaga do zmiany: 10 * 60 * 1000; 
 /** Po ilu ms wyniki historyczne są uznawane za nieaktualne: 10 minut. */
-const PERFORMANCE_CACHE_TTL = 10 * 60 * 1000; // 10 minut ///Uwaga do zmiany: 10 * 60 * 1000; 
+const PERFORMANCE_CACHE_TTL = 10 * 60 * 1000; // 10 minut  
 
 /** Cache świec, klucz: `"<symbol>_<interval>_<days>_<exchange>"`. */
 const candlesCache = new Map<string, CacheItem<CandleData[]>>();
@@ -1266,8 +1266,19 @@ const fetchStockDataFromApi = async (
     : "";
   const endpoint = `/api/instruments/financials?symbol=${encodeURIComponent(symbol)}${exchangeParam}`;
 
+  const controller = new AbortController();
+  let timeoutId: ReturnType<typeof setTimeout> | undefined;
+
   try {
-    const response = await authenticatedFetch(endpoint);
+    const response = await Promise.race([
+      authenticatedFetch(endpoint, { signal: controller.signal }),
+      new Promise<never>((_, reject) => {
+        timeoutId = setTimeout(() => {
+          controller.abort();
+          reject(new Error("Przekroczono limit czasu pobierania danych finansowych"));
+        }, 5_000);
+      }),
+    ]);
     if (!response) {
       throw new Error("Brak połączenia z serwerem API");
     }
@@ -1341,6 +1352,8 @@ const fetchStockDataFromApi = async (
       message: `Nie udało się pobrać danych finansowych dla ${symbol}. Sprawdź połączenie i spróbuj ponownie.`,
     });
     return null;
+  } finally {
+    if (timeoutId !== undefined) clearTimeout(timeoutId);
   }
 };
 
