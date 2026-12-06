@@ -39,9 +39,20 @@ Ważnym punktem tego API jest również korzytanie z dynamicznych danych, które
 
 ### 2.3 SQLite3
 
+SQLite w wersji trzeciej jest lekką i szybką odsłoną bazy danych SQL. Jej niebagatelną i ważną dla twóróców programu cechą charakterystyczną jest to, że pozwala ona na trwałe przechowywanie danych na urzadzeniu bez konieczności tworzenia oddzielnego serwera bazodanowego. Jest to również wyjątkowe rozwiązanie w konteksie tego projektu, ponieważ jest ono natywnie obsługiwane przez urządzenia mobilne (zarówno Andorid, jak i iOS) oraz po pewnych modyfikacjach również na przeglądarkach w wersji webowej aplikacji.  
+Samo narzędzie udostępnia programistom wiele istotnych ze względów bezpieczeństwa funkcjonalności pełnoprawnej wersji bazy danych SQL, między innymi wykorzystywane w tym projekcie w sposób szczególny proceduralne wersje zapytań odporne na sql injection czy transakcje. W łatwy sposób pozwala również na obłsugę błędów i wyjatków oraz posiada składnie bardzo podobno do mySQL, z którm zaznajomieni są twórcy aplikacji.  
+Narzędzie to umożliwiło autorom na poczynienie pewnych uproszczeń w założeniach programu oraz ominąć pewne problemy, które wynikały z korzystania z danych od innych dostawców (Yahoo-Finance2). Więcej o bazie danych w [tutaj_odnośnik_do_bazy_danych].
+
 ### 2.4 Wagmi-Charts
 
+Ważną częścią apliacji nastawionej na analizę danych giełodwych są wykresy. Z tego powodu autorzy aplikacji zdecydowali się wykorzystać gotową biliotekę dla React Native od coinjar na licencji MIT.  
+Biblioteka dostarcza podstawowo dwa rodzaje wykresów, które oddzilnie renderowane są przez wątek w React UI. Pozwala to na płynny proces ich budowania oraz następnego analizwowania przez użytkownika za pomocą wybranych przez programistę narzędzi. Szczególnie wykorzystywany w projekcie jest wykres świecowy tak charakterystyczny dla aplikacji związanych z giełdą, ponieważ w wygodny sposób prezentuje wiele różnych, ale również istotnych danych.
+Samo narzędzie jest bardzo intuicyjne i proste w użyciu, a autor biblioteki zadbał o wyjątkowo dobrze napisaną instrukcję i dokumentację, przez co implenetacja i personaliacja wykresów nie sprawiała zbyt wielu problemów [można_się_odnieść_do_problemu_z_renderowaniem_wagmi_na_web].
+
 ### 2.5 ESLint
+
+ESLint jest opensourcowym linterem do statycznej analizy oprogramowania, którego wkład w projekt jest nieoceniony. Ten linter, dedykowany dla języków JavaScript i jemu pochodnych, na bieżąco jest w stanie wychwycić błędy, wskazać ich dokładną lokalizację i nierzadko również zaproponować rozwiązanie problemu. Jest łatwny w konfiguracji i w pełni presonalizowalny [plik_eslint.config.js].  
+Zasada (domyślnego) ESLint jest prosta - program przed uruchomieniem jest dzielony przez linter na węzły drzewa składniowego AST. Kolejnym wezłom mogą być zmienne, warunki czy funkcje. Następnie na tak przygotowanym drzewie uruchamiane są zdefiniowane reguły sprawdzające (które można łatwo edytować i wprowadzać własne). Jeśli któryś węzeł łamie określone reguły taka informacja jest przekazywana do programisty jako bład lub jako ostrzeżenie. Niesamowicie wygodną i przydatną funkcjonalnością tego narzędzia jest jego lekkość i szybkość oraz możliwość wpięcia do łańcucha CI/CD zaimplementowanego w repozytorium github, dzięki czemu proces weryfikacji poprawności kodu jest dokonywany automatycznie, na czystej maszynie, nieobarczonej ustawieniami i regułami profilu programisty w jego środowisku deweloperskim.
 
 ### 2.6 Testy jednostkowe Jest
 
