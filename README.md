@@ -33,6 +33,10 @@ W rezultatcie wszystkie powyższe rozwiązania technicze w pełni ze sobą wspó
 
 ### 2.2 Yahoo-Finance2
 
+Yahoo-Finance2 to biblioteka, która jest sercem całej aplikacji. Biblioteka zarządza sesją yahoo i wykorzystuje endpointy udostępnione przez Yahoo w sieci, a niedostępne dane scrapuje z Yahoo Finance za pomocą curl. My, jako klienci bilbioteki musimy uwierzytelnić dostęp do endpointu, a następnie możliwe jest odpytywanie API za pomocą utworzonych zapytań.  
+Udostępniane przez API dane są w jak najlepszym sensie aktulane na ile pozwala endpoint (dane są opóźnione w różnych interwałach względem rzeczywistych danych giełdowych). Na potrzby edukacyjne aplikacji są one wystarczające i pozwalają wytworzyć wrażenie aktualności i nieprzywidywalności zachowań rynkowych.  
+Ważnym punktem tego API jest również korzytanie z dynamicznych danych, które także udostępniane są poprzez endpoint. Z pomocą tego mechanizmu aplikacja jest w stanie korzystać z artykułów udostępnianych w serwise Yahoo Finance (o czym użytkownik jest informowany), które na bieżąco mogą tłumaczyć sentymenty i zachowania rynku, a także generować dynamiczne trendy, które również wynikają z wydarzeń giełdowych i gospodarczych a mogłby umknać twórcom aplikacji, gdyby samodzielnie chcieli zapewnić dostęp do aktualnych a ważnych wydarzeń o zasięgu lokalnym i globalnym, które decydują o ruchach inwestorów i wzrostowi/spadowki poszczególnych instrumentów rynkowych.
+
 ### 2.3 SQLite3
 
 ### 2.4 Wagmi-Charts
