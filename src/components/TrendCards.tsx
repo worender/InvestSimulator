@@ -16,13 +16,13 @@ import {
   getDynamicTrends,
   getStockCandles,
 } from "../api/marketService";
-import { currencySymbol, resolveCurrency } from "../currency";
+import { resolveCurrency } from "../currency";
 import { useDisplayCurrency } from "../displayCurrency";
 import { NOTIFICATION_GROUPS, notify } from "../notificationBus";
 import { useTheme } from "../theme";
 import { CategorySelector } from "./CategorySelector";
 import { CHART_RANGES } from "./ChartFullscreenModal";
-import { ModalChartView } from "./ModalChartView";
+import { InstrumentCard } from "./InstrumentCard";
 import { Skeleton } from "./Skeleton";
 import { TrendChart, trendChangePercent } from "./TrendChart";
 
@@ -215,7 +215,7 @@ function getInitialCategoryData(cat: string) {
  *
  * Dane z pamięci podręcznej są pokazywane od razu. Trendy dynamiczne są pobierane
  * do 3 razy z rosnącym opóźnieniem; gdy się nie uda, pokazywane jest
- * powiadomienie i przycisk ponowienia. Dotknięcie karty otwiera {@link ModalChartView}.
+ * powiadomienie i przycisk ponowienia. Dotknięcie karty otwiera {@link InstrumentCard}.
  */
 export function TrendCards() {
   const { colors } = useTheme();
@@ -422,7 +422,7 @@ export function TrendCards() {
       )}
 
       {selectedAsset && (
-        <ModalChartView
+        <InstrumentCard
           instrument={toModalInstrument(selectedAsset)}
           initialRangeIndex={TREND_RANGE_INDEX}
           initialInterval="1d"
@@ -558,7 +558,7 @@ function TrendCard({
 }
 
 /**
- * Zamienia instrument trendu na dane dla {@link ModalChartView} (waluta z `resolveCurrency`).
+ * Zamienia instrument trendu na dane dla {@link InstrumentCard} (waluta z `resolveCurrency`).
  *
  * @param asset Instrument trendu.
  * @returns Dane instrumentu dla modala.
@@ -569,7 +569,7 @@ function toModalInstrument(asset: DynamicTrendAsset) {
     stock: asset.symbol,
     title: asset.name.toUpperCase(),
     currency,
-    symbol: currencySymbol(currency),
+    symbol: asset.symbol,
     exchange: asset.exchange,
   };
 }

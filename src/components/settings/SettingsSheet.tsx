@@ -6,8 +6,17 @@
 
 import Ionicons from "@expo/vector-icons/Ionicons";
 import type { PropsWithChildren } from "react";
-import { useCallback, useEffect, useMemo, useState } from "react";
 import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import {
+  findNodeHandle,
   Keyboard,
   KeyboardAvoidingView,
   Modal,
@@ -18,6 +27,8 @@ import {
   Text,
   useWindowDimensions,
   View,
+  type ScrollViewInstance,
+  type TextInputInstance,
 } from "react-native";
 import {
   Gesture,
@@ -52,9 +63,26 @@ type SettingsSheetProps = PropsWithChildren<{
   subtitle?: string;
   /** Wywoływane po zakończeniu animacji zamykania. */
   onClose: () => void;
-  /** Wysokość arkusza (px lub procent ekranu). */
-  height?: `${number}%` | number;
+  /** Wysokość arkusza (px, procent ekranu lub `"auto"`). */
+  height?: `${number}%` | number | "auto";
+  /** Dodatkowy dolny odstęp treści (px). */
+  contentBottomPadding?: number;
+  /** Dodatkowy poziomy odstęp treści (px). */
+  contentHorizontalPadding?: number;
 }>;
+
+type SettingsSheetKeyboardContextValue = {
+  scrollToInput: (input: TextInputInstance | null) => void;
+};
+
+const SettingsSheetKeyboardContext =
+  createContext<SettingsSheetKeyboardContextValue>({
+    scrollToInput: () => undefined,
+  });
+
+export function useSettingsSheetKeyboard() {
+  return useContext(SettingsSheetKeyboardContext);
+}
 
 /**
  * Arkusz wysuwany od dołu w natywnym `Modal`, z przyciskiem zamknięcia.
@@ -70,16 +98,45 @@ export function SettingsSheet({
   subtitle,
   onClose,
   height = "82%",
+  contentBottomPadding,
+  contentHorizontalPadding,
   children,
 }: SettingsSheetProps) {
   const { colors } = useTheme();
   const { bottom, top } = useSafeAreaInsets();
   const { height: windowHeight } = useWindowDimensions();
   const [keyboardHeight, setKeyboardHeight] = useState(0);
+  const [contentHeight, setContentHeight] = useState(0);
   const translateY = useSharedValue(windowHeight);
+  const sheetHeightAnimated = useSharedValue(windowHeight);
   const dragStart = useSharedValue(0);
+  const scrollRef = useRef<ScrollViewInstance | null>(null);
+  const focusedInputRef = useRef<TextInputInstance | null>(null);
 
   useLockScreenWhileActive(true);
+
+  const scrollToInput = useCallback((input: TextInputInstance | null) => {
+    if (!input) return;
+    focusedInputRef.current = input;
+
+    const scroll = () => {
+      const nodeHandle = findNodeHandle(input);
+      if (nodeHandle == null) return;
+      scrollRef.current?.scrollResponderScrollNativeHandleToKeyboard(
+        nodeHandle,
+        16,
+        true,
+      );
+    };
+
+    scroll();
+    setTimeout(scroll, 320);
+  }, []);
+
+  const keyboardContextValue = useMemo(
+    () => ({ scrollToInput }),
+    [scrollToInput],
+  );
 
   useEffect(() => {
     if (Platform.OS === "web") return undefined;
@@ -87,18 +144,24 @@ export function SettingsSheet({
     const isIos = Platform.OS === "ios";
     const showSubscription = Keyboard.addListener(
       isIos ? "keyboardWillShow" : "keyboardDidShow",
-      (event) => setKeyboardHeight(event.endCoordinates.height),
+      (event) => {
+        setKeyboardHeight(event.endCoordinates.height);
+        scrollToInput(focusedInputRef.current);
+      },
     );
     const hideSubscription = Keyboard.addListener(
       isIos ? "keyboardWillHide" : "keyboardDidHide",
-      () => setKeyboardHeight(0),
+      () => {
+        focusedInputRef.current = null;
+        setKeyboardHeight(0);
+      },
     );
 
     return () => {
       showSubscription.remove();
       hideSubscription.remove();
     };
-  }, []);
+  }, [scrollToInput]);
 
   const isKeyboardOpen = keyboardHeight > 0;
   // Gdy klawiatura jest otwarta, arkusz zajmuje całą przestrzeń nad nią,
@@ -107,7 +170,45 @@ export function SettingsSheet({
     ? Platform.OS === "ios"
       ? Math.max(windowHeight - keyboardHeight - top, 0)
       : "100%"
-    : height;
+    : height === "auto"
+      ? Math.min(
+          windowHeight - top,
+          82 + contentHeight + 12,
+        )
+      : height;
+
+  useEffect(() => {
+    if (isKeyboardOpen) {
+      const keyboardSheetHeight =
+        Platform.OS === "ios"
+          ? Math.max(windowHeight - keyboardHeight - top, 0)
+          : windowHeight;
+      sheetHeightAnimated.value = withTiming(keyboardSheetHeight, {
+        duration: 220,
+        easing: Easing.out(Easing.cubic),
+      });
+      return;
+    }
+
+    const targetHeight =
+      height === "auto"
+        ? Math.min(windowHeight - top, 82 + contentHeight + 12)
+        : typeof height === "number"
+          ? height
+          : (windowHeight * parseFloat(height)) / 100;
+    sheetHeightAnimated.value = withTiming(targetHeight, {
+      duration: 280,
+      easing: Easing.out(Easing.cubic),
+    });
+  }, [
+    height,
+    isKeyboardOpen,
+    keyboardHeight,
+    contentHeight,
+    sheetHeightAnimated,
+    top,
+    windowHeight,
+  ]);
 
   const finishClose = useCallback(() => {
     onClose();
@@ -183,6 +284,7 @@ export function SettingsSheet({
   );
 
   const sheetAnimatedStyle = useAnimatedStyle(() => ({
+    height: sheetHeightAnimated.value,
     transform: [{ translateY: translateY.value }],
   }));
 
@@ -316,17 +418,30 @@ export function SettingsSheet({
                 </View>
               </View>
 
-              <ScrollView
-                style={styles.content}
-                contentContainerStyle={[
-                  styles.contentContainer,
-                  { paddingBottom: 28 + bottom },
-                ]}
-                keyboardShouldPersistTaps="handled"
-                showsVerticalScrollIndicator={false}
+              <SettingsSheetKeyboardContext.Provider
+                value={keyboardContextValue}
               >
-                {children}
-              </ScrollView>
+                <ScrollView
+                  ref={scrollRef}
+                  style={styles.content}
+                  contentContainerStyle={[
+                    styles.contentContainer,
+                    {
+                      paddingBottom:
+                        contentBottomPadding ??
+                        (height === "auto" ? 8 : 28 + bottom),
+                      paddingHorizontal: contentHorizontalPadding ?? 20,
+                    },
+                  ]}
+                  onContentSizeChange={(_width, nextHeight) => {
+                    if (height === "auto") setContentHeight(nextHeight);
+                  }}
+                  keyboardShouldPersistTaps="handled"
+                  showsVerticalScrollIndicator={false}
+                >
+                  {children}
+                </ScrollView>
+              </SettingsSheetKeyboardContext.Provider>
             </Reanimated.View>
           </View>
         </KeyboardAvoidingView>
@@ -340,6 +455,7 @@ const styles = StyleSheet.create({
   modalRoot: { flex: 1, justifyContent: "flex-end" },
   backdrop: { ...StyleSheet.absoluteFill },
   sheet: {
+    width: "100%",
     borderTopLeftRadius: 28,
     borderTopRightRadius: 28,
     borderTopWidth: StyleSheet.hairlineWidth,

@@ -24,6 +24,7 @@ import { SavedArticlesProvider } from "../savedArticles";
 import { ThemeProvider, useTheme } from "../theme";
 import { WatchlistProvider } from "../watchlist";
 import { WebGlobalStyles } from "../WebGlobalStyles";
+import { PortfolioProvider } from "../portfolio/PortfolioProvider";
 import "../webIsolation";
 
 /**
@@ -102,17 +103,19 @@ export default function RootLayout() {
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <ThemeProvider>
-        <WatchlistProvider>
-          <SavedArticlesProvider>
-            <InteractionLockProvider>
-              <NavigationVisibilityProvider>
-                <NotificationProvider>
-                  <AppStack />
-                </NotificationProvider>
-              </NavigationVisibilityProvider>
-            </InteractionLockProvider>
-          </SavedArticlesProvider>
-        </WatchlistProvider>
+        <PortfolioProvider>
+          <WatchlistProvider>
+            <SavedArticlesProvider>
+              <InteractionLockProvider>
+                <NavigationVisibilityProvider>
+                  <NotificationProvider>
+                    <AppStack />
+                  </NotificationProvider>
+                </NavigationVisibilityProvider>
+              </InteractionLockProvider>
+            </SavedArticlesProvider>
+          </WatchlistProvider>
+        </PortfolioProvider>
       </ThemeProvider>
     </GestureHandlerRootView>
   );
