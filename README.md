@@ -60,15 +60,23 @@ Jest jest otwartoźródłowym frameworkiem do testów jednostkowych dla JavaScri
 W aplikacji framework Jest służy przede wszystkim do pokrycia testami jednostowkymi kodu rodzaju backend oraz większości funkcjonalności w ramach frontendu niniejszej aplikacji. Tworzone testy weryfikują logikę biznesową funkcji i modułów na podstawie porównań z oczekiwanymi przez programistów wynikami dla poszczególnych jednostek. W początkowej fazie tworzenia projektu był szczególnie przydatny z racji na możliwość dodawania do jego reguł danych mockowych (nierzeczywistych).  
 Interesującą ze względu na tesotwanie oprogramowania wydawać się moża funckja, która umożliwia określenie pokrycia kodu testami jednostkowymi. W przypadku naszego projektu jest to [podać_wartość CodeCoverage na koniec projektu].
 
-### 2.7 Skaner bezpieczeństwa Trivy
+### 2.7 Skaner bezpieczeństwa Trivy [/.github/workflows/ci.yml]
 
 Ze względu na korzystanie z wielu różnych bilbiotek, o których wspomianio wyżej, a także wielu, które wymagane są do poprawengo działania frameworków (a o których istnieniu nawet twórcy nie są w pełni świadomi), istotnym wydawało się wykrzystanie narzędzia, które podłaczone do pipeline CI/CD pozwoli na weryfikowanie na bieżąco bezpieczeństwa aplikacji i wykorzystywanych w projekcie bibliotek, a szczególnie identyfikacji znanych podatności CVE oraz niebezpiecznych podatności programu.  
 W przypadku tej aplikacji narzędzie Trivy włączone zostało do pipeline CI/CD na repozytorium na GitHubie i wykonuje regularne weryfikowanie następujących obszarów w ramach plików repozytorium: wykrywanie błędnej konfiguracji, wykrywanie podatności w zależnościach i bibliotekach oraz potencjalnie ujawnionych sekretów. Z punktu widzenia tworzenia niniejszej aplikacji szczególnie ważne wydaje się regularne skanowanie bibliotek i ukrytych w nich podatnościach z powodu ich intensywnego wykorzystywania.  
 Ustawienia narzędzia Trivy definiują jego wysoką czułość na wykrywanie wszelkich luk, nie tylko tych określoncyh w CVE priorytetem HIGH, ale również tych najmniejszych, których niebezpieczeństwo istnienia jest nieduże dla aplikacji i przechowywanych przez nią danych. Obecnie narzędzie infromuje programistę o występowaniu podatności, jednak nie blokuje to możliwości procesowania pull requesta oraz merga na główny branch aplikacji [master]. Dodatkowo skaner został skonfigurowany tak, że generuje pełny SBOM z wszystkich wykorzystanych w projekcie zależności i bibliotek. [link_do_sbom_z_trivy].
 
-### 2.8 TypeDoc [pełna_dokumentacja]
+### 2.8 TypeDoc [pełna_dokumentacja] [tyoedoc.json]
+
+TypeDoc jest narzędziem do automatycznego generowania dokumentacji kodu źródłowego aplikacji na podstawie struktukry plików oraz rozbudowanych komentarzy kodu, napisanych przez programistę; dedykowane językowi programowania TypeScirpt.  
+TypeDoc analizuje komentarze zawrte nad modułami, funkcjami, stałymi czy interfejsami, łączy zawarte w nich deklaracje i powiązania ze strukturą logiczną programu i wynik łaczy w postaci serii powiązanych plików HTML, zgodnie ze standardem JSDoc, dzięki czemu możliwe jest zawieranie i prezentacji nie tylko opisu danego fragemtnu kodu, ale także przyjmowanych parametrów, oczekiwanego zwracanego wyniku czy przykładów.  
+Warto zwrócić uwagę, że w porównaniu do innych narzędzi tego rodzaju, dedykowanych innym językom programowania, to narzędzie nie ma funkcjonalności automatycznego generowania pełnego opisu logiki biznesowej aplikacji - opiera sie w tym względzie na komentarzach technicznych programistów oraz analizy powiazań miedzy plikami w strukturze programu. Niemniej wykorzystanie tego narzędzia w projekcie umożliwia łatwiejsze zrozumienie kodu przez innych programistów pracujących obecnie, ale także w przyszłości nad rozwojem niniejszej aplikacji.
 
 ### 2.9 Wykorzystanie LLM
+
+W trakcie tworzenia aplikacji wykorzystano różne rodzaje narzędzi sztucznej intelignecji nie tylko w celu tworzenia kodu. Znaczną rolę w procesie tworzenia aplikacji odegrała sztuczna inteligencja w zakresie poznawania możliwych rozwiązań napotkanych problemów, ich głębszej analizy i źródła ich występowania, a także analizy otrzymywanych błędów z ESLint czy Expo.  
+Ważną rolę AI odegrała również w przypadku wcielania w życie wizji designu aplikacji, przez co proces twórczy mógł być popchany szybką realizacją oczekiwanej (albo i nie) wizji programisty. Narzędzia sztucznej inteligencji pomogły również w poznawaniu nowych narzędzi i nienzancyh dotąd rozwiaząń, pomoc w ich implementacji w kodzie, a także wyjaśnianiu działania poszczególnych funkcji bilbiotek i frameworków.  
+Zdecydowanie największą rolę w projekcie AI odegrałao w ramach przygotowania technicznego opisania kodu w postaci komentarzy i przykładów, dzięki czemu projek tworzony przez zespół posidada jednolitą i konsekwentną strukturę dokumentacji technicznej oraz testów jednostkowych.
 
 ## 3. Opis funkcjonalności aplikacji
 
