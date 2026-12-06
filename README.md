@@ -1,53 +1,72 @@
-# Invest Simulator
+# Dokumentacja aplikacji [nazwa_aplikacji] [logo]
 
-1. Założenia
-Projekt ma na celu stworzenie simulatora operacji na giełdze przy opieraniu się na rzeczywistych i akutalnych danych pochodzacych z giełdy.
+## 1. O aplikacji
 
-2. Technologia
-Aplikacja powstanie z wykorzystaniem ReactNative oraz Node.js z zastosowaniem Expo dla React. Dzięki temu końcowo projekt będzie możliwy do exportu również na urzdzenia mobilne i dostępny na smartfonach. Potrzebne dane będa także przechowywane lokalnie na urzadzeniu. Planowane jest także wykorzystanie możliwości jakie dają mobilne systemu operacyjne w celu autoryzacji dostępu do aplikacji.
+Przedmiotem projektu jest stworzenie aplikacji wieloplatformowej, która umożliwia w wygodny sposób wkroczenie do popularnego w ostatnim okresie świata inwestowania. Celem, który przyścieca twórcom, jest stworzenie aplikacji przyjaznej nowemu użytkownikowi i przyszłemu inwestorowi. Auotrzy chcą, aby początkujący użytkownik nie czuł się zagubiony wkraczając w nowe dla siebie obaszary, a jednocześnie zadbano w aplikacji o to, aby również nieco bardziej zaznajomieni ze światem inwestowania użytkownicy znaleźli coś dla siebie oraz byli w stanie spróbować nowych, wcześniej nieznanych sobie technik inwestowania.  
+Bardzo ważnym, głównym motywem przewodnim aplikacji są prostota i wygoda jej użytkowania, tak aby użytkownik wkraczająć do świata finansów nie czuł się zagubiony. Osiągnięcie tego założenia jest szczególnie widoczne w nowoczesnym podejściu do tworzenia portfolio - najważniejszego składnika odpowiedzialnego i bezpiecznego inwestowania. Na portfolio składają się oddzielne filary, których udział jest widoczny i wskazuje na właściwą (bądź nie) dywersyfikację inwestowanych środków. O tym rozwiązaniu więcej w [wstawić_odnośnik].  
+Dodatkowo istotne podkreślenia jest również to, że działanie na aktualnych i prawdziwych danych rynkowych pozwala użytkownikowi ocenić realnie, czy przyjęta strategia inwestowania byłaby skuteczna po wprowadzeniu jej w życie. Dodatkową wiedzę, która pozwala odpowiednio zdywersyfikować fundusze oraz opracować własną strategię, można zaczerpnąć prosto z aplikacji, korzystając z przygotowanych artykułów edukacyjnych, a także wzbogacać swoją wiedzę, choryzonty i kontekst do podejmowania świadomych i właściwych decyzji za pośrednictwem aktulanych wydarzeń ze świata gospodarczego i finansowego (nie tylko z Polski!).
 
-3. Funkcje i możliwości
-- użytkownik będzie mieć możliwość założenia prostego konta w aplikacji
-- po autoryzacji dostępny będzie główny panel z dostępem do najważniejszych informacji z ostatniego okresu (nieobecności)
-- użytkownik będzie mieć dostęp do konta demo
-- konto demo będzie możliwe do regularnego "zasilania" kwotami - symulowanie regularnego inwestowania
-- użytkwnik inwestwować będzie w wielu walutach, będzie mógł również wymieniać waluty i uważać na spread z tym związany
-- użytkownik będzie mieć dostęp do szeregu akcji, etf'ów czy kontraktów cfd i kryptowalut
-- będzie można stosować metody dźwigni na konrtaktach, kupywania akcji ułamkowych czy wykorzystania metody stop
-- jeden z paneli informować będzie o posiadanych aktywach inwestycyjnych
-- istotna role w aplikacji odegraja oczywiście wykresy, które tworzone będa z wykorzystaniem gotowych bibliotek react, wraz z odpowiednimi podziełkami i przyjaznym wizualnie interfejsem
-- po zamknięciu pozycji czy uzyskaniu przychodu z dywidendy użytkownik otrzyma kwotę na swoje saldo
-- ogólne saldo będzie wizualnie podzielone na wpływy i wydatki, do których użytkownik byłby zobowiązny wobec urzędu skarbowego
-- planowane jest tworzenie zestawień dziennych, tygodniowych, miesięcznych, kwartalnych oraz rocznych
-- aplikacja będzie miała również bogate opcje personalizacji i modyfikacji wygladu oraz preferencji użytkownika
-- najważniejsze informacje będa na bieżaco trafiać do użytkownika za sprawa powiadomien push (z dźwiękiem)
-- dane giełdowe będa cachowane na urzadzeniu lokalnym
-- oraz inne...
+## 2. Wykorzystane narzędzia
 
-4. Plany rozwoju i przede wszystkim nauka
-W aplikacji planujemy dodać moduły pomagajace zrozumieć inwestowanie oraz zaznajomić użytkownika z jego możliwościami oraz nieuniknionym ryzkiem. Chcemy w tym celu stworzyć kilka arytkułów tłumaczacych ogólnie inwestowanie i jego podstawowe zagdanienia, ale i również stworzyć pewne narzędzia wspierajace odpowiedzialne iwestowanie (np. kalkulatory ryzyka, indeksy niepokoju itd), sugerowanie inwestycji i ruchów na podstawie zachowania na rynku itd. Aplikacja ma na celu przede wszystkim naukę. Z aplikacji wiedzę mamy pozyskać również my, jako twórcy, dlatego każda funkcjonalność i narzędzie w programie będzie gruntownie tłumaczone krótkimi tooltipami, ale także znaleźć będzie można odwołania do konkretnych rozwinięć tematów w sieci. Możliwy jest również kącik newsów giełodwych.
-Jesteśmy otwarci na propozycje rozwoju.
+Ważne dla twórców aplikacji była jej wieloplatformowość, aby można było z niej korzystać w sposób wygodny zarówno w przeglądarce i na urządzeniach moblinych. W tym celu zdecydowano się wybrać technologię, która pozwala to osiągnąć w stosunkowo prosty i przystępny sposób, jednocześnie pozwalając na pełną kontrolę nad wyglądem na poszczególnych typach urzadzeń. [odniesienie_do_dokumentacji_typedoc_z_katalogiem_components/src]
 
-5. Ograniczenia
-Na obecnym etapie koncepcyjnym nie jesteśmy pewni, jak szeroko aplikacja będzie mogła popłynać. Nie znamy dokładnie możliwości dostępu do api z aktualnymi danymi giełdowymi. Nie wiemy również, jak szeroka bazę dostępnych instrumentów i aktywów zawrzeć w niniejszym projekcie. Jesteśmy świadomi, że z jednej strony zawarcie zbyt ograniczonej liczby instrumentów zabierze możliwości użytkownikowi do zbliżonej realnej zabawy i nauki w inwestowanie, jednakże obawiamy się, że dostęp do intrumentów niszowych mógłby z kolei zaburzyć wizję użytkownika, a zostawiajac jemu niemal nieskończone możliwości sprawiłoby pewien paraliż decyzyjny i poczucie zagubienia.
-O ostatecznej formie ograniczeń i wykluczeń zdecydujemy na przestrzeni najbliższych tygodni, gdy sam projekt i jego wizja zaczna klarować się w naszym rozumieniu i będziemy świadomi konkretnego celu, jaki planujemy osiagnąć, podejmując się tego wyzwania.
+### 2.1 React Native z frameworkiem Expo, TypeScript
 
-6. Dokumentacja
-Dokumentacja kodu (frontend `src/` i backend `backend/`) jest generowana przez [TypeDoc](https://typedoc.org/) z komentarzy `/** ... */` w kodzie.
+#### 2.1.1 React Native
 
-Generowanie:
+Rozwiązaniem, które pozwalało na spełnienie powyższych wymagań projektowych był React Native z frameworkiem Expo. Dzięki temu jeden kod może być natywnie tłumaczony na rozwiązania konkretnych platform: Android, iOS oraz przeglądarki.  
+React Native jest bazą, która stworzyła tę aplikację. Za jego pomocą została zaimplementowana logika biznesowa użytkownika oraz stworzono w pełni responsywny interfejs użytkownika specjalnie dostosowany oddzielnie dla użytkowników przeglądarkowych oraz korzystających z urządzeń mobilnych.  
+W projekcie wykrzystano charakterystyczne rozwiązania React Native, takie jak budowanie reużywalnych, customowych komponentów czy wbudowaną obłsugę nawigacji opartej na historii wykonywanych operacji AppStack. Wykorzytano także możliwości Reacta do korzystania z natywnych modułów i komponentów charakterystycznych dla danej platformy między innymi wykorzystanie modułu dostępu do logowania biometrycznego czy dostęp do zasobów urządzenia.
 
-```bash
-npm install
-npm run docs
-```
+#### 2.1.2 Framework Expo
 
-Wynik trafia do katalogu `docs/` (jest w `.gitignore`) — otwórz `docs/index.html` w przeglądarce. Konfiguracja: `typedoc.json` oraz `tsconfig.typedoc.json` (włącza `allowJs`, żeby objąć backend w JavaScripcie).
+Dużą wartość dodaną do React Native wniósł framework Expo wraz z dedykowanym zestawem narzedzi. Za jego sprawą proces twrzorzenia, testowania, modyfikowania i weryfikowania usterek kodu i programu przebiegał sprawniej i prościej. Za jego pomocą mieliśmy dostęp do bardzo szerokiej gammy bilbiotek, których dużo w tym projekcie wykorzystano (wspomniany dostęp do zasób urządzenia takich jak pliki czy apart, a także logowanie za pomocą komponentów biometrycznych).  
+Nieocenioną pomoc w trakcie tworzenia i testowania funkcjonalności aplikacji zapewniło narzędzie Expo Go, które w prosty sposób pozwala na budowanie i otwieranie aplikacji w stanie developerskim na dowolnej platformie i kompatybilnym urządzenia wraz z wykorzystywaniem wbuodwanych w te platformy rozwiązań i modułów dla przykładu charakterystycznych dla Apple i Androida rozwiązań podobnych, a jednoczeście różnych o czym przekonliśmy się w trakcie prac nad projektem, o czym więcej tutaj [odniesienie_do_punkt_z_przygodami].
 
-Zasady pisania komentarzy:
-- komentarze po polsku, w formacie JSDoc/TSDoc: opis, `@param` dla każdego parametru, `@returns`, w razie potrzeby `@throws` i `@example`,
-- na początku pliku opis modułu z tagiem `@module src/<ścieżka bez rozszerzenia>` (np. `@module src/api/marketService`),
-- TypeDoc pokazuje tylko eksportowane symbole — `{@link Nazwa}` wolno stosować tylko do nich, do pozostałych zwykły kod w backtickach,
-- komponenty: typ props z tagiem `@inline` i opisem każdego pola, a nad komponentem `@param props Właściwości komponentu.`,
-- parametr destrukturyzowany z typem wpisanym w miejscu (`{ a }: { a: string }`) opisujemy jako `@param props` i `@param props.a`,
-- po zmianach `npm run docs` nie powinno zgłaszać ostrzeżeń.
+#### 2.1.3 TypeScript
+
+TypeScript jest pochodną języka JavaScript, którego rozszerza o dodatkowe funkcjonalności szczególnie wykrzystywane w trakcie tworzenia projektu, jak określanie typów danych wejściowych i wyjściowych czy definiowanie parametrów funkcji i określanie wartości zwracanych przed struktury obiektów.  
+TypeScript posłużył nie tylko, jak główny język programowania tworzący logikę binzesową i frontend aplikacji (pliki z rozszerzeniami .tsx), ale takze odegrał istotną rolę w tworzeniu, modyfikacji i operacjach na bazie danych, kontroli zachowania aplikacji, czy weryfikacji poprawności wprowadzanych danych i pól formualrzów. Wbudowane w TypeScript funkcjonalności ułatwiły zdecydowanie tworzenie testów jednostkowych oraz weryfikację poprawności ich wykonania.  
+Kod utworzony w TypeScirpt jest łatwiejszy w analizie, pozwolił popełnić mniej błędow w trakcie tworzenia oraz umożliwił ich szybkie wykrycie i poprawę w wyniku łatwości pisania i weryfikowania poprawności dziąłania programu za pomocą testów jednostkowych.
+
+W rezultatcie wszystkie powyższe rozwiązania technicze w pełni ze sobą współpracują i uzupełniają się, aby utworzyć program kompelnty, dedykowany dla konkretnej platformy oraz bezpieczny dla użytkownika. Dla programisty ułatwieniem są: upszczenie procesu twórczego, możliwość tworzenia apliacji wieloplatformowej za wkładając wysiłek w jeden projekt, łatwość testowania i koserwacji kodu.
+
+### 2.2 Yahoo-Finance2
+
+### 2.3 SQLite3
+
+### 2.4 Wagmi-Charts
+
+### 2.5 ESLint
+
+### 2.6 Testy jednostkowe Jest
+
+### 2.7 Skaner bezpieczeństwa Trivy
+
+### 2.8 TypeDoc [pełna_dokumentacja]
+
+### 2.9 Wykorzystanie LLM
+
+## 3. Opis funkcjonalności aplikacji
+
+## 4. Ograniczenia i świadome decyzje projektowe
+
+## 5. Dynamiczna analiza oprogramowania
+
+## 6. Napotkane problemy - studium przypadku
+
+## 7. Podsumowanie
+
+### 7.1 O projekcie
+
+### 7.2 Nauka
+
+### 7.3 Wkład w projekt
+
+## Licencja MIT
+
+### Autorzy:
+
+/ @worender Wojciech Guziewski - Backend Developer | Code Reviewer | Database Creator | Main Tester  
+/ @123kakor56 Kacper Korus - Web Designer | Documentation Creator | Junior Developer  
+/ @lefinek Jakub Strzelczak - Project Manager | Main Designer | Main Developer
