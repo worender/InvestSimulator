@@ -80,6 +80,35 @@ Zdecydowanie największą rolę w projekcie AI odegrałao w ramach przygotowania
 
 ## 3. Opis funkcjonalności aplikacji
 
+Celem przyświecającym stworzeniu niniejszej aplikacji było stworzenie darmowego i wygodnego narzędzia sprzyjającemu nauce inwestowania od podstaw dla inwestorów w każdym zakresie zaawansowania. Z tego powodu udostępnione w aplikacji spektrum funkcjonalności jest szerokie i niemal odpowiada komercyjnym konkurentom (co było celowym zabiegiem). [o_tym_więcej_w_4.]. Przyjętą metodą opisu funkcjonlnośći jest zaprezentowanie głównych funkcjonalności w obrębie wydzielonych paneli aplikacji.
+
+### 3.1 Uruchamianie
+
+Uruchomienie aplikacji [nazwa_aplikacji] pozawala na zalogowanie się na wcześniej zapamiętane konto, jeśli takie już było dodane. Przy nieistniejącym koncie odbywa się automatyczne logowanie na czyste konto domyślne z podstawowymi ustawieniami i generycznej nazwie.  
+Dostęp do każdego konta może być zabezpieczony hasłem oraz również od preferencji użytkownika także autoryzacją biometryczną możliwą za sprawą wykrzystnia React Native.
+
+### 3.2 Strona główna
+
+Po zalogowaniu do aplikacji użytkownik przekierowany jest na stronę główną. Wita go tam panel Pulpitu, który w zbiorczy sposób daje inwestorowi dostep do najważniejszych inforamcji na temat jego konta, portfela inwestycyjnego i innych.  
+Na samej górze użytkownik ma bezpośredni dostęp do panelu wyszukiwania interesujących go instrumentów rynkowych (lupa w lewym górnym rogu). Po przeciwnej stronie headera znajduje się skrócony dostęp do inforamcji na temat akutalnie zalogowanego użytkownika - znajduje się tutaj szybki dostęp do zmiany konta i wylogowania oraz bezpośrednie przeniesienie do ustwień konta w zakładce Ustawienia.  
+Poniżej występują (lub nie) kolejne moduły zbiorcze:
+
+1. Sekcja portfel - zawiera ogólny wykres przedstawiający bilans głównego portfela konta. Zmiana podglądu bilansu innego portfela w ramach tego samego konta odbywa się za pomocą podwójego klikniecia (lub pojedynczego na web) w komponent z wykresem.
+2. Sekcja obserwowane - tutaj znajdują się skrócone opisy dla instrumentów najcześciej wyszukiwanych przez użytkownika (to decyduje o kolejności ich występowania). Dla każdego zaobserwowanego instrumentu pokazują się informacje - jeśli inwestor posiada dany instrument swoim portfelu prócz danych ogólnych na temat aktualnej ceny instrumentu jest również zawarta informacja o zysku bądź stracie wyrażone zarówno w procentach, jak i wartościach nominalnych dla instrumentu (danej walucie). Dla nowego konta, dla którego użytkownik nie zaobserwował jeszcze żadnego instrumentu finansowego pojawiają się w tej sekcji domyślne, predefiniowane instrumenty (nie są automatycznie dodane do obserwowanych).
+3. Sekcja zapisanych arytukłów - z tego miejsca inwestor może mieć bezpośrednie przekierowanie do oznaczonych przez siebie wcześniej arykułów jako "do przeczytania później".
+4. Sekcja warte uwagi - to dynamiczne pobierane z API Yahoo-finance2 instrumenty podzielone na sześć różnych grup tematycznych: zyskujące, zaskakujące, big tech, okazje, rynek CFD oraz kryptowaluty po 3 jednocześnie dla każdej z kategorii. Przedstawiciele pierwszych czterech grup są pobierani bezpośrednio z API, z kolei dla CFD oraz kryptowalut przedstawiciele są losowaniu z predefiniowanych wcześniej przez twórców tematycznych reprezentantów - w ten sposób można na bieżąco przeglądać różne interesujące kategorii z innymi instrumentami. Pełen zestaw przedstawicieli dla tych dwóch kategorii znajduje się w panelu Rynek w odpowiednich kategoriach rynkowych.  
+   Instrumety dla konkretnej kategorii prezentowane są następujaco: podana jest akutalna cena akcji jednostkowej, symulowane zachowanie wzrostu bądź spadku wartości akcji jednostkowej w okresie ostatnich 30 dni zaprezentowane na wykresie liniowym oraz wartość odniesienie wartości obecnej akcji jednostkowej do wartości z przed 30 dni.
+
+### 3.3 Rynek
+
+### 3.4 Portfolio
+
+### 3.5 O inwestowaniu
+
+### 3.6 Ustawienia
+
+### 3.7 Inne
+
 ## 4. Ograniczenia i świadome decyzje projektowe
 
 ## 5. Dynamiczna analiza oprogramowania
