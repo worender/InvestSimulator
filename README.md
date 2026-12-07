@@ -143,6 +143,23 @@ Po wybraniu danego instrumentu użytkownik zostanie przekierowany do szczegóło
 
 ### 3.4 Portfolio
 
+Portfolio jest bardzo istotnym panelem, bez którego aplikacja o inwestowaniu byłaby właściwie bezużyteczna.  
+W celu zapewnienia elastyczności oraz możliwości testowania różnego rodzaju podejść inwestowania w ramach jedengo konta dodano możliwość dodania do pięciu portfeli. Każdy z nich musi posiadać wybraną dominującą walutę, co wpływa na wcześniej wspomniany mechanizm przewalutowania w związku z różnicami walut między walutą portfelu a walutą kupowanego instrumentu. Dzięki temu inwestor może stworzyć portfel dedykowany inwestowaniu w konkretny rynek i nie tracić na przewalutowaniach za każdym razem przy wykonywaniu transkacji. Do zmiany między portfelami służy przycisk w lewym górnym rogu panelu Portfolio.  
+Po drugiej stronie headera znajdują się przyciski pozwalające wykonywanie akcji dodawania kolejnych portfeli w ramach akutalnie zalogowane użytkownika oraz wykonywania operacji na aktualnym portfelu, które wykonywane są natychmiastowo:
+
+1. Wpłata - jeśli zostanie dokonana w walucie portfela nie jest pobierana dodatkowa opłata za przewalutowanie, o której wspomniano wcześniej, a która wynosi 1,44%.
+2. Wypłata - tutaj również jest ukryty mechanizm przewalutowania. A wartość wypłaty jest ograniczona do ilości funduszy w portfelu.
+3. Transfer - umożlwia przelanie funduszy z jednego portfela do drugiego. Konieczne do zrozumienia są następujące rzeczy:
+   - transfer jest możliwy tylko przy liczbie co najmniej dwóch portfeli w ramach danego konta,
+   - nie można wykonać transferu między portfelami w ramach różnych kont w tej aplikacji,
+   - portfelem źródłowym jest ten, na którym została zapoczątkowana operacja transferu, a portfel docelowy jest wskazywny przez użytkownika,
+   - istotną rolę odgrywa waluta portfeli, jeśli nie jest ona zgodna podlega ona przewalutowaniu zgodnie z obecnym kursem oraz potrąceniem 1,44% wartości za wykonanie operacji.
+
+W główym oknie panelu znajduje się sekcja z wizualizacją bilansu dla portfela łącznie. Jest tu określona kwota, która obecnie pracuje na giełdzie, kwota środków wolnych gotowych do handlu oraz ogólna wartość portfela wraz z zyskiem/stratą w wartości bezwzględnej oraz w procentowej wartości względnej.  
+Poniżej, w sekcji filarów, dokonano rozbicia zbiorczego wyniku na zmienne składowe. W ramach każdego portfelu można aktywować do 5 różnych filarów, które odpowiadają kategorią aktywyów, które opisano w [3.3.3]. Każdy z filarów posiada własne wartości zysku/straty oraz wartość zainwestowanych w daną kategorię środków. Za sprawą takiego podziału użytkownik aplikacji jest w stanie łatwo zarządzać ryzkiem swojej strategii inwestowania oraz nadawć jej określone kierunki rozwoju.
+
+#### Filar
+
 ### 3.5 O inwestowaniu
 
 ### 3.6 Ustawienia
@@ -164,6 +181,28 @@ Po wybraniu danego instrumentu użytkownik zostanie przekierowany do szczegóło
 ### 7.3 Wkład w projekt
 
 ## Licencja MIT
+
+The MIT License (MIT)
+
+Copyright (c) 2015-present 650 Industries, Inc. (aka Expo)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
 
 ### Autorzy:
 
