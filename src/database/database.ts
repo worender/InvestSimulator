@@ -20,7 +20,15 @@
  */
 import { Platform } from "expo";
 import * as SQLite from "expo-sqlite";
+import { roundMoney } from "../currency";
+import type { PortfolioPillarKey } from "../portfolio/types";
+import { applyTradePricing } from "../pricing";
 import { MAX_CUSTOM_ACCENTS, normalizeHexColor } from "../settings/color";
+import {
+  calculateFinancingCost,
+  getFinancingRate,
+} from "../trading/financing";
+import { calculateCapitalGainsTax } from "../trading/tax";
 import {
   normalizeAndValidateSymbol,
   validateAvatarUrl,
@@ -54,6 +62,8 @@ let databasePromise: Promise<SQLite.SQLiteDatabase> | null = null;
  */
 let initializationPromise: Promise<void> | null = null;
 
+export const MAX_WALLETS_PER_ACCOUNT = 5;
+
 /**
  * Zwraca połączenie z bazą `invest-simulator.db`, otwierając ją przy pierwszym wywołaniu.
  *
@@ -82,6 +92,8 @@ export async function getDatabase() {
  * Typ transakcji: `BUY` — kupno, `SELL` — sprzedaż.
  */
 export type TransactionType = "BUY" | "SELL";
+
+export type AssetCategoryKind = "stocks" | "bonds" | "cfd" | "crypto" | "etf";
 
 /**
  * Konto użytkownika (tabela `users`).
@@ -119,6 +131,15 @@ export interface Transaction {
   created_at: number;
   /** Portfel, którego dotyczy transakcja. */
   id_wallet: number;
+  name: string | null;
+  exchange: string | null;
+  currency: string | null;
+  fx_rate: number | null;
+  fee: number | null;
+  total_wallet: number | null;
+  category_id: number | null;
+  financing_cost: number;
+  tax: number;
 }
 
 /**
@@ -161,6 +182,7 @@ export interface AssetCategory {
   name: string;
   /** Portfel, do którego należy kategoria. */
   wallet_id: number;
+  kind: AssetCategoryKind | null;
 }
 
 /**
@@ -200,6 +222,11 @@ export interface Position {
   buy_price: number;
   /** Data zakupu (ms). */
   opened_at: number;
+  name: string | null;
+  exchange: string | null;
+  currency: string | null;
+  buy_price_wallet: number | null;
+  leverage: number;
 }
 
 /**
@@ -236,6 +263,7 @@ export interface CreateWalletInput {
 export interface CreateCategoryInput {
   /** Nazwa kategorii (1–50 znaków). */
   name: string;
+  kind?: AssetCategoryKind;
 }
 
 /**
@@ -252,6 +280,11 @@ export interface CreatePositionInput {
   buy_price: number;
   /** Data zakupu (ms); domyślnie teraz. */
   opened_at?: number;
+  name?: string;
+  exchange?: string;
+  currency?: string;
+  buy_price_wallet?: number;
+  leverage?: number;
 }
 
 /**
@@ -292,6 +325,12 @@ export interface CreateTransactionInput {
   id_wallet: number;
   /** Kategoria aktywów — wymagana przy kupnie, ignorowana przy sprzedaży. */
   category_id?: number;
+  name?: string;
+  exchange?: string;
+  currency?: string;
+  fxRate?: number;
+  prepaidAmount?: number;
+  leverage?: number;
 }
 
 /**
@@ -340,8 +379,6 @@ export interface NotificationSettings {
   user_id: number;
   /** Główny przełącznik powiadomień w aplikacji. */
   notifications_enabled: number;
-  /** Powiadomienia push. */
-  push_notifications_enabled: number;
   /** Powiadomienia o portfelu. */
   portfolio: number;
   /** Powiadomienia rynkowe. */
@@ -429,6 +466,7 @@ export async function initializeDatabase(): Promise<void> {
           id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
           name TEXT,
           wallet_id INTEGER,
+          kind TEXT,
           FOREIGN KEY (wallet_id) REFERENCES wallet (id)
         );
 
@@ -440,6 +478,11 @@ export async function initializeDatabase(): Promise<void> {
           remaining_quantity REAL NOT NULL, -- Ile z tej paczki zostało
           buy_price REAL NOT NULL,          -- Dokładna cena zakupu
           opened_at INTEGER NOT NULL,
+          name TEXT,
+          exchange TEXT,
+          currency TEXT,
+          buy_price_wallet REAL,
+          leverage REAL NOT NULL DEFAULT 1,
           FOREIGN KEY (category_id) REFERENCES category_assets (id)
         );
 
@@ -461,8 +504,44 @@ export async function initializeDatabase(): Promise<void> {
           price REAL NOT NULL,
           created_at INTEGER NOT NULL,
           id_wallet INTEGER,
+          name TEXT,
+          exchange TEXT,
+          currency TEXT,
+          fx_rate REAL,
+          fee REAL,
+          total_wallet REAL,
+          category_id INTEGER,
+          financing_cost REAL NOT NULL DEFAULT 0,
+          tax REAL NOT NULL DEFAULT 0,
           FOREIGN KEY (id_wallet) REFERENCES wallet (id)
         );
+
+        CREATE TABLE IF NOT EXISTS orders (
+          id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+          id_wallet INTEGER NOT NULL,
+          category_id INTEGER,
+          symbol TEXT NOT NULL,
+          name TEXT,
+          exchange TEXT,
+          currency TEXT,
+          type TEXT NOT NULL,
+          quantity REAL NOT NULL,
+          reference_price REAL NOT NULL,
+          tolerance_percent REAL NOT NULL,
+          fx_rate REAL,
+          reserved_amount REAL NOT NULL DEFAULT 0,
+          leverage REAL NOT NULL DEFAULT 1,
+          status TEXT NOT NULL DEFAULT 'PENDING',
+          scheduled_at INTEGER NOT NULL,
+          created_at INTEGER NOT NULL,
+          executed_at INTEGER,
+          execution_price REAL,
+          failure_reason TEXT,
+          FOREIGN KEY (id_wallet) REFERENCES wallet (id)
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_orders_status_scheduled
+          ON orders (status, scheduled_at);
 
         CREATE TABLE IF NOT EXISTS favorite_assets (
           id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
@@ -476,13 +555,12 @@ export async function initializeDatabase(): Promise<void> {
         CREATE TABLE IF NOT EXISTS notification_settings (
           id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
           user_id INTEGER NOT NULL UNIQUE,
-          notifications_enabled INTEGER DEFAULT 0,
-          push_notifications_enabled INTEGER DEFAULT 0,
-          portfolio INTEGER DEFAULT 0,
-          market INTEGER DEFAULT 0,
-          news INTEGER DEFAULT 0,
-          transactions INTEGER DEFAULT 0,
-          reminders INTEGER DEFAULT 0,
+          notifications_enabled INTEGER DEFAULT 1,
+          portfolio INTEGER DEFAULT 1,
+          market INTEGER DEFAULT 1,
+          news INTEGER DEFAULT 1,
+          transactions INTEGER DEFAULT 1,
+          reminders INTEGER DEFAULT 1,
           FOREIGN KEY (user_id) REFERENCES users (id)
         );
 
@@ -561,11 +639,110 @@ export async function initializeDatabase(): Promise<void> {
           fetched_at INTEGER NOT NULL
         );
   `);
+    await migrateDatabase(database);
+    await ensureWalletNameUniqueIndex(database);
     await seedDefaultData(database);
     await syncEducationalArticles(database);
   })();
 
   return initializationPromise;
+}
+
+async function ensureColumn(
+  database: SQLite.SQLiteDatabase,
+  table: string,
+  column: string,
+  definition: string,
+): Promise<void> {
+  const columns = await database.getAllAsync<{ name: string }>(
+    `PRAGMA table_info(${table})`,
+  );
+  if (columns.some((item) => item.name === column)) return;
+  await database.execAsync(
+    `ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`,
+  );
+}
+
+async function migrateDatabase(database: SQLite.SQLiteDatabase): Promise<void> {
+  await ensureColumn(database, "category_assets", "kind", "TEXT");
+  await ensureColumn(database, "positions", "name", "TEXT");
+  await ensureColumn(database, "positions", "exchange", "TEXT");
+  await ensureColumn(database, "positions", "currency", "TEXT");
+  await ensureColumn(database, "positions", "buy_price_wallet", "REAL");
+  await ensureColumn(
+    database,
+    "positions",
+    "leverage",
+    "REAL NOT NULL DEFAULT 1",
+  );
+  await ensureColumn(database, "transactions", "name", "TEXT");
+  await ensureColumn(database, "transactions", "exchange", "TEXT");
+  await ensureColumn(database, "transactions", "currency", "TEXT");
+  await ensureColumn(database, "transactions", "fx_rate", "REAL");
+  await ensureColumn(database, "transactions", "fee", "REAL");
+  await ensureColumn(database, "transactions", "total_wallet", "REAL");
+  await ensureColumn(database, "transactions", "category_id", "INTEGER");
+  await ensureColumn(
+    database,
+    "transactions",
+    "financing_cost",
+    "REAL NOT NULL DEFAULT 0",
+  );
+  await ensureColumn(
+    database,
+    "transactions",
+    "tax",
+    "REAL NOT NULL DEFAULT 0",
+  );
+  await ensureColumn(
+    database,
+    "orders",
+    "reserved_amount",
+    "REAL NOT NULL DEFAULT 0",
+  );
+  await ensureColumn(
+    database,
+    "orders",
+    "leverage",
+    "REAL NOT NULL DEFAULT 1",
+  );
+}
+
+async function ensureDefaultWallet(
+  database: SQLite.SQLiteDatabase,
+  userId: number,
+): Promise<void> {
+  const existing = await database.getFirstAsync<{ id: number }>(
+    `SELECT id FROM wallet WHERE id_user = ? LIMIT 1`,
+    userId,
+  );
+  if (existing) return;
+
+  await database.runAsync(
+    `INSERT INTO wallet (id_user, balance, currency, name)
+     SELECT ?, 10000, 'PLN', 'Główny portfel'
+     WHERE NOT EXISTS (
+       SELECT 1 FROM wallet WHERE id_user = ?
+     )`,
+    userId,
+    userId,
+  );
+}
+
+async function ensureWalletNameUniqueIndex(
+  database: SQLite.SQLiteDatabase,
+): Promise<void> {
+  try {
+    await database.execAsync(
+      `CREATE UNIQUE INDEX IF NOT EXISTS wallet_user_name_unique
+       ON wallet (id_user, name)`,
+    );
+  } catch (error) {
+    console.warn(
+      "Nie udało się utworzyć unikalnego indeksu nazw portfeli:",
+      error,
+    );
+  }
 }
 
 /**
@@ -583,11 +760,14 @@ async function seedDefaultData(database: SQLite.SQLiteDatabase): Promise<void> {
     Date.now(),
   );
 
-  await database.runAsync(
-    `INSERT OR IGNORE INTO wallet
-      (id_user, balance, currency, name)
-     VALUES (1, 10000, 'PLN', 'Główny portfel')`,
+  await ensureDefaultWallet(database, 1);
+
+  const users = await database.getAllAsync<{ id: number }>(
+    `SELECT id FROM users`,
   );
+  for (const user of users) {
+    await ensureDefaultWallet(database, user.id);
+  }
 
   await database.runAsync(
     `INSERT OR IGNORE INTO settings
@@ -598,9 +778,9 @@ async function seedDefaultData(database: SQLite.SQLiteDatabase): Promise<void> {
 
   await database.runAsync(
     `INSERT OR IGNORE INTO notification_settings
-      (user_id, notifications_enabled, push_notifications_enabled,
+      (user_id, notifications_enabled,
        portfolio, market, news, transactions, reminders)
-     VALUES (1, 0, 0, 0, 0, 0, 0, 0)`,
+     VALUES (1, 1, 1, 1, 1, 1, 1)`,
   );
 }
 
@@ -831,15 +1011,7 @@ export async function createUserProfile(input: {
 
     userId = result.lastInsertRowId;
 
-    await database.runAsync(
-      `INSERT INTO wallet (id_user, balance, name, currency, icon)
-       VALUES (?, ?, ?, ?, ?)`,
-      userId,
-      10000,
-      "Główny portfel",
-      "PLN",
-      "wallet-outline",
-    );
+    await ensureDefaultWallet(database, userId);
 
     await database.runAsync(
       `INSERT INTO settings
@@ -851,9 +1023,9 @@ export async function createUserProfile(input: {
 
     await database.runAsync(
       `INSERT INTO notification_settings
-       (user_id, notifications_enabled, push_notifications_enabled,
+       (user_id, notifications_enabled,
         portfolio, market, news, transactions, reminders)
-       VALUES (?, 0, 0, 0, 0, 0, 0, 0)`,
+       VALUES (?, 1, 1, 1, 1, 1, 1)`,
       userId,
     );
 
@@ -1151,24 +1323,19 @@ export async function updateNotificationSettings(
     notifications_enabled:
       settings.notifications_enabled ??
       currentSettings?.notifications_enabled ??
-      0,
-    push_notifications_enabled:
-      settings.push_notifications_enabled ??
-      currentSettings?.push_notifications_enabled ??
-      0,
-    portfolio: settings.portfolio ?? currentSettings?.portfolio ?? 0,
-    market: settings.market ?? currentSettings?.market ?? 0,
-    news: settings.news ?? currentSettings?.news ?? 0,
-    transactions: settings.transactions ?? currentSettings?.transactions ?? 0,
-    reminders: settings.reminders ?? currentSettings?.reminders ?? 0,
+      1,
+    portfolio: settings.portfolio ?? currentSettings?.portfolio ?? 1,
+    market: settings.market ?? currentSettings?.market ?? 1,
+    news: settings.news ?? currentSettings?.news ?? 1,
+    transactions: settings.transactions ?? currentSettings?.transactions ?? 1,
+    reminders: settings.reminders ?? currentSettings?.reminders ?? 1,
   };
 
   await database.runAsync(
     `UPDATE notification_settings
-     SET notifications_enabled = ?, push_notifications_enabled = ?, portfolio = ?, market = ?, news = ?, transactions = ?, reminders = ?
+     SET notifications_enabled = ?, portfolio = ?, market = ?, news = ?, transactions = ?, reminders = ?
      WHERE user_id = ?`,
     nextSettings.notifications_enabled,
-    nextSettings.push_notifications_enabled,
     nextSettings.portfolio,
     nextSettings.market,
     nextSettings.news,
@@ -1301,6 +1468,19 @@ export async function updateWallet(
           : currentWallet.icon,
     };
 
+    const duplicateName = await database.getFirstAsync<{ id: number }>(
+      `SELECT id FROM wallet
+       WHERE id_user = ? AND name = ? AND id <> ?
+       LIMIT 1`,
+      userId,
+      nextWallet.name,
+      walletId,
+    );
+
+    if (duplicateName) {
+      throw new Error("Portfel o tej nazwie już istnieje");
+    }
+
     await database.runAsync(
       `UPDATE wallet
       SET balance = ?, currency = ?, name = ?, icon = ?
@@ -1322,6 +1502,122 @@ export async function updateWallet(
     if (!updatedWallet) {
       throw new Error("Nie udało się odczytać zaktualizowanego portfela");
     }
+  });
+}
+
+export async function depositToWallet(
+  walletId: number,
+  userId: number,
+  amount: number,
+): Promise<void> {
+  const value = validateNumberReal(amount);
+  if (value <= 0) throw new Error("Kwota musi być większa od zera");
+  await changeWalletBalance(walletId, userId, value);
+}
+
+export async function withdrawFromWallet(
+  walletId: number,
+  userId: number,
+  amount: number,
+): Promise<void> {
+  const value = validateNumberReal(amount);
+  if (value <= 0) throw new Error("Kwota musi być większa od zera");
+  await changeWalletBalance(walletId, userId, -value);
+}
+
+export async function transferBetweenWallets(
+  userId: number,
+  fromWalletId: number,
+  toWalletId: number,
+  amount: number,
+  targetAmount: number,
+): Promise<void> {
+  validateUserId(userId);
+  validateWalletId(fromWalletId);
+  validateWalletId(toWalletId);
+
+  if (fromWalletId === toWalletId) {
+    throw new Error("Nie można przelać środków do tego samego portfela");
+  }
+
+  const sourceAmount = validateNumberReal(amount);
+  const destinationAmount = validateNumberReal(targetAmount);
+
+  if (sourceAmount <= 0 || destinationAmount <= 0) {
+    throw new Error("Kwota musi być większa od zera");
+  }
+
+  const database = await getReadyDatabase();
+
+  await database.withTransactionAsync(async () => {
+    const source = await database.getFirstAsync<Wallet>(
+      `SELECT * FROM wallet WHERE id = ? AND id_user = ?`,
+      fromWalletId,
+      userId,
+    );
+    const target = await database.getFirstAsync<Wallet>(
+      `SELECT * FROM wallet WHERE id = ? AND id_user = ?`,
+      toWalletId,
+      userId,
+    );
+
+    if (!source || !target) {
+      throw new Error("Nie znaleziono portfela");
+    }
+
+    if (source.balance < sourceAmount) {
+      throw new Error("Niewystarczające środki w portfelu");
+    }
+
+    await database.runAsync(
+      `UPDATE wallet SET balance = balance - ? WHERE id = ? AND id_user = ?`,
+      sourceAmount,
+      fromWalletId,
+      userId,
+    );
+
+    await database.runAsync(
+      `UPDATE wallet SET balance = balance + ? WHERE id = ? AND id_user = ?`,
+      destinationAmount,
+      toWalletId,
+      userId,
+    );
+  });
+}
+
+async function changeWalletBalance(
+  walletId: number,
+  userId: number,
+  delta: number,
+): Promise<void> {
+  validateWalletId(walletId);
+  validateUserId(userId);
+
+  const database = await getReadyDatabase();
+
+  await database.withTransactionAsync(async () => {
+    const wallet = await database.getFirstAsync<Wallet>(
+      `SELECT * FROM wallet WHERE id = ? AND id_user = ?`,
+      walletId,
+      userId,
+    );
+
+    if (!wallet) {
+      throw new Error("Nie znaleziono portfela");
+    }
+
+    const balance = wallet.balance + delta;
+
+    if (balance < 0) {
+      throw new Error("Niewystarczające środki w portfelu");
+    }
+
+    await database.runAsync(
+      `UPDATE wallet SET balance = ? WHERE id = ? AND id_user = ?`,
+      balance,
+      walletId,
+      userId,
+    );
   });
 }
 
@@ -1347,22 +1643,47 @@ export async function createWallet(
   validateNumberReal(balance);
 
   const database = await getReadyDatabase();
+  let walletId = 0;
 
-  const result = await database.runAsync(
-    `INSERT INTO wallet
-     (id_user, balance, currency, name, icon)
-     VALUES (?, ?, ?, ?, ?)`,
-    userId,
-    balance,
-    currency,
-    name,
-    icon,
-  );
+  await database.withTransactionAsync(async () => {
+    const walletCount = await database.getFirstAsync<{ count: number }>(
+      `SELECT COUNT(*) AS count FROM wallet WHERE id_user = ?`,
+      userId,
+    );
+
+    if ((walletCount?.count ?? 0) >= MAX_WALLETS_PER_ACCOUNT) {
+      throw new Error("Możesz mieć maksymalnie 5 portfeli");
+    }
+
+    const duplicateName = await database.getFirstAsync<{ id: number }>(
+      `SELECT id FROM wallet
+       WHERE id_user = ? AND name = ?
+       LIMIT 1`,
+      userId,
+      name,
+    );
+
+    if (duplicateName) {
+      throw new Error("Portfel o tej nazwie już istnieje");
+    }
+
+    const result = await database.runAsync(
+      `INSERT INTO wallet
+       (id_user, balance, currency, name, icon)
+       VALUES (?, ?, ?, ?, ?)`,
+      userId,
+      balance,
+      currency,
+      name,
+      icon,
+    );
+    walletId = result.lastInsertRowId;
+  });
 
   const wallet = await database.getFirstAsync<Wallet>(
     `SELECT * FROM wallet
      WHERE id = ? AND id_user = ?`,
-    result.lastInsertRowId,
+    walletId,
     userId,
   );
 
@@ -1396,6 +1717,15 @@ export async function deleteWallet(
       throw new Error("Nie znaleziono portfela");
     }
 
+    const walletCount = await database.getFirstAsync<{ count: number }>(
+      `SELECT COUNT(*) AS count FROM wallet WHERE id_user = ?`,
+      userId,
+    );
+
+    if ((walletCount?.count ?? 0) <= 1) {
+      throw new Error("Konto musi mieć co najmniej jedno portfolio");
+    }
+
     await database.runAsync(
       `DELETE FROM positions
        WHERE category_id IN (
@@ -1407,6 +1737,12 @@ export async function deleteWallet(
     await database.runAsync(
       `DELETE FROM category_assets
        WHERE wallet_id = ?`,
+      walletId,
+    );
+
+    await database.runAsync(
+      `DELETE FROM orders
+       WHERE id_wallet = ?`,
       walletId,
     );
 
@@ -1472,6 +1808,18 @@ export async function createCategory(
     throw new Error("Nieprawidłowa nazwa kategorii");
   }
 
+  const kind = data.kind ?? null;
+  if (
+    kind !== null &&
+    kind !== "stocks" &&
+    kind !== "bonds" &&
+    kind !== "cfd" &&
+    kind !== "crypto" &&
+    kind !== "etf"
+  ) {
+    throw new Error("Nieprawidłowy rodzaj filaru");
+  }
+
   const wallet = await databaseWalletExists(walletId);
 
   if (!wallet) {
@@ -1481,10 +1829,11 @@ export async function createCategory(
   const database = await getReadyDatabase();
 
   const result = await database.runAsync(
-    `INSERT INTO category_assets (name, wallet_id)
-     VALUES (?, ?)`,
+    `INSERT INTO category_assets (name, wallet_id, kind)
+     VALUES (?, ?, ?)`,
     name,
     walletId,
+    kind,
   );
 
   const category = await database.getFirstAsync<AssetCategory>(
@@ -1537,7 +1886,12 @@ export async function getPositions(walletId: number): Promise<Position[]> {
        p.initial_quantity,
        p.remaining_quantity,
        p.buy_price,
-       p.opened_at
+       p.opened_at,
+       p.name,
+       p.exchange,
+       p.currency,
+       p.buy_price_wallet,
+       p.leverage
      FROM positions p
      INNER JOIN category_assets c
        ON c.id = p.category_id
@@ -1584,17 +1938,32 @@ export async function createPosition(
     throw new Error("Nie znaleziono kategorii aktywów");
   }
 
+  const leverage =
+    data.leverage !== undefined
+      ? validateNumberReal(data.leverage)
+      : 1;
+
+  if (leverage < 1 || leverage > 100) {
+    throw new Error("Nieprawidłowa dźwignia finansowa");
+  }
+
   const result = await database.runAsync(
     `INSERT INTO positions
      (category_id, symbol, initial_quantity, remaining_quantity,
-      buy_price, opened_at)
-     VALUES (?, ?, ?, ?, ?, ?)`,
+      buy_price, opened_at, name, exchange, currency, buy_price_wallet,
+      leverage)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     categoryId,
     symbol,
     quantity,
     quantity,
     buyPrice,
     openedAt,
+    data.name ?? null,
+    data.exchange ?? null,
+    data.currency ?? null,
+    data.buy_price_wallet ?? null,
+    leverage,
   );
 
   const position = await database.getFirstAsync<Position>(
@@ -1708,9 +2077,24 @@ export async function createTransaction(
   const price = validateNumberReal(input.price);
   const createdAt =
     input.createdAt !== undefined ? validateDate(input.createdAt) : Date.now();
+  const prepaidAmount =
+    input.prepaidAmount !== undefined
+      ? validateNumberReal(input.prepaidAmount)
+      : 0;
 
   if (quantity <= 0 || price <= 0) {
     throw new Error("Ilość i cena muszą być większe od zera");
+  }
+
+  if (prepaidAmount < 0) {
+    throw new Error("Nieprawidłowa kwota przedpłaty");
+  }
+
+  const leverage =
+    input.leverage !== undefined ? validateNumberReal(input.leverage) : 1;
+
+  if (leverage < 1 || leverage > 100) {
+    throw new Error("Nieprawidłowa dźwignia finansowa");
   }
 
   if (input.type === "BUY") {
@@ -1735,10 +2119,28 @@ export async function createTransaction(
       throw new Error("Nie znaleziono portfela");
     }
 
-    const totalValue = quantity * price;
+    const instrumentCurrency =
+      input.currency?.trim().toUpperCase() || wallet.currency;
+    const fxRate = input.fxRate && input.fxRate > 0 ? input.fxRate : 1;
+    const grossValue = quantity * price;
+    const convertedGross = grossValue * fxRate;
+    const totalValue = applyTradePricing(
+      convertedGross,
+      input.type,
+      instrumentCurrency,
+      wallet.currency,
+      input.symbol,
+      input.exchange,
+    );
+    const fee = Math.abs(totalValue - convertedGross);
+    const buyPriceWallet = totalValue / quantity;
+    const marginValue = totalValue / leverage;
+    let walletTotal = marginValue;
+    let financingCost = 0;
+    let tax = 0;
 
     if (input.type === "BUY") {
-      if (wallet.balance < totalValue) {
+      if (wallet.balance + prepaidAmount + 1e-9 < marginValue) {
         throw new Error("Niewystarczające środki w portfelu");
       }
 
@@ -1768,26 +2170,34 @@ export async function createTransaction(
       await database.runAsync(
         `INSERT INTO positions
          (category_id, symbol, initial_quantity, remaining_quantity,
-          buy_price, opened_at)
-         VALUES (?, ?, ?, ?, ?, ?)`,
+          buy_price, opened_at, name, exchange, currency, buy_price_wallet,
+          leverage)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         input.category_id,
         symbol,
         quantity,
         quantity,
         price,
         createdAt,
+        input.name ?? null,
+        input.exchange ?? null,
+        instrumentCurrency,
+        buyPriceWallet,
+        leverage,
       );
 
       await database.runAsync(
         `UPDATE wallet
          SET balance = balance - ?
          WHERE id = ?`,
-        totalValue,
+        marginValue - prepaidAmount,
         input.id_wallet,
       );
     } else {
-      const positions = await database.getAllAsync<Position>(
-        `SELECT p.*
+      const positions = await database.getAllAsync<
+        Position & { category_kind: string | null }
+      >(
+        `SELECT p.*, c.kind AS category_kind
          FROM positions p
          INNER JOIN category_assets c
            ON c.id = p.category_id
@@ -1808,7 +2218,10 @@ export async function createTransaction(
         throw new Error("Niewystarczająca ilość aktywa do sprzedaży");
       }
 
+      const sellUnitValue = totalValue / quantity;
       let quantityToSell = quantity;
+      let creditedValue = 0;
+      let realizedProfit = 0;
 
       for (const position of positions) {
         if (quantityToSell <= 0) {
@@ -1819,6 +2232,30 @@ export async function createTransaction(
           position.remaining_quantity,
           quantityToSell,
         );
+        const positionLeverage =
+          position.leverage > 0 ? position.leverage : 1;
+        const positionBuyPrice =
+          position.buy_price_wallet && position.buy_price_wallet > 0
+            ? position.buy_price_wallet
+            : position.buy_price * fxRate;
+        const notional = positionBuyPrice * soldFromPosition;
+        const margin = notional / positionLeverage;
+        const borrowed = Math.max(0, notional - margin);
+        const lotFinancing = calculateFinancingCost(
+          borrowed,
+          getFinancingRate(
+            position.category_kind as PortfolioPillarKey | null,
+          ),
+          position.opened_at,
+          createdAt,
+        );
+        financingCost += lotFinancing;
+
+        const profit =
+          (sellUnitValue - positionBuyPrice) * soldFromPosition -
+          lotFinancing;
+        realizedProfit += profit;
+        creditedValue += Math.max(0, margin + profit);
 
         await database.runAsync(
           `UPDATE positions
@@ -1831,25 +2268,38 @@ export async function createTransaction(
         quantityToSell -= soldFromPosition;
       }
 
+      tax = roundMoney(calculateCapitalGainsTax(realizedProfit));
+      walletTotal = Math.max(0, roundMoney(creditedValue) - tax);
+
       await database.runAsync(
         `UPDATE wallet
          SET balance = balance + ?
          WHERE id = ?`,
-        totalValue,
+        walletTotal,
         input.id_wallet,
       );
     }
 
     const result = await database.runAsync(
       `INSERT INTO transactions
-       (symbol, type, quantity, price, created_at, id_wallet)
-       VALUES (?, ?, ?, ?, ?, ?)`,
+       (symbol, type, quantity, price, created_at, id_wallet, name, exchange,
+        currency, fx_rate, fee, total_wallet, category_id, financing_cost, tax)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       symbol,
       input.type,
       quantity,
       price,
       createdAt,
       input.id_wallet,
+      input.name ?? null,
+      input.exchange ?? null,
+      instrumentCurrency,
+      fxRate,
+      fee,
+      walletTotal,
+      input.category_id ?? null,
+      financingCost,
+      tax,
     );
 
     transactionId = result.lastInsertRowId;
@@ -2274,6 +2724,7 @@ export async function clearLocalDatabase(): Promise<void> {
 
     await database.runAsync("DELETE FROM portfolio_snapshots");
     await database.runAsync("DELETE FROM positions");
+    await database.runAsync("DELETE FROM orders");
     await database.runAsync("DELETE FROM transactions");
     await database.runAsync("DELETE FROM category_assets");
     await database.runAsync("DELETE FROM wallet");

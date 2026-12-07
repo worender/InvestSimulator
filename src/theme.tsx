@@ -47,7 +47,6 @@ import {
   type Settings,
   type UserProfile,
 } from "./database/database";
-import { MAX_CUSTOM_ACCENTS, normalizeHexColor } from "./settings/color";
 import {
   FALLBACK_RATES,
   setDisplayCurrencyState,
@@ -55,6 +54,7 @@ import {
 } from "./displayCurrency";
 import { setGlobalFontScale } from "./fontScale";
 import { NOTIFICATION_GROUPS, notify } from "./notificationBus";
+import { MAX_CUSTOM_ACCENTS, normalizeHexColor } from "./settings/color";
 import {
   DEFAULT_NOTIFICATION_CATEGORIES,
   type NotificationCategories,
@@ -279,6 +279,10 @@ type ThemeContextValue = {
    * wczytywane ponownie. Nieistniejące konto — nic się nie dzieje.
    */
   switchAccount: (userId: number) => Promise<void>;
+  /** Promise'y operacji ładowania danych podczas przełączania aktywnego konta. */
+  accountLoadingPromises: readonly Promise<unknown>[];
+  /** Czyści listę Promise'ów używanych podczas przełączania kont. */
+  clearAccountLoadingPromises: () => void;
   /** Tworzy konto i od razu je aktywuje; przy błędzie pokazuje powiadomienie i zwraca `null`. */
   addAccount: (input: {
     username: string;
@@ -366,6 +370,9 @@ export function ThemeProvider({ children }: PropsWithChildren) {
   const [rates, setRates] = useState<ExchangeRates>({ ...FALLBACK_RATES });
   const [ratesUpdatedAt, setRatesUpdatedAt] = useState<number | null>(null);
   const [ratesLoading, setRatesLoading] = useState(false);
+  const [accountLoadingPromises, setAccountLoadingPromises] = useState<
+    readonly Promise<unknown>[]
+  >([]);
   const rateRequest = useRef(0);
 
   const applyProfile = useCallback((profile: UserProfile) => {
@@ -506,14 +513,51 @@ export function ThemeProvider({ children }: PropsWithChildren) {
 
   const switchAccount = useCallback(
     async (userId: number) => {
-      const profile = await getUserProfile(userId);
-      if (!profile) return;
-      setActiveAccountId(userId);
+      const profilePromise = getUserProfile(userId);
+      const settingsPromise = getSettings(userId);
+      const notificationPromise = getNotificationSettings(userId);
+      const accentsPromise = getCustomAccentColors(userId);
+      const activeAccountPromise = setActiveAccountId(userId);
+
+      setAccountLoadingPromises([
+        profilePromise,
+        settingsPromise,
+        notificationPromise,
+        accentsPromise,
+        activeAccountPromise,
+      ]);
+
+      const [profile, settings, notificationSettings, customAccents] =
+        await Promise.all([
+          profilePromise,
+          settingsPromise,
+          notificationPromise,
+          accentsPromise,
+        ]);
+
+      await activeAccountPromise;
+
+      if (!profile) {
+        throw new Error("Nie znaleziono konta");
+      }
       applyProfile(profile);
-      setCustomAccents(await getCustomAccentColors(userId));
+
+      if (settings) {
+        applySettings(settings);
+      }
+
+      if (notificationSettings) {
+        applyNotificationSettings(notificationSettings);
+      }
+
+      setCustomAccents(customAccents);
     },
-    [applyProfile],
+    [applyProfile, applySettings, applyNotificationSettings],
   );
+
+  const clearAccountLoadingPromises = useCallback(() => {
+    setAccountLoadingPromises([]);
+  }, []);
 
   const addAccount = useCallback(
     async (input: { username: string; avatarUri?: string | null }) => {
@@ -783,6 +827,8 @@ export function ThemeProvider({ children }: PropsWithChildren) {
       accounts,
       activeAccount,
       switchAccount,
+      accountLoadingPromises,
+      clearAccountLoadingPromises,
       addAccount,
       updateAccount,
       reloadAccounts,
@@ -818,6 +864,7 @@ export function ThemeProvider({ children }: PropsWithChildren) {
       changeMultiCurrency,
       changeNotificationCategory,
       changeNotificationsEnabled,
+      clearAccountLoadingPromises,
       colors,
       customAccents,
       defaultCurrency,
@@ -836,6 +883,7 @@ export function ThemeProvider({ children }: PropsWithChildren) {
       refreshRates,
       reloadAccounts,
       switchAccount,
+      accountLoadingPromises,
       updateAccount,
       updateCustomAccent,
     ],

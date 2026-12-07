@@ -92,7 +92,7 @@ const RATE_CURRENCIES = [
  * - **Konto** — przełączanie, dodawanie i edycja kont (`AccountSwitcher`, `AccountFormSheet`).
  * - **Wygląd** — tryb jasny/ciemny, rozmiar czcionki, kolor akcentu (także własne kolory).
  * - **Autoryzacja** — nazwa konta, hasło (`PasswordSheet`), zdjęcie profilowe, logowanie biometrią.
- * - **Powiadomienia** — główny przełącznik i kategorie (powiadomienia push są niedostępne).
+ * - **Powiadomienia** — główny przełącznik i kategorie powiadomień.
  * - **Rynek** — tryb „Wiele walut”, waluta rozliczeniowa i bieżące kursy EUR/USD.
  *
  * Na dole: wylogowanie, opuszczenie aplikacji (na Androidzie zamyka aplikację,
@@ -588,42 +588,37 @@ export default function SettingsScreen() {
                   accessibilityLabel="Powiadomienia"
                 />
               }
+              last={!notificationsEnabled}
             />
 
             <SettingsNested expanded={notificationsEnabled}>
-              {NOTIFICATION_CATEGORY_OPTIONS.map((option) => (
+              {NOTIFICATION_CATEGORY_OPTIONS.map((option, index) => (
                 <SettingsRow
                   key={option.key}
                   icon={option.icon}
                   title={option.label}
-                  subtitle={option.description}
+                  subtitle={
+                    option.available
+                      ? option.description
+                      : `${option.description} — niedostępne`
+                  }
+                  disabled={!option.available}
                   right={
                     <SettingsToggle
-                      value={notificationCategories[option.key]}
+                      value={
+                        option.available && notificationCategories[option.key]
+                      }
                       onChange={(value) => {
                         void setNotificationCategory(option.key, value);
                       }}
+                      disabled={!option.available}
                       accessibilityLabel={`Powiadomienia: ${option.label}`}
                     />
                   }
+                  last={index === NOTIFICATION_CATEGORY_OPTIONS.length - 1}
                 />
               ))}
             </SettingsNested>
-
-            <SettingsRow
-              icon="phone-portrait-outline"
-              title="Powiadomienia push"
-              subtitle="Niedostępne w tej wersji aplikacji"
-              right={
-                <SettingsToggle
-                  value={false}
-                  onChange={() => undefined}
-                  disabled
-                  accessibilityLabel="Powiadomienia push - niedostępne"
-                />
-              }
-              last
-            />
           </SettingsCategory>
 
           <SettingsCategory title="Rynek">

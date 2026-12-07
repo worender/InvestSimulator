@@ -7,9 +7,9 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { BlurView } from "expo-blur";
 import { Modal, Pressable, StyleSheet, Text, View } from "react-native";
-import { SearchableInstrument } from "../database/mockSearchableInstruments";
-import { NotificationHost } from "../notifications";
+import type { TradeInstrument } from "../portfolio/types";
 import { useDisplayCurrency } from "../displayCurrency";
+import { NotificationHost } from "../notifications";
 import { useTheme } from "../theme";
 
 /**
@@ -20,7 +20,7 @@ interface MarketClosedNoticeModalProps {
   /** Czy komunikat jest widoczny. */
   visible: boolean;
   /** Instrument zlecenia; `null` — nic nie jest renderowane. */
-  instrument: SearchableInstrument | null;
+  instrument: TradeInstrument | null;
   /** Rodzaj zlecenia: kupno lub sprzedaż. */
   orderType: "BUY" | "SELL";
   /** Liczba jednostek. */
@@ -149,7 +149,7 @@ export function MarketClosedNoticeModal({
               <Text
                 style={[
                   styles.summaryValue,
-                  { color: isBuy ? "#10b981" : "#ef4444" },
+                  { color: isBuy ? colors.positive : colors.negative },
                 ]}
               >
                 {actionLabel} (Zlecenie z limitem)
