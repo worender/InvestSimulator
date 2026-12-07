@@ -456,6 +456,8 @@ const PERFORMANCE_CACHE_TTL = 10 * 60 * 1000; // 10 minut
 
 /** Cache świec, klucz: `"<symbol>_<interval>_<days>_<exchange>"`. */
 const candlesCache = new Map<string, CacheItem<CandleData[]>>();
+/** Klucze świec aktualnie prezentowanych z trwałego cache'u po błędzie API. */
+const historicalCandlesCache = new Set<string>();
 /** Cache trendów, klucz: kategoria (np. `"gainers"`). */
 const trendsCache = new Map<string, CacheItem<DynamicTrendAsset[]>>();
 /** Cache szczegółów notowań, klucz: `"<symbol>_<exchange>"`. */
@@ -585,6 +587,7 @@ export const getCachedStockData = (
  */
 export const clearMarketCache = (): void => {
   candlesCache.clear();
+  historicalCandlesCache.clear();
   trendsCache.clear();
   quoteDetailsCache.clear();
   financialsCache.clear();
@@ -615,9 +618,18 @@ const fetchStockCandlesFromApi = async (
   interval: "1m" | "5m" | "15m" | "1h" | "1d" | "1wk" = "1d",
   days: number = 30,
   exchange?: string,
+  onHistoricalData?: (isHistorical: boolean) => void,
 ): Promise<CandleData[] | null> => {
 
   const memoryKey = `${symbol}_${interval}_${days}_${exchange || ""}`;
+  const reportHistoricalStatus = (isHistorical: boolean) => {
+    if (isHistorical) {
+      historicalCandlesCache.add(memoryKey);
+    } else {
+      historicalCandlesCache.delete(memoryKey);
+    }
+    onHistoricalData?.(isHistorical);
+  };
   const persistentKey = createApiCacheKey("market:candles", {
     symbol,
     interval,
@@ -674,6 +686,7 @@ const fetchStockCandlesFromApi = async (
         category: NOTIFICATION_GROUPS.marketChart,
         message: `Oczekiwanie na ponowną próbę pobrania danych świec dla ${symbol}. Próba za ${remainingSeconds} sekund...`,
       });
+      reportHistoricalStatus(false);
       return null;
     }
 
@@ -722,6 +735,7 @@ const fetchStockCandlesFromApi = async (
         console.error("Błąd zapisu świec do cache:", error);
       }
 
+      reportHistoricalStatus(false);
       return data;
     } finally {
       clearTimeout(timeoutId);
@@ -734,9 +748,10 @@ const fetchStockCandlesFromApi = async (
           variant: "warning",
           title: "Brak aktualnych danych",
           category: NOTIFICATION_GROUPS.marketChart,
-          message: `Nie udało się pobrać aktualnych danych wykresu dla ${symbol}. Wyświetlamy dane historyczne, mogą być nieaktualne.`,
+          message: `Nie udało się pobrać aktualnych danych dla ${symbol}. Wyświetlamy dane historyczne, mogą być nieaktualne.`,
         });
 
+        reportHistoricalStatus(true);
         return cached;
       }
       
@@ -751,7 +766,8 @@ const fetchStockCandlesFromApi = async (
         message: `Nie udało się pobrać aktualnych danych wykresu dla ${symbol}. Spróbuj ponownie za chwilę.`,
       });
     }
-     
+
+    reportHistoricalStatus(false);
     return null;
   }
 
@@ -771,6 +787,7 @@ const fetchStockCandlesFromApi = async (
  * @param exchange Giełda instrumentu, np. `"GPW"`, `"NASDAQ"`.
  * @param options.forceRefresh Gdy `true`, pomija cache pamięciowy i czeka na
  * odpowiedź API; przy błędzie nadal może zwrócić świece z cache'u SQLite.
+ * @param options.onHistoricalData Informuje, czy zwrócone świece pochodzą z trwałego cache'u.
  * @returns Świece albo `null`, gdy brak danych w API i trwałym cache'u.
  */
 export const getStockCandles = async (
@@ -778,7 +795,10 @@ export const getStockCandles = async (
   interval: "1m" | "5m" | "15m" | "1h" | "1d" | "1wk" = "1d",
   days: number = 30,
   exchange?: string,
-  options?: { forceRefresh?: boolean },
+  options?: {
+    forceRefresh?: boolean;
+    onHistoricalData?: (isHistorical: boolean) => void;
+  },
 ): Promise<CandleData[] | null> => {
   const cacheKey = `${symbol}_${interval}_${days}_${exchange || ""}`;
   const cached = candlesCache.get(cacheKey);
@@ -786,23 +806,43 @@ export const getStockCandles = async (
   if (isTreasuryBond(symbol, exchange)) {
     const data = buildBondCandles(interval, days);
     candlesCache.set(cacheKey, { data, timestamp: Date.now() });
+    historicalCandlesCache.delete(cacheKey);
+    options?.onHistoricalData?.(false);
     return data;
   }
 
   if (cached && !options?.forceRefresh) {
     const isFresh = Date.now() - cached.timestamp < CANDLES_CACHE_TTL;
+    options?.onHistoricalData?.(historicalCandlesCache.has(cacheKey));
     if (!isFresh) {
       // Pobieranie w tle
       void withInFlight(`candles_${cacheKey}`, () =>
-        fetchStockCandlesFromApi(symbol, interval, days, exchange),
-      );
+        fetchStockCandlesFromApi(
+          symbol,
+          interval,
+          days,
+          exchange,
+          options?.onHistoricalData,
+        ),
+      ).then(() => {
+        options?.onHistoricalData?.(historicalCandlesCache.has(cacheKey));
+      });
     }
     return cached.data;
   }
 
   return withInFlight(`candles_${cacheKey}`, () =>
-    fetchStockCandlesFromApi(symbol, interval, days, exchange),
-  );
+    fetchStockCandlesFromApi(
+      symbol,
+      interval,
+      days,
+      exchange,
+      options?.onHistoricalData,
+    ),
+  ).then((data) => {
+    options?.onHistoricalData?.(historicalCandlesCache.has(cacheKey));
+    return data;
+  });
 };
 
 /**
@@ -1521,12 +1561,12 @@ const fetchStockDataFromApi = async (
           isHistorical: true,
         };
         
-        notify({
-          variant: "warning",
-          title: "Brak aktualnych danych finansowych",
-          category: NOTIFICATION_GROUPS.marketFinancials,
-          message: `Nie udało się pobrać aktualnych danych finansowych dla ${symbol}. Wyświetlamy dane historyczne, mogą być nieaktualne.`,
-        });
+        // notify({ //Rezygnacja na rzecz jednego powiadomienia o błędzie.
+        //   variant: "warning",
+        //   title: "Brak aktualnych danych finansowych",
+        //   category: NOTIFICATION_GROUPS.marketFinancials,
+        //   message: `Nie udało się pobrać aktualnych danych finansowych dla ${symbol}. Wyświetlamy dane historyczne, mogą być nieaktualne.`,
+        // });
         return historicalData;
       }
     } catch (cacheError) {

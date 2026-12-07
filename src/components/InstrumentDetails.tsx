@@ -6,10 +6,12 @@
  */
 
 import { useEffect, useMemo, useState } from "react";
+import Ionicons from "@expo/vector-icons/Ionicons";
 import { StyleSheet, Text, View } from "react-native";
 import {
   buildFallbackFinancialData,
   enrichFinancialData,
+  getCachedStockData,
   getStockData,
   StockFinancialData,
 } from "../api/marketService";
@@ -134,11 +136,13 @@ type InstrumentRef = {
  *
  * @param instrument Instrument.
  * @param propFinancialData Dane przekazane z zewnątrz (mają pierwszeństwo przed `instrument.financialData`).
+ * @param refreshKey Zmiana wartości wymusza ponowne pobranie danych.
  * @returns Obiekt `{ financialData, loading }`.
  */
 export function useInstrumentFinancialData(
   instrument: InstrumentRef,
   propFinancialData?: StockFinancialData,
+  refreshKey = 0,
 ) {
   const initial = propFinancialData ?? instrument.financialData;
   const [financialData, setFinancialData] = useState<StockFinancialData | null>(
@@ -155,16 +159,28 @@ export function useInstrumentFinancialData(
 
     const loadData = async () => {
       let current: StockFinancialData | null | undefined =
-        propFinancialData ?? instrument.financialData;
-      // Przy zmianie instrumentu (panel na desktopie) nie pokazujemy danych poprzedniego
+        propFinancialData ??
+        instrument.financialData ??
+        getCachedStockData(instrument.stock, instrument.exchange);
       setFinancialData(current ?? null);
       if (!current) {
         setLoading(true);
-        current = await getStockData(instrument.stock, instrument.exchange);
-        if (isMounted && current) {
-          setFinancialData(current);
-        }
       }
+
+      const refreshed = await getStockData(
+        instrument.stock,
+        instrument.exchange,
+        { forceRefresh: true },
+      );
+      if (refreshed) {
+        current = refreshed;
+      } else if (current) {
+        current = { ...current, isHistorical: true };
+      }
+      if (isMounted && current) {
+        setFinancialData(current);
+      }
+
       if (current) {
         const enriched = await enrichFinancialData(
           current,
@@ -208,6 +224,7 @@ export function useInstrumentFinancialData(
     instrument.currency,
     propFinancialData,
     instrument.financialData,
+    refreshKey,
   ]);
 
   const liveQuote = useInstrumentQuote(instrument.stock, instrument.exchange);
@@ -390,7 +407,7 @@ export function InstrumentDetails({
       return { value: raw };
     }
 
-    if (!Number.isFinite(raw)) return null;
+    if (typeof raw !== "number" || !Number.isFinite(raw)) return null;
 
     const zeroIsMissing =
       field.zeroIsMissing ??
@@ -439,6 +456,36 @@ export function InstrumentDetails({
             </View>
           ))}
         </Section>
+      )}
+
+      {financialData?.isHistorical && (
+        <View
+          style={[
+            styles.historicalDataNotice,
+            {
+              backgroundColor: theme.colors.warning + "18",
+              borderRadius: theme.radius.md,
+              gap: theme.spacing.sm,
+              marginTop: theme.spacing.sm,
+              padding: theme.spacing.sm,
+            },
+          ]}
+        >
+          <Ionicons
+            name="time-outline"
+            size={16}
+            color={theme.colors.warning}
+          />
+          <Text
+            style={[
+              styles.historicalDataNoticeText,
+              { color: theme.colors.warning, fontSize: theme.fontSize.sm },
+            ]}
+          >
+            Nie udało się pobrać aktualnych danych. Wyświetlane wartości są
+            historyczne i mają charakter poglądowy.
+          </Text>
+        </View>
       )}
 
       {bond && (
@@ -562,6 +609,14 @@ const styles = StyleSheet.create({
   },
   footerNote: {
     textAlign: "center",
+  },
+  historicalDataNotice: {
+    flexDirection: "row",
+    alignItems: "center",
+  },
+  historicalDataNoticeText: {
+    flex: 1,
+    lineHeight: 18,
   },
   grid: {
     flexDirection: "row",
