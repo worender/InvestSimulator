@@ -101,6 +101,17 @@ Poniżej występują (lub nie) kolejne moduły zbiorcze:
 
 ### 3.3 Rynek
 
+W panelu rynek użytkownik posiada dostęp do najważniejszych właściwości aplikacji nastawionej na inwestowanie, czyli dostęp do najróżniejszych instrumentów finansowych z rynków całego świata.  
+W headerze panelu występuje ta sama lupa, która umożliwia przeszukiwanie rynku i odnajdywanie interesujących użytkownika intrumentów finansowych - za pomocą nazwy tickera lub też rozwinięcia nazwy interesującego instrumentu. Wyszukiwana fraza zostaje po przetworzeniu przekazana bezpośrednio do API Yahoo, skąd zbierane są pasujące wyniki.  
+W tym panelu występuje też główna sekcja Instrumentów, w której znajdują się następujace ich kategorie: obserwowane, spółki WIG20, firmy o największej kapitalizacji rynkowej na świecie, najważniejsze kontrakty CFD, najważniejsze kryptowaluty, pobierane dynamicznie z API najbardziej zyskujące firmy oraz te, o ktrócyh jest najgłośniej. Występują tutaj kategorie zarówno dynamicznie pobierane z Yahoo, jak zyskujące; kategorie ustawione ręcznie, jak przedstawiciele kontratków cfd czy krypto, a także jedna w pełni personalizowalna lista obserwowanych dostosowująca się do preferencji i wyborów użytkownika. Na tę listę trafiają instrumenty dodane przez użytkownika do ulubinych (o czym w dalszej części) oraz ostatnio odwiedzane, zgodnie z częstością ich odwiedzania.  
+Po wybraniu danego instrumentu użytkownik zostanie przekierowany do szczegółowych informacji jego dotyczących w postaci okna modalnego:
+
+1. Zakładka tradingu:
+
+- głównym elementem jest wykres prezentujący zachowanie wartości akcji jednostkowej wybranego instrumentu w czasie. Domyślnymi wartościami są zakres tygodnia oraz interwał wyświetlania 1 godzina. Możliwy zakres wyświetlania mieści się do jednego roku a interwał od pięciu minut do tygodnia. Występują kombinacje zabronione dla interwałów i zakresów wyświetlania.
+- po wybraniu opcji powiększenia wykresu świecowego instrumentu pokazują się dodatkowe dane rynkowe, takie jak: wartośc akcji otwarcia, maksimum i minumum w sesji oraz wartść zamknięcia. Wszystkie wykresy są możliwe do podglądu: na osi poziomem wyswietlana jest dokładna data z kolei na pionowej wartości akcji w danym punkcie.
+- Pod wykresem znajdują się informacje pomagające podjąć decyzję inwestorską w ramach danego intrumentu giełdowego:
+
 ### 3.4 Portfolio
 
 ### 3.5 O inwestowaniu
