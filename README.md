@@ -160,6 +160,10 @@ Poniżej, w sekcji filarów, dokonano rozbicia zbiorczego wyniku na zmienne skł
 
 #### Filar
 
+Kazdy portfel podzielony został na pięć różnych kategorii składowych, które odróżniają się od innych charakterem handlowania oraz poziomem ryzyka inwestycji.  
+Filar można nazwać mniejszą wersją portoflio, ponieważ każdy z nich posiada własny bilans oraz określenie wartości zysku bądź straty. Ważną informajcą jest to, że nie ma możliwości zakupu konkretnego aktywa bez posiadania właściwego dla niego filaru w portfelu. O braku właściwego filaru użytkownik informowany jest przy próbie dokonania zlecenia konkretnego instrumentu. Istnieje również możliwość samodzielnego aktywowania nowych filarów w ramach danego portfela. Nie jest przewidziana możliwość dezaktywowania części składowych portfeli, natomiast nie ma przeciwskazań do nieinwestowanie w konkretną kategorię aktywów - wówczas bilans filaru będzie wynosił zero i nie będzie miał wkładu w wartość portfela.  
+Filar posiada również szczegółowe dane. W szczegółach filarów użytkownikowi prezentowany jest dokładny skład intrumentów wchodzących w filar. Dla każdego aktywa podane są następujace dane: liczba kupionych akcji danego aktywa wraz z datą wykonania zlecenia, wartością wykonanego zlecenia oraz zyskiem bądź stratą. Jeśli dany instrument posiada wiele aktywnych, wykonanych zleceń kupna, wówczas prezentowany jest zbiorczy (średni) zysk oraz wartość zakupy. Istnieje możliwość rozwinięcia listy i poznania szczegółów wszystkich dokonanych zakupów z szczegółami dla konkretnego ze zleceń. Wybranie znaku plus pozwala bezpośrednio przenieść użytkownika do szczegółów intrumentu, jak opisano w [3.3.1].
+
 ### 3.5 O inwestowaniu
 
 ### 3.6 Ustawienia
