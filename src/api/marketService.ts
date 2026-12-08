@@ -444,13 +444,13 @@ interface CacheItem<T> {
 }
 
 /** Po ilu ms świece są uznawane za nieaktualne: 5 minut. */
-const CANDLES_CACHE_TTL = 1 * 15 * 1000; // 5 minut ///Uwaga do zmiany: 5 * 60 * 1000; 
+const CANDLES_CACHE_TTL = 5 * 60 * 1000; // 5 minut ///Uwaga do zmiany: 5 * 60 * 1000; 
 /** Po ilu ms trendy są uznawane za nieaktualne: 10 minut. */
 const TRENDS_CACHE_TTL = 10 * 60 * 1000; // 10 minut
 /** Po ilu ms notowania są uznawane za nieaktualne: 2 minuty. */
 const QUOTES_CACHE_TTL = 2 * 60 * 1000; // 2 minuty
 /** Po ilu ms dane finansowe są uznawane za nieaktualne: 10 minut. */
-const FINANCIALS_CACHE_TTL = 1 * 15 * 1000; // 10 minut ///Uwaga do zmiany: 10 * 60 * 1000; 
+const FINANCIALS_CACHE_TTL = 10 * 60 * 1000; // 10 minut ///Uwaga do zmiany: 10 * 60 * 1000; 
 /** Po ilu ms wyniki historyczne są uznawane za nieaktualne: 10 minut. */
 const PERFORMANCE_CACHE_TTL = 10 * 60 * 1000; // 10 minut  
 
