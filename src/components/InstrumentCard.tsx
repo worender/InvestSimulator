@@ -131,6 +131,7 @@ export function InstrumentCard({
   useLockScreenWhileActive(true);
 
   const [activeTab, setActiveTab] = useState<InstrumentCardTab>("instrument");
+  const [financialRefreshKey, setFinancialRefreshKey] = useState(0);
   const [isMarketOpen, setIsMarketOpen] = useState(false);
   const [isFavoriteState, setIsFavoriteState] = useState(false);
 
@@ -163,6 +164,7 @@ export function InstrumentCard({
   const { financialData, loading } = useInstrumentFinancialData(
     instrumentRef,
     attachedFinancialData,
+    financialRefreshKey,
   );
 
   useEffect(() => {
@@ -535,7 +537,12 @@ export function InstrumentCard({
                 <CategorySelector
                   options={CARD_TABS}
                   value={activeTab}
-                  onChange={setActiveTab}
+                  onChange={(tab) => {
+                    if (tab === "market" && activeTab !== "market") {
+                      setFinancialRefreshKey((key) => key + 1);
+                    }
+                    setActiveTab(tab);
+                  }}
                   accessibilityLabel="Sekcja instrumentu"
                 />
               </View>

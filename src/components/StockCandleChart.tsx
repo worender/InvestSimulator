@@ -76,13 +76,15 @@ export function StockCandleChart({
   initialRangeIndex = DEFAULT_CHART_RANGE_INDEX,
   initialInterval = DEFAULT_CHART_INTERVAL,
 }: StockCandleChartProps) {
-  const { colors, mode } = useTheme();
+  const theme = useTheme();
+  const { colors, mode } = theme;
   const display = useDisplayCurrency();
   const { width: windowWidth } = useWindowDimensions();
   // Domyślnie wagmi bierze szerokość okna, przez co ostatnie świece były ucinane przez kontener
   const [chartWidth, onChartLayout] = useContainerWidth(windowWidth - 40);
   const isDark = mode === "dark";
   const [candles, setCandles] = useState<CandleData[]>([]);
+  const [isHistorical, setIsHistorical] = useState(false);
   const [rangeIndex, setRangeIndex] = useState(() =>
     Math.min(Math.max(initialRangeIndex, 0), CHART_RANGES.length - 1),
   );
@@ -121,6 +123,7 @@ export function StockCandleChart({
     let active = true;
     const load = async () => {
       setLoading(true);
+      setIsHistorical(false);
       const requestedInterval =
         intradayDisabled && isIntradayInterval(interval) ? "1d" : interval;
       const data = await getStockCandles(
@@ -128,6 +131,11 @@ export function StockCandleChart({
         requestedInterval,
         range.days,
         exchange,
+        {
+          onHistoricalData: (historical) => {
+            if (active) setIsHistorical(historical);
+          },
+        },
       );
       if (active) {
         setCandles(data ?? []);
@@ -366,6 +374,35 @@ export function StockCandleChart({
           ))}
         </View>
       )}
+      {isHistorical && candles.length > 0 && (
+        <View
+          style={[
+            styles.historicalDataNotice,
+            {
+              backgroundColor: colors.warning + "18",
+              borderRadius: theme.radius.md,
+              gap: theme.spacing.sm,
+              marginTop: theme.spacing.sm,
+              padding: theme.spacing.sm,
+            },
+          ]}
+        >
+          <Ionicons
+            name="time-outline"
+            size={16}
+            color={colors.warning}
+          />
+          <Text
+            style={[
+              styles.historicalDataNoticeText,
+              { color: colors.warning, fontSize: theme.fontSize.sm },
+            ]}
+          >
+            Nie udało się pobrać aktualnych danych wykresu. Wyświetlane świece
+            są historyczne i mogą być nieaktualne.
+          </Text>
+        </View>
+      )}
 
       {/* Pełnoekranowy widok tego samego wykresu z siatką, OHLC i legendą */}
       <ChartFullscreenModal
@@ -378,6 +415,16 @@ export function StockCandleChart({
         initialRangeIndex={rangeIndex}
         initialInterval={interval}
       />
+      {latest && (
+        <Text
+          style={[
+            styles.muted,
+            { color: colors.textMuted, marginTop: 6 },
+          ]}
+        >
+          Ostatnie dane: {formatCandleTime(latest.timestamp, interval)}
+        </Text>
+      )}
     </View>
   );
 }
@@ -482,6 +529,14 @@ const styles = StyleSheet.create({
   },
   hint: { fontSize: 11, lineHeight: 16, marginBottom: 8 },
   chart: { minHeight: 280, marginTop: 16, overflow: "hidden" },
+  historicalDataNotice: {
+    flexDirection: "row",
+    alignItems: "center",
+  },
+  historicalDataNoticeText: {
+    flex: 1,
+    lineHeight: 18,
+  },
   placeholder: {
     minHeight: 280,
     alignItems: "center",
