@@ -166,6 +166,18 @@ Filar posiada również szczegółowe dane. W szczegółach filarów użytkownik
 
 ### 3.5 O inwestowaniu
 
+Panel "O inwestowaniu" jest poniekąd kwintesencją edukacyjnego merutium projektu aplikacji. Głównym celem utworzenia tego panelu było zawarcie dla użytkownika podstawowego komendium wiedzy, które ułatwi mu poruszanie się w świecie inwestowania, poznawania nowych strategii inwestowania oraz warunków kształtujących zachowania rynkowe i instrumentów giełdowych.  
+Artykuły zawarte w tym panelu podzielono na trzy różne kategorie tematyczne, których wkład w merytorykę aplikacji jest istotny:
+
+1. Artykuły edukacyjne są stworzone przez twórców aplikacji. Ich główny cel to zapoznanie (przede wszystkim początkującego inwestora) z podstawowymi zagadnieniami rynkowymi oraz terminami charakteryzującymi inwestowanie. Z tego powodu w tej kategorii poruszono i wyjaśniono w przystępny sposób między innymi: czym są kryptowaluty, podatki związane z inwestowaniem oraz opisano niektóre strategie inwestowania. Dodatkowo, aby poszerzyć horyzonty oraz zaprezentować inwestorowi inny kontekst zdecydowano się dodać artykuły, ktróre opisują życiorysy najbardziej rozpoznawalnych inwestorów w historii między innymi Warrena Buffeta.  
+   Dla każdego artukułu zamieszczono źródła, które posłużyły do stworzenia przystępnej wersji tekstu, jeśli użytkownik czułby niedosyt i chciałby pogłębić wiedzę, bądź odnieść się bezpośrednio do źródła.
+2. Artykuły newsowe ze świata pobierane z API są aktualizowane na bieżąco i zawierają najważniejsze oraz najświeższe informacje, które bezpośrednio oraz pośrednio kształtują sentymenty inwestorów na rynkach krajowych i światowych. Warto obserwować najnowsze wydarzenia dotyczące zagadnień gospodarczych, ponieważ poza nadaniem dodatkowego kontekstu i poszerzenia wiedzy inwestorskiej pozwalają na przewidywanie pewnych zachowań rynkowych tuż przed ich wystąpieniem (mogą kształtować decyzję inwestorskie użytkownika). Dla każdego newsu istnieje bezpośredni link do pełnego artykułu.
+3. Artykuły newsowe dotyczące tylko Polski autorzy uznali za ważne. Te artykuły również pobierane są z API Yahoo po wcześniejszym przefiltrowaniu przez skrypt [newsQuality.js] oraz [newsService.ts]. Znajomość wydarzeń dotyczących naszego kraju pozwala nie tylko na analizowanie sentymentów dotyczących spółek giełdowych znajdujących się na Giełdzie Papierów Wartościowych w Warszawie, ale co również może być istotne pozwalają szerzeć spojrzeć na kurs międzywalutowy i dostrzegać problemy wynikające nie tylko z wahań rynkowych dla konkretnych instrumentów, ale także mechanizm naczyń powiązanych dotyczący giełdy i wartości waluty (szczególnie dla niezależnych walut, jakim jest Polski Złoty).
+
+Artykuły pobierane z API Yahoo-Finance2 są na bieżąco odświeżane i codziennie aktualne.  
+Arykuły edukacyjne dotyczące zagdanień rynkowych i ogólnie pojętego inwestowania są niezmienne oraz zalecane do zapoznania się jeszcze przed rozpoczęciem inwestowania.  
+Wszystkie arykuły edukacyjne można dodawać do zakładki przeczytania na później. Oznaczone w ten sposób artykuły otrzymują czwartą dodatkową kategorię w tym panelu, a także skrót do ich zawartości pojawia się w głównym panelu aplikacji i sekcji zapisanych artykułów [3.2.3]. Ważne jest to, że newsy pobierane z API nie są przechoywane lokalnie na urządzeniu - nie można dodać ich do przeczytania na później, a ich zawartość staje się niedostępna dla użytkownika, jeśli ich treść zostanie usunięta z pamięci podręcznej aplikacji. Odświeżenie newsów z API może zatem spowodwać utratę możliwości zapoznania się z najstarszymi wiadomościami giełodwymi, dotyczącymi kraju bądź globalnie całego świata.
+
 ### 3.6 Ustawienia
 
 ### 3.7 Inne
