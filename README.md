@@ -182,7 +182,19 @@ Wszystkie arykuły edukacyjne można dodawać do zakładki przeczytania na póź
 
 ### 3.7 Inne
 
+#### Filrtowanie newsów
+
+#### Przechowywanie historycznych danych giełdowych
+
 ## 4. Ograniczenia i świadome decyzje projektowe
+
+### 4.1 Powiadomienia (push)
+
+### 4.2 Aplikacja standalone na urządzenia mobilne
+
+### 4.3 Dokładność i aktualność danych giełdowych
+
+### 4.4 Operacje giełdowe
 
 ## 5. Dynamiczna analiza oprogramowania
 
