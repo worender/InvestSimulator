@@ -26,6 +26,12 @@ interface PortfolioValueBarChartProps {
   portfolio: Portfolio;
 }
 
+interface PortfolioSnapshotLoadResult {
+  portfolio: Portfolio;
+  snapshots: PortfolioSnapshot[];
+  failed: boolean;
+}
+
 /**
  * Pokazuje łączną wartość portfela w kolejnych snapshotach i pozwala wybrać
  * punkt historii do odczytu dokładnej wartości.
@@ -35,36 +41,40 @@ export function PortfolioValueBarChart({
 }: PortfolioValueBarChartProps) {
   const { colors } = useTheme();
   const display = useDisplayCurrency();
-  const [snapshots, setSnapshots] = useState<PortfolioSnapshot[]>([]);
+  const [snapshotLoadResult, setSnapshotLoadResult] =
+    useState<PortfolioSnapshotLoadResult | null>(null);
   const [selectedDate, setSelectedDate] = useState<number | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [loadFailed, setLoadFailed] = useState(false);
+  const currentLoadResult =
+    snapshotLoadResult?.portfolio === portfolio ? snapshotLoadResult : null;
+  const snapshots = currentLoadResult?.snapshots ?? [];
+  const loading = currentLoadResult === null;
+  const loadFailed = currentLoadResult?.failed ?? false;
 
   useEffect(() => {
     let active = true;
-    setLoading(true);
-    setLoadFailed(false);
 
-    // Promise obejmuje też synchroniczne błędy generatora mocka wspólną obsługą.
-    void Promise.resolve()
-      .then(() =>
-        MOCK_SNAPSHOT_COUNT === null
-          ? getPortfolioSnapshots(portfolio.walletId)
-          : createRandomPortfolioSnapshots(
-              portfolio.walletId,
-              MOCK_SNAPSHOT_COUNT,
-            ),
-      )
-      .then((result) => {
-        if (active) setSnapshots(result);
-      })
-      .catch((error: unknown) => {
+    const loadSnapshots = async () => {
+      try {
+        const result =
+          MOCK_SNAPSHOT_COUNT === null
+            ? await getPortfolioSnapshots(portfolio.walletId)
+            : await createRandomPortfolioSnapshots(
+                portfolio.walletId,
+                MOCK_SNAPSHOT_COUNT,
+              );
+
+        if (active) {
+          setSnapshotLoadResult({ portfolio, snapshots: result, failed: false });
+        }
+      } catch (error: unknown) {
         console.error("Nie udało się wczytać historii wartości portfela:", error);
-        if (active) setLoadFailed(true);
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
+        if (active) {
+          setSnapshotLoadResult({ portfolio, snapshots: [], failed: true });
+        }
+      }
+    };
+
+    void loadSnapshots();
 
     return () => {
       active = false;
