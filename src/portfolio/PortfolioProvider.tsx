@@ -18,6 +18,7 @@ import {
 import { getBondAccruedUnitValue, getTreasuryBond } from "../bonds";
 import { convertCurrency, currencySymbol } from "../currency";
 import {
+  createDailySnapshots,
   createTransaction,
   getCategories,
   getPositions,
@@ -448,6 +449,24 @@ export function PortfolioProvider({ children }: PropsWithChildren) {
             pendingOrders,
           };
         });
+
+        if (requestId.current === currentRequest) {
+          try {
+            await createDailySnapshots(
+              userId,
+              next.map((portfolio) => ({
+                wallet_id: portfolio.walletId,
+                cash_balance: portfolio.cashBalance,
+                assets_value: portfolio.assetsValue,
+              })),
+            );
+          } catch (error) {
+            console.error(
+              "Nie udało się zapisać dziennych snapshotów portfeli:",
+              error,
+            );
+          }
+        }
 
         if (requestId.current === currentRequest) {
           setPortfolios(next);

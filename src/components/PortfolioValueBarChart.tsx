@@ -1,0 +1,396 @@
+import { useEffect, useMemo, useState } from "react";
+import { Pressable, StyleSheet, Text, View } from "react-native";
+import {
+  getPortfolioSnapshots,
+  type PortfolioSnapshot,
+} from "../database/database";
+import { useDisplayCurrency } from "../displayCurrency";
+import type { Portfolio } from "../portfolio/types";
+import {
+  createRandomPortfolioSnapshots,
+  getPortfolioSnapshotPoints,
+  getSnapshotRangeForCount,
+} from "../portfolio/portfolioSnapshotChart";
+import { useTheme } from "../theme";
+
+// Stała określająca jeden dzień w milisekundach.
+const DAY_MS = 86_400_000;
+/**
+ * Tymczasowy przełącznik podglądu: liczba generuje wskazaną liczbę mockowych
+ * snapshotów, a `null` przywraca dane pobierane z bazy.
+ */
+const MOCK_SNAPSHOT_COUNT: number | null = 15;
+
+/** Właściwości wykresu historii wartości portfela. */
+interface PortfolioValueBarChartProps {
+  portfolio: Portfolio;
+}
+
+/**
+ * Pokazuje łączną wartość portfela w kolejnych snapshotach i pozwala wybrać
+ * punkt historii do odczytu dokładnej wartości.
+ */
+export function PortfolioValueBarChart({
+  portfolio,
+}: PortfolioValueBarChartProps) {
+  const { colors } = useTheme();
+  const display = useDisplayCurrency();
+  const [snapshots, setSnapshots] = useState<PortfolioSnapshot[]>([]);
+  const [selectedDate, setSelectedDate] = useState<number | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    setLoadFailed(false);
+
+    // Promise obejmuje też synchroniczne błędy generatora mocka wspólną obsługą.
+    void Promise.resolve()
+      .then(() =>
+        MOCK_SNAPSHOT_COUNT === null
+          ? getPortfolioSnapshots(portfolio.walletId)
+          : createRandomPortfolioSnapshots(
+              portfolio.walletId,
+              MOCK_SNAPSHOT_COUNT,
+            ),
+      )
+      .then((result) => {
+        if (active) setSnapshots(result);
+      })
+      .catch((error: unknown) => {
+        console.error("Nie udało się wczytać historii wartości portfela:", error);
+        if (active) setLoadFailed(true);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [portfolio]);
+
+  // Zakres wykresu skaluje się automatycznie do liczby dostępnych snapshotów.
+  const range = getSnapshotRangeForCount(snapshots.length);
+  const points = useMemo(
+    () => getPortfolioSnapshotPoints(snapshots, range),
+    [snapshots, range],
+  );
+  // Wartości są przeliczane na walutę wyświetlaną, bez zmiany danych źródłowych.
+  const displayedPoints = useMemo(
+    () =>
+      points.map((point) => ({
+        ...point,
+        displayedValue: display.convertForDisplay(
+          point.value,
+          portfolio.currency,
+        ),
+      })),
+    [display, points, portfolio.currency],
+  );
+
+  const lastIndex = displayedPoints.length - 1;
+  const activeIndex =
+    selectedDate === null
+      ? lastIndex
+      : displayedPoints.findIndex((point) => point.snapshotDate === selectedDate);
+  const selectedPoint =
+    activeIndex >= 0 ? displayedPoints[activeIndex] : displayedPoints[lastIndex];
+  const values = displayedPoints.map((point) => point.displayedValue);
+  const minValue = values.length ? Math.min(...values) : 0;
+  const maxValue = values.length ? Math.max(...values) : 0;
+  const valueSpan = maxValue - minValue;
+  const firstValue = displayedPoints[0]?.displayedValue ?? 0;
+  const lastValue = displayedPoints[lastIndex]?.displayedValue ?? 0;
+  // To różnica wartości na początku i końcu zakresu, bez korekty o wpłaty i wypłaty.
+  const change = lastValue - firstValue;
+  const changeColor = change >= 0 ? colors.positive : colors.negative;
+  const currencySymbol = display.displaySymbol(portfolio.currency);
+
+  if (loading) {
+    return (
+      <View style={styles.stateContainer}>
+        <Text style={[styles.stateText, { color: colors.textMuted }]}>
+          Ładowanie historii...
+        </Text>
+      </View>
+    );
+  }
+
+  if (loadFailed || displayedPoints.length === 0) {
+    return (
+      <View style={styles.stateContainer}>
+        <Text style={[styles.stateText, { color: colors.textMuted }]}>
+          {loadFailed
+            ? "Nie udało się wczytać historii wartości."
+            : "Historia wartości pojawi się po zapisaniu pierwszego snapshotu."}
+        </Text>
+      </View>
+    );
+  }
+
+  return (
+    <View style={styles.container}>
+      {displayedPoints.length > 1 && (
+        <Text style={[styles.change, { color: changeColor }]}>
+          {formatSignedMoney(change, currencySymbol)}
+        </Text>
+      )}
+
+      <View style={styles.chart}>
+        <View style={styles.axisLabels}>
+          <Text style={[styles.axisLabel, { color: colors.textMuted }]}>
+            {formatCompactMoney(maxValue, currencySymbol)}
+          </Text>
+          <Text style={[styles.axisLabel, { color: colors.textMuted }]}>
+            {formatCompactMoney(minValue, currencySymbol)}
+          </Text>
+        </View>
+
+        <View style={styles.plot}>
+          <View
+            style={[
+              styles.gridLine,
+              styles.gridLineTop,
+              { backgroundColor: colors.textMuted, opacity: 0.2 },
+            ]}
+          />
+          <View
+            style={[
+              styles.gridLine,
+              styles.gridLineMiddle,
+              { backgroundColor: colors.textMuted, opacity: 0.14 },
+            ]}
+          />
+          <View
+            style={[
+              styles.gridLine,
+              styles.gridLineBottom,
+              { backgroundColor: colors.textMuted, opacity: 0.2 },
+            ]}
+          />
+
+          <View style={styles.bars}>
+            {displayedPoints.map((point, index) => {
+              const normalized =
+                valueSpan === 0
+                  ? 0.55
+                  : (point.displayedValue - minValue) / valueSpan;
+              const barHeight = 12 + normalized * 88;
+              const selected = point.snapshotDate === selectedPoint?.snapshotDate;
+
+              return (
+                <Pressable
+                  key={point.snapshotDate}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${formatSnapshotDate(point.snapshotDate)}, ${display.formatMoneyForDisplay(
+                    points[index].value,
+                    portfolio.currency,
+                  )}`}
+                  accessibilityState={{ selected }}
+                  onPress={() => setSelectedDate(point.snapshotDate)}
+                  style={styles.barSlot}
+                >
+                  <View
+                    style={[
+                      styles.bar,
+                      {
+                        height: barHeight,
+                        backgroundColor: changeColor,
+                        opacity: selected ? 1 : 0.55,
+                      },
+                    ]}
+                  />
+                </Pressable>
+              );
+            })}
+          </View>
+        </View>
+      </View>
+
+      <View style={styles.dateLabels}>
+        <Text style={[styles.dateLabel, { color: colors.textMuted }]}>
+          {formatSnapshotDate(displayedPoints[0].snapshotDate)}
+        </Text>
+        <Text style={[styles.dateLabel, { color: colors.textMuted }]}>
+          {formatSnapshotDate(displayedPoints[lastIndex].snapshotDate)}
+        </Text>
+      </View>
+
+      {selectedPoint && (
+        <View
+          style={[
+            styles.selectedPoint,
+            {
+              backgroundColor: colors.surfaceGlass,
+              borderColor: changeColor,
+              borderWidth: 1,
+            },
+          ]}
+        >
+          <Text style={[styles.selectedDate, { color: colors.textMuted }]}>
+            {formatSnapshotDate(selectedPoint.snapshotDate, true)}
+          </Text>
+          <Text style={[styles.selectedValue, { color: colors.text }]}>
+            {display.formatMoneyForDisplay(
+              points[activeIndex >= 0 ? activeIndex : lastIndex].value,
+              portfolio.currency,
+            )}
+          </Text>
+        </View>
+      )}
+
+      {displayedPoints.length === 1 && (
+        <Text style={[styles.firstSnapshotHint, { color: colors.textMuted }]}>
+          Kolejne dni pojawią się na wykresie wraz z nowymi snapshotami.
+        </Text>
+      )}
+    </View>
+  );
+}
+
+function formatCompactMoney(value: number, currencySymbol: string): string {
+  const absoluteValue = Math.abs(value);
+  const divisor = absoluteValue >= 1_000_000 ? 1_000_000 : absoluteValue >= 1_000 ? 1_000 : 1;
+  const suffix =
+    divisor === 1_000_000 ? " mln" : divisor === 1_000 ? " tys." : "";
+  const formatted = (value / divisor).toLocaleString("pl-PL", {
+    maximumFractionDigits: divisor === 1 ? 0 : 1,
+  });
+
+  return `${formatted}\n${suffix} ${currencySymbol}`.trim();
+}
+
+function formatSignedMoney(value: number, currencySymbol: string): string {
+  const sign = value > 0 ? "+" : value < 0 ? "−" : "";
+  const formatted = Math.abs(value).toLocaleString("pl-PL", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+
+  return `${sign}${formatted} ${currencySymbol}`.trim();
+}
+
+function formatSnapshotDate(snapshotDate: number, includeYear = false): string {
+  return new Date(snapshotDate * DAY_MS).toLocaleDateString("pl-PL", {
+    day: "numeric",
+    month: "short",
+    ...(includeYear ? { year: "numeric" } : {}),
+    timeZone: "UTC",
+  });
+}
+
+const styles = StyleSheet.create({
+  container: {
+    
+    borderRadius: 12,
+    marginTop: 0,
+    padding: 8,
+  },
+  change: {
+    alignSelf: "flex-end",
+    fontSize: 12,
+    fontWeight: "700",
+    fontVariant: ["tabular-nums"],
+    marginBottom: 4,
+  },
+  chart: {
+    flexDirection: "row",
+    height: 116,
+    marginTop: 0,
+  },
+  axisLabels: {
+    justifyContent: "space-between",
+    paddingBottom: 8,
+    paddingRight: 8,
+    paddingTop: 0,
+    width: 40,
+  },
+  axisLabel: {
+    fontSize: 9,
+    fontVariant: ["tabular-nums"],
+  },
+  plot: {
+    flex: 1,
+    height: 104,
+    justifyContent: "flex-end",
+    position: "relative",
+  },
+  gridLine: {
+    height: StyleSheet.hairlineWidth,
+    left: 0,
+    position: "absolute",
+    right: 0,
+  },
+  gridLineTop: {
+    top: 0,
+  },
+  gridLineMiddle: {
+    top: "50%",
+  },
+  gridLineBottom: {
+    bottom: 0,
+  },
+  bars: {
+    alignItems: "flex-end",
+    flexDirection: "row",
+    gap: 3,
+    height: "100%",
+    justifyContent: "space-between",
+  },
+  barSlot: {
+    alignItems: "center",
+    flex: 1,
+    height: "100%",
+    justifyContent: "flex-end",
+  },
+  bar: {
+    borderTopLeftRadius: 4,
+    borderTopRightRadius: 4,
+    minWidth: 3,
+    width: "72%",
+  },
+  dateLabels: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    marginLeft: 40,
+    marginBottom: 2,
+  },
+  dateLabel: {
+    fontSize: 10,
+  },
+  selectedPoint: {
+    alignItems: "center",
+    borderRadius: 9,
+    flexDirection: "row",
+    justifyContent: "space-between",
+    marginTop: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+  
+  },
+  selectedDate: {
+    fontSize: 11,
+  },
+  selectedValue: {
+    fontSize: 12,
+    fontWeight: "700",
+    fontVariant: ["tabular-nums"],
+  },
+  stateContainer: {
+    backgroundColor: "rgba(128, 128, 128, 0.1)",
+    borderRadius: 12,
+    marginTop: 5,
+    padding: 8,
+  },
+  stateText: {
+    fontSize: 12,
+    textAlign: "center",
+  },
+  firstSnapshotHint: {
+    fontSize: 11,
+    marginTop: 8,
+    textAlign: "center",
+  },
+});

@@ -236,7 +236,7 @@ export interface PortfolioSnapshot {
   /** Portfel. */
   wallet_id: number;
   /** Numer dnia od 1970-01-01 (UTC); w bazie zapisany jako liczba całkowita. */
-  snapshot_date: string;
+  snapshot_date: number;
   /** Wolna gotówka w danym dniu. */
   cash_balance: number;
   /** Rynkowa wartość wszystkich aktywów w danym dniu. */
@@ -2351,6 +2351,7 @@ function getCurrentDayNumber(): number {
  * Zapisuje migawkę wartości portfela dla bieżącego dnia.
  *
  * Jeśli migawka z dzisiaj już istnieje, jest nadpisywana (jedna na portfel i dzień).
+ * Zapis jest pojedynczym atomowym UPSERT-em i nie otwiera własnej transakcji.
  *
  * @param input Wartości portfela.
  * @returns Zapisana migawka.
@@ -2371,32 +2372,25 @@ export async function createPortfolioSnapshot(
   const snapshotDate = getCurrentDayNumber();
   const database = await getReadyDatabase();
 
-  await database.withTransactionAsync(async () => {
-    const wallet = await database.getFirstAsync<{ id: number }>(
-      `SELECT id
-       FROM wallet
-       WHERE id = ?`,
-      input.wallet_id,
-    );
+  const result = await database.runAsync(
+    `INSERT INTO portfolio_snapshots
+     (wallet_id, snapshot_date, cash_balance, assets_value)
+     SELECT id, ?, ?, ?
+     FROM wallet
+     WHERE id = ?
+     ON CONFLICT(wallet_id, snapshot_date)
+     DO UPDATE SET
+       cash_balance = excluded.cash_balance,
+       assets_value = excluded.assets_value`,
+    snapshotDate,
+    cashBalance,
+    assetsValue,
+    input.wallet_id,
+  );
 
-    if (!wallet) {
-      throw new Error("Nie znaleziono portfela");
-    }
-
-    await database.runAsync(
-      `INSERT INTO portfolio_snapshots
-       (wallet_id, snapshot_date, cash_balance, assets_value)
-       VALUES (?, ?, ?, ?)
-       ON CONFLICT(wallet_id, snapshot_date)
-       DO UPDATE SET
-         cash_balance = excluded.cash_balance,
-         assets_value = excluded.assets_value`,
-      input.wallet_id,
-      snapshotDate,
-      cashBalance,
-      assetsValue,
-    );
-  });
+  if (result.changes === 0) {
+    throw new Error("Nie znaleziono portfela");
+  }
 
   const snapshot = await database.getFirstAsync<PortfolioSnapshot>(
     `SELECT *

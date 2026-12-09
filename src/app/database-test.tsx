@@ -1007,6 +1007,30 @@ export default function DatabaseTestScreen() {
         },
       ],
       [
+        "Zapis dziennych snapshotów w otwartej transakcji",
+        async () => {
+          const database = await getDatabase();
+          const wallets = await getWallets(userId);
+
+          await database.withTransactionAsync(async () => {
+            const snapshots = await createDailySnapshots(
+              userId,
+              wallets.map((wallet) => ({
+                wallet_id: wallet.id,
+                cash_balance: 925,
+                assets_value: 175,
+              })),
+            );
+
+            assertEqual(
+              snapshots.length,
+              wallets.length,
+              "Nie zapisano wszystkich snapshotów w aktywnej transakcji",
+            );
+          });
+        },
+      ],
+      [
         "Aktualizacja snapshotu tego samego dnia",
         async () => {
           const snapshot = await createPortfolioSnapshot({
