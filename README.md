@@ -74,9 +74,10 @@ Warto zwrócić uwagę, że w porównaniu do innych narzędzi tego rodzaju, dedy
 
 ### 2.9 Wykorzystanie LLM
 
-W trakcie tworzenia aplikacji wykorzystano różne rodzaje narzędzi sztucznej intelignecji nie tylko w celu tworzenia kodu. Znaczną rolę w procesie tworzenia aplikacji odegrała sztuczna inteligencja w zakresie poznawania możliwych rozwiązań napotkanych problemów, ich głębszej analizy i źródła ich występowania, a także analizy otrzymywanych błędów z ESLint czy Expo.  
+W trakcie tworzenia aplikacji wykorzystano różne rodzaje narzędzi sztucznej intelignecji nie tylko w celu tworzenia kodu. Znaczną rolę w procesie tworzenia aplikacji odegrała sztuczna inteligencja w zakresie poznawania możliwych rozwiązań napotkanych problemów, ich głębszej analizy i źródeł występowania, a także analizy otrzymywanych błędów z ESLint czy Expo.  
 Ważną rolę AI odegrała również w przypadku wcielania w życie wizji designu aplikacji, przez co proces twórczy mógł być popchany szybką realizacją oczekiwanej (albo i nie) wizji programisty. Narzędzia sztucznej inteligencji pomogły również w poznawaniu nowych narzędzi i nienzancyh dotąd rozwiaząń, pomoc w ich implementacji w kodzie, a także wyjaśnianiu działania poszczególnych funkcji bilbiotek i frameworków.  
-Zdecydowanie największą rolę w projekcie AI odegrałao w ramach przygotowania technicznego opisania kodu w postaci komentarzy i przykładów, dzięki czemu projek tworzony przez zespół posidada jednolitą i konsekwentną strukturę dokumentacji technicznej oraz testów jednostkowych.
+Zdecydowanie największą rolę w projekcie AI odegrałao w ramach przygotowania technicznego opisania kodu w postaci komentarzy i przykładów, dzięki czemu projek tworzony przez zespół posidada jednolitą i konsekwentną strukturę dokumentacji technicznej oraz testów jednostkowych.  
+W procesie tworzenia aplikacji wykorzystanie AI odegrało również istotną rolę w zakresie tworzenia i poprawnia kodu zarówno w TypeScript, jak i JavaScript i inne.
 
 ## 3. Opis funkcjonalności aplikacji
 
