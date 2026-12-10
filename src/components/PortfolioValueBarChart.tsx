@@ -366,7 +366,7 @@ const styles = StyleSheet.create({
   },
   chart: {
     flexDirection: "row",
-    height: 116,
+    height: 140,
     marginTop: 0,
   },
   axisLabels: {
@@ -382,7 +382,7 @@ const styles = StyleSheet.create({
   },
   plot: {
     flex: 1,
-    height: 104,
+    height: 140,
     justifyContent: "flex-end",
     position: "relative",
   },
