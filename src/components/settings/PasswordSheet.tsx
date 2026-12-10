@@ -16,6 +16,7 @@ import {
   type TextInputInstance,
 } from "react-native";
 import {
+  clearPassword,
   hasPassword,
   setPassword,
   verifyPassword,
@@ -35,6 +36,7 @@ type PasswordSheetProps = {
   onClose: () => void;
   /** Wywoływane po zapisaniu hasła. */
   onSaved?: () => void;
+  onRemoved?: () => void;
 };
 
 /**
@@ -124,8 +126,9 @@ export function PasswordSheet({
   userId,
   onClose,
   onSaved,
+  onRemoved,
 }: PasswordSheetProps) {
-  const { colors } = useTheme();
+  const { colors, biometricEnabled, setBiometricEnabled } = useTheme();
   const [checking, setChecking] = useState(true);
   const [configured, setConfigured] = useState(false);
   const [currentPassword, setCurrentPassword] = useState("");
@@ -198,6 +201,48 @@ export function PasswordSheet({
       notify({
         variant: "error",
         title: "Nie udało się zapisać hasła",
+        category: NOTIFICATION_GROUPS.account,
+        message: "Spróbuj ponownie za chwilę.",
+      });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const remove = async () => {
+    setSaving(true);
+    try {
+      const valid = await verifyPassword(userId, currentPassword);
+      if (!valid) {
+        notify({
+          variant: "error",
+          title: "Nieprawidłowe hasło",
+          category: NOTIFICATION_GROUPS.account,
+          message: "Obecne hasło nie jest poprawne. Spróbuj ponownie.",
+        });
+        return;
+      }
+
+      const hadBiometrics = biometricEnabled;
+      await clearPassword(userId);
+      if (hadBiometrics) {
+        await setBiometricEnabled(false);
+      }
+
+      notify({
+        variant: "success",
+        title: "Hasło usunięte",
+        category: NOTIFICATION_GROUPS.account,
+        message: hadBiometrics
+          ? "Usunięto hasło i wyłączono logowanie biometryczne."
+          : "Od teraz logowanie na to konto nie wymaga hasła.",
+      });
+      onRemoved?.();
+      onClose();
+    } catch {
+      notify({
+        variant: "error",
+        title: "Nie udało się usunąć hasła",
         category: NOTIFICATION_GROUPS.account,
         message: "Spróbuj ponownie za chwilę.",
       });
@@ -289,6 +334,29 @@ export function PasswordSheet({
               </>
             )}
           </Pressable>
+
+          {configured ? (
+            <Pressable
+              onPress={remove}
+              disabled={saving}
+              style={({ pressed }) => [
+                styles.removeButton,
+                {
+                  borderColor: colors.negative,
+                  opacity: saving ? 0.6 : pressed ? 0.75 : 1,
+                },
+              ]}
+            >
+              <Ionicons
+                name="trash-outline"
+                size={18}
+                color={colors.negative}
+              />
+              <Text style={[styles.removeText, { color: colors.negative }]}>
+                Usuń hasło
+              </Text>
+            </Pressable>
+          ) : null}
         </>
       )}
     </SettingsSheet>
@@ -335,4 +403,15 @@ const styles = StyleSheet.create({
     marginTop: 8,
   },
   saveText: { color: "#ffffff", fontSize: 14, fontWeight: "800" },
+  removeButton: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    height: 46,
+    borderRadius: 14,
+    borderWidth: 1,
+    marginTop: 10,
+  },
+  removeText: { fontSize: 14, fontWeight: "700" },
 });

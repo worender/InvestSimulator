@@ -11,7 +11,7 @@
 
 import { Stack } from "expo-router";
 import { StatusBar } from "expo-status-bar";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { preloadMarketData } from "../api/marketService";
@@ -38,7 +38,9 @@ import "../webIsolation";
 function AppStack() {
   const {
     mode,
+    colors,
     loggedIn,
+    authReady,
     fontSizePreference,
     activeAccount,
     accountLoadingPromises,
@@ -46,11 +48,29 @@ function AppStack() {
   } = useTheme();
   const [loadingPromises, setLoadingPromises] = useState<
     readonly Promise<unknown>[]
-  >(() => (loggedIn ? [preloadMarketData()] : []));
+  >([]);
+  const hasPreloadedRef = useRef(false);
+
+  useEffect(() => {
+    if (authReady && loggedIn && !hasPreloadedRef.current) {
+      hasPreloadedRef.current = true;
+      setLoadingPromises([preloadMarketData()]);
+    }
+  }, [authReady, loggedIn]);
 
   const finishLoading = useCallback(() => {
     setLoadingPromises([]);
   }, []);
+
+  if (!authReady) {
+    return (
+      <>
+        <StatusBar style={mode === "dark" ? "light" : "dark"} />
+        <WebGlobalStyles />
+        <View style={{ flex: 1, backgroundColor: colors.background }} />
+      </>
+    );
+  }
 
   return (
     <>

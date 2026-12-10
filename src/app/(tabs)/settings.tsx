@@ -256,8 +256,23 @@ export default function SettingsScreen() {
   };
 
   const toggleBiometrics = async (enabled: boolean) => {
+    if (Platform.OS === "web") return;
     if (!enabled) {
       await setBiometricEnabled(false);
+      return;
+    }
+
+    if (!activeAccount) return;
+    const configured = await hasPassword(activeAccount.id);
+    if (!configured) {
+      notify({
+        variant: "warning",
+        title: "Najpierw ustaw hasło",
+        category: NOTIFICATION_GROUPS.account,
+        message:
+          "Logowanie biometryczne wymaga ustawionego hasła do konta.",
+      });
+      setPasswordOpen(true);
       return;
     }
 
@@ -546,27 +561,32 @@ export default function SettingsScreen() {
                 onPress={() => {
                   void changeAvatar();
                 }}
+                last={Platform.OS === "web"}
               />
 
-              <SettingsRow
-                icon="finger-print-outline"
-                title="Logowanie biometrią"
-                subtitle={
-                  biometricEnabled
-                    ? "Odcisk palca lub rozpoznawanie twarzy"
-                    : "Włącz szybsze logowanie bez hasła"
-                }
-                right={
-                  <SettingsToggle
-                    value={biometricEnabled}
-                    onChange={(value) => {
-                      void toggleBiometrics(value);
-                    }}
-                    accessibilityLabel="Logowanie biometrią"
-                  />
-                }
-                last
-              />
+              {Platform.OS !== "web" ? (
+                <SettingsRow
+                  icon="finger-print-outline"
+                  title="Logowanie biometrią"
+                  subtitle={
+                    !passwordConfigured
+                      ? "Wymaga ustawienia hasła do konta"
+                      : biometricEnabled
+                        ? "Odcisk palca lub rozpoznawanie twarzy"
+                        : "Włącz szybsze logowanie"
+                  }
+                  right={
+                    <SettingsToggle
+                      value={biometricEnabled}
+                      onChange={(value) => {
+                        void toggleBiometrics(value);
+                      }}
+                      accessibilityLabel="Logowanie biometrią"
+                    />
+                  }
+                  last
+                />
+              ) : null}
             </SettingsCategory>
           </View>
 
@@ -905,6 +925,7 @@ export default function SettingsScreen() {
           userId={activeAccount.id}
           onClose={() => setPasswordOpen(false)}
           onSaved={() => setPasswordConfigured(true)}
+          onRemoved={() => setPasswordConfigured(false)}
         />
       ) : null}
 

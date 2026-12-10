@@ -6,9 +6,10 @@
 
 import Ionicons from "@expo/vector-icons/Ionicons";
 import * as LocalAuthentication from "expo-local-authentication";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  Alert,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -17,8 +18,10 @@ import {
   Text,
   TextInput,
   View,
+  type TextInputInstance,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { getSettings } from "../../database/database";
 import { hasPassword, verifyPassword } from "../../database/passwords";
 import { useTheme } from "../../theme";
 import { AccountAvatar } from "./AccountAvatar";
@@ -38,7 +41,6 @@ export function LoginScreen() {
     colors,
     accounts,
     activeAccount,
-    biometricEnabled,
     switchAccount,
     login,
   } = useTheme();
@@ -47,34 +49,53 @@ export function LoginScreen() {
     () => activeAccount?.id ?? accounts[0]?.id ?? 1,
   );
   const [protectedAccount, setProtectedAccount] = useState(false);
+  const [accountBiometricEnabled, setAccountBiometricEnabled] = useState(false);
+  const [checkedAccountId, setCheckedAccountId] = useState<number | null>(null);
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const passwordInputRef = useRef<TextInputInstance | null>(null);
+  const autoPromptedAccountRef = useRef<number | null>(null);
+  const biometricInFlightRef = useRef(false);
 
   const selectedAccount =
     accounts.find((account) => account.id === selectedId) ?? accounts[0];
+  const checkingAccount =
+    Boolean(selectedAccount) && checkedAccountId !== selectedAccount?.id;
 
   useEffect(() => {
     let active = true;
     if (!selectedAccount) return;
-    hasPassword(selectedAccount.id).then((value) => {
-      if (active) setProtectedAccount(value);
-    });
+    Promise.all([
+      hasPassword(selectedAccount.id),
+      getSettings(selectedAccount.id),
+    ])
+      .then(([hasPass, settings]) => {
+        if (!active) return;
+        setProtectedAccount(hasPass);
+        setAccountBiometricEnabled(
+          Platform.OS !== "web" && hasPass && settings?.biometric_enabled === 1,
+        );
+        setCheckedAccountId(selectedAccount.id);
+      })
+      .catch(() => {
+        if (active) setCheckedAccountId(selectedAccount.id);
+      });
     return () => {
       active = false;
     };
   }, [selectedAccount]);
 
-  const finishLogin = async () => {
+  const finishLogin = useCallback(async () => {
     if (!selectedAccount) return;
     if (selectedAccount.id !== activeAccount?.id) {
       await switchAccount(selectedAccount.id);
     }
     await login();
-  };
+  }, [selectedAccount, activeAccount?.id, switchAccount, login]);
 
   const signIn = async () => {
-    if (!selectedAccount) return;
+    if (!selectedAccount || checkingAccount) return;
     setLoading(true);
     setError(null);
 
@@ -92,34 +113,100 @@ export function LoginScreen() {
     }
   };
 
-  const signInWithBiometrics = async () => {
-    if (!selectedAccount) return;
-    setLoading(true);
-    setError(null);
-
-    try {
-      const available = await LocalAuthentication.hasHardwareAsync();
-      const enrolled = await LocalAuthentication.isEnrolledAsync();
-      if (!available || !enrolled) {
-        setError("Biometria nie jest dostępna na tym urządzeniu.");
+  const signInWithBiometrics = useCallback(
+    async (automatic = false) => {
+      if (
+        Platform.OS === "web" ||
+        !selectedAccount ||
+        !protectedAccount ||
+        !accountBiometricEnabled ||
+        biometricInFlightRef.current
+      ) {
         return;
       }
+      biometricInFlightRef.current = true;
+      setLoading(true);
+      setError(null);
 
-      const result = await LocalAuthentication.authenticateAsync({
-        promptMessage: "Zaloguj się do InvestSimulator",
-        cancelLabel: "Anuluj",
-      });
+      try {
+        const available = await LocalAuthentication.hasHardwareAsync();
+        const enrolled = await LocalAuthentication.isEnrolledAsync();
+        if (!available || !enrolled) {
+          if (!automatic) {
+            setError("Biometria nie jest dostępna na tym urządzeniu.");
+          }
+          return;
+        }
 
-      if (!result.success) {
-        setError("Nie udało się potwierdzić tożsamości.");
-        return;
+        const result = await LocalAuthentication.authenticateAsync({
+          promptMessage: "Zaloguj się do InvestSimulator",
+          cancelLabel: "Anuluj",
+          fallbackLabel: "Podaj hasło",
+        });
+
+        if (result.success) {
+          await finishLogin();
+          return;
+        }
+
+        if (result.error === "user_fallback") {
+          passwordInputRef.current?.focus();
+          return;
+        }
+
+        Alert.alert(
+          "Logowanie biometryczne nie powiodło się",
+          "Nie udało się potwierdzić tożsamości. Możesz spróbować ponownie lub podać hasło.",
+          [
+            {
+              text: "Spróbuj ponownie",
+              onPress: () => {
+                void signInWithBiometrics(false);
+              },
+            },
+            {
+              text: "Podaj hasło",
+              style: "cancel",
+              onPress: () => {
+                passwordInputRef.current?.focus();
+              },
+            },
+          ],
+        );
+      } finally {
+        biometricInFlightRef.current = false;
+        setLoading(false);
       }
+    },
+    [
+      selectedAccount,
+      protectedAccount,
+      accountBiometricEnabled,
+      finishLogin,
+    ],
+  );
 
-      await finishLogin();
-    } finally {
-      setLoading(false);
+  useEffect(() => {
+    if (
+      checkingAccount ||
+      !selectedAccount ||
+      !protectedAccount ||
+      !accountBiometricEnabled
+    ) {
+      return;
     }
-  };
+    if (autoPromptedAccountRef.current === selectedAccount.id) {
+      return;
+    }
+    autoPromptedAccountRef.current = selectedAccount.id;
+    void signInWithBiometrics(true);
+  }, [
+    checkingAccount,
+    selectedAccount,
+    protectedAccount,
+    accountBiometricEnabled,
+    signInWithBiometrics,
+  ]);
 
   if (!selectedAccount) {
     return (
@@ -231,6 +318,7 @@ export function LoginScreen() {
               color={colors.accent}
             />
             <TextInput
+              ref={passwordInputRef}
               value={password}
               onChangeText={setPassword}
               placeholder="Hasło do konta"
@@ -250,12 +338,12 @@ export function LoginScreen() {
 
         <Pressable
           onPress={signIn}
-          disabled={loading}
+          disabled={loading || checkingAccount}
           style={({ pressed }) => [
             styles.primaryButton,
             {
               backgroundColor: colors.accent,
-              opacity: loading ? 0.6 : pressed ? 0.8 : 1,
+              opacity: loading || checkingAccount ? 0.6 : pressed ? 0.8 : 1,
             },
           ]}
         >
@@ -275,10 +363,12 @@ export function LoginScreen() {
           )}
         </Pressable>
 
-        {biometricEnabled ? (
+        {accountBiometricEnabled ? (
           <Pressable
-            onPress={signInWithBiometrics}
-            disabled={loading}
+            onPress={() => {
+              void signInWithBiometrics(false);
+            }}
+            disabled={loading || checkingAccount}
             style={({ pressed }) => [
               styles.biometricButton,
               {
