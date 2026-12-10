@@ -42,6 +42,7 @@
         "expo-image-picker",
         {
           "photosPermission": "InvestSimulator potrzebuje dostępu do zdjęć, aby ustawić zdjęcie profilowe.",
+          "cameraPermission": "InvestSimulator potrzebuje dostępu do aparatu, aby zrobić zdjęcie profilowe.",
           "microphonePermission": false
         }
       ],

@@ -68,6 +68,8 @@ describe("validateAvatarUrl", () => {
     "http://example.com/avatar.png",
     "file:///avatar.png",
     "content://media/avatar",
+    "blob:http://localhost:8081/1234-5678",
+    "data:image/png;base64,iVBORw0KGgo=",
   ])("akceptuje poprawny URL: %s", (value) => {
     expect(validateAvatarUrl(value)).toBe(value);
   });
@@ -77,6 +79,7 @@ describe("validateAvatarUrl", () => {
     "not-a-url",
     "javascript:alert(1)",
     "data:text/html,<script>alert(1)</script>",
+    "data:image/svg+xml;base64,PHN2Zz4=",
     "https://example.com/' OR '1'='1",
   ])("odrzuca niepoprawny lub niebezpieczny URL: %s", (value) => {
     expect(() => validateAvatarUrl(value)).toThrow();

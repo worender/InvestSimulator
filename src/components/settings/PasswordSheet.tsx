@@ -264,26 +264,26 @@ export function PasswordSheet({
         </View>
       ) : (
         <>
-          <View
-            style={[
-              styles.infoBox,
-              {
-                backgroundColor: colors.accentGlass,
-                borderColor: colors.borderGlass,
-              },
-            ]}
-          >
-            <Ionicons
-              name="shield-checkmark-outline"
-              size={20}
-              color={colors.accent}
-            />
-            <Text style={[styles.infoText, { color: colors.text }]}>
-              {configured
-                ? "Aby ustawić nowe hasło, potwierdź najpierw obecne."
-                : "Hasło zabezpieczy dostęp do Twojego konta i ustawień."}
-            </Text>
-          </View>
+          {!configured ? (
+            <View
+              style={[
+                styles.infoBox,
+                {
+                  backgroundColor: colors.accentGlass,
+                  borderColor: colors.borderGlass,
+                },
+              ]}
+            >
+              <Ionicons
+                name="shield-checkmark-outline"
+                size={20}
+                color={colors.accent}
+              />
+              <Text style={[styles.infoText, { color: colors.text }]}>
+                Hasło zabezpieczy dostęp do Twojego konta i ustawień.
+              </Text>
+            </View>
+          ) : null}
 
           {configured ? (
             <PasswordField

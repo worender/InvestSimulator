@@ -47,7 +47,6 @@ import { hasPassword } from "../../database/passwords";
 import { FALLBACK_RATES } from "../../displayCurrency";
 import { NOTIFICATION_GROUPS, notify } from "../../notificationBus";
 import { pickAvatar } from "../../settings/avatars";
-import { MAX_CUSTOM_ACCENTS } from "../../settings/color";
 import { NOTIFICATION_CATEGORY_OPTIONS } from "../../settings/notificationSettings";
 import {
   useTheme,
@@ -246,7 +245,9 @@ export default function SettingsScreen() {
     const avatarUri = await pickAvatar();
     if (!avatarUri) return;
 
-    await updateAccount({ avatar_uri: avatarUri });
+    const success = await updateAccount({ avatar_uri: avatarUri });
+    if (!success) return;
+
     notify({
       variant: "success",
       title: "Zdjęcie profilowe zmienione",
@@ -269,8 +270,7 @@ export default function SettingsScreen() {
         variant: "warning",
         title: "Najpierw ustaw hasło",
         category: NOTIFICATION_GROUPS.account,
-        message:
-          "Logowanie biometryczne wymaga ustawionego hasła do konta.",
+        message: "Logowanie biometryczne wymaga ustawionego hasła do konta.",
       });
       setPasswordOpen(true);
       return;
@@ -499,11 +499,6 @@ export default function SettingsScreen() {
                   setColorPickerTarget({ mode: "edit", custom })
                 }
               />
-              <Text style={[styles.swatchHint, { color: colors.textMuted }]}>
-                {customAccents.length >= MAX_CUSTOM_ACCENTS
-                  ? `Zapisano ${MAX_CUSTOM_ACCENTS} własne kolory. Możesz je edytować, wybierając ołówek.`
-                  : `Własne kolory: ${customAccents.length}/${MAX_CUSTOM_ACCENTS}. Zapisane kolory pojawiają się na końcu listy.`}
-              </Text>
             </View>
           </SettingsCategory>
 
@@ -1025,7 +1020,6 @@ const styles = StyleSheet.create({
   },
   swatchArea: {
     paddingTop: 12,
-    paddingBottom: 14,
     borderTopWidth: StyleSheet.hairlineWidth,
   },
   swatchHint: {
