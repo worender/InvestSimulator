@@ -16,6 +16,7 @@ import { StyleSheet, View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { preloadMarketData } from "../api/marketService";
 import { LoadingScreen } from "../components/LoadingScreen";
+import OfflineFeedbackComponent from "../components/OfflineFeedbackComponent";
 import { LoginScreen } from "../components/settings/LoginScreen";
 import { InteractionLockProvider } from "../interactionLock";
 import { NavigationVisibilityProvider } from "../navigationVisibility";
@@ -91,6 +92,7 @@ function AppStack() {
           />
         </View>
       )}
+      <OfflineFeedbackComponent />
     </>
   );
 }
