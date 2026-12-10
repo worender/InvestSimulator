@@ -19,9 +19,11 @@ const DAY_MS = 86_400_000;
  * Tymczasowy przełącznik podglądu: liczba generuje wskazaną liczbę mockowych
  * snapshotów, a `null` przywraca dane pobierane z bazy.
  */
-const MOCK_SNAPSHOT_COUNT: number | null = 15;
+const MOCK_SNAPSHOT_COUNT: number | null = null;
 
-/** Właściwości wykresu historii wartości portfela. */
+const EMPTY_SNAPSHOTS: PortfolioSnapshot[] = [];
+
+/** Właściwości wykresu historii zysku portfela. */
 interface PortfolioValueBarChartProps {
   portfolio: Portfolio;
 }
@@ -33,8 +35,7 @@ interface PortfolioSnapshotLoadResult {
 }
 
 /**
- * Pokazuje łączną wartość portfela w kolejnych snapshotach i pozwala wybrać
- * punkt historii do odczytu dokładnej wartości.
+ * Pokazuje łączny zysk/stratę portfela w kolejnych snapshotach.
  */
 export function PortfolioValueBarChart({
   portfolio,
@@ -46,7 +47,7 @@ export function PortfolioValueBarChart({
   const [selectedDate, setSelectedDate] = useState<number | null>(null);
   const currentLoadResult =
     snapshotLoadResult?.portfolio === portfolio ? snapshotLoadResult : null;
-  const snapshots = currentLoadResult?.snapshots ?? [];
+  const snapshots = currentLoadResult?.snapshots ?? EMPTY_SNAPSHOTS;
   const loading = currentLoadResult === null;
   const loadFailed = currentLoadResult?.failed ?? false;
 
@@ -58,7 +59,7 @@ export function PortfolioValueBarChart({
         const result =
           MOCK_SNAPSHOT_COUNT === null
             ? await getPortfolioSnapshots(portfolio.walletId)
-            : await createRandomPortfolioSnapshots(
+            : createRandomPortfolioSnapshots(
                 portfolio.walletId,
                 MOCK_SNAPSHOT_COUNT,
               );
@@ -101,6 +102,11 @@ export function PortfolioValueBarChart({
   );
 
   const lastIndex = displayedPoints.length - 1;
+  const hasFewerThanSevenPoints = displayedPoints.length < 7;
+  const barSlotCount = Math.max(7, displayedPoints.length);
+  const firstSlotDate = hasFewerThanSevenPoints
+    ? (displayedPoints[lastIndex]?.snapshotDate ?? 0) - barSlotCount + 1
+    : (displayedPoints[0]?.snapshotDate ?? 0);
   const activeIndex =
     selectedDate === null
       ? lastIndex
@@ -108,9 +114,10 @@ export function PortfolioValueBarChart({
   const selectedPoint =
     activeIndex >= 0 ? displayedPoints[activeIndex] : displayedPoints[lastIndex];
   const values = displayedPoints.map((point) => point.displayedValue);
-  const minValue = values.length ? Math.min(...values) : 0;
-  const maxValue = values.length ? Math.max(...values) : 0;
+  const minValue = values.length ? Math.min(0, ...values) : 0;
+  const maxValue = values.length ? Math.max(0, ...values) : 0;
   const valueSpan = maxValue - minValue;
+  const zeroRatio = valueSpan === 0 ? 1 : maxValue / valueSpan;
   const firstValue = displayedPoints[0]?.displayedValue ?? 0;
   const lastValue = displayedPoints[lastIndex]?.displayedValue ?? 0;
   // To różnica wartości na początku i końcu zakresu, bez korekty o wpłaty i wypłaty.
@@ -142,11 +149,11 @@ export function PortfolioValueBarChart({
 
   return (
     <View style={styles.container}>
-      {displayedPoints.length > 1 && (
+      {/* {displayedPoints.length > 1 && (
         <Text style={[styles.change, { color: changeColor }]}>
           {formatSignedMoney(change, currencySymbol)}
         </Text>
-      )}
+      )} */}
 
       <View style={styles.chart}>
         <View style={styles.axisLabels}>
@@ -180,14 +187,42 @@ export function PortfolioValueBarChart({
               { backgroundColor: colors.textMuted, opacity: 0.2 },
             ]}
           />
+          <View
+            style={[
+              styles.zeroLine,
+              {
+                top: `${zeroRatio * 100}%`,
+                backgroundColor: colors.textMuted,
+                opacity: 0.35,
+              },
+            ]}
+          />
 
           <View style={styles.bars}>
-            {displayedPoints.map((point, index) => {
-              const normalized =
-                valueSpan === 0
-                  ? 0.55
-                  : (point.displayedValue - minValue) / valueSpan;
-              const barHeight = 12 + normalized * 88;
+            {Array.from({ length: barSlotCount }, (_, index) => {
+              const slotDate = firstSlotDate + index;
+              const point = hasFewerThanSevenPoints
+                ? displayedPoints.find(
+                    (item) => item.snapshotDate === slotDate,
+                  )
+                : displayedPoints[index];
+              if (!point) {
+                return (
+                  <View
+                    key={`empty-slot-${slotDate}`}
+                    style={styles.barSlot}
+                  />
+                );
+              }
+
+              const isProfit = point.displayedValue >= 0;
+              const barHeight =
+                valueSpan === 0 || point.displayedValue === 0
+                  ? 0
+                  : Math.max(
+                      2,
+                      (Math.abs(point.displayedValue) / valueSpan) * 100,
+                    );
               const selected = point.snapshotDate === selectedPoint?.snapshotDate;
 
               return (
@@ -195,7 +230,7 @@ export function PortfolioValueBarChart({
                   key={point.snapshotDate}
                   accessibilityRole="button"
                   accessibilityLabel={`${formatSnapshotDate(point.snapshotDate)}, ${display.formatMoneyForDisplay(
-                    points[index].value,
+                    point.value,
                     portfolio.currency,
                   )}`}
                   accessibilityState={{ selected }}
@@ -207,7 +242,17 @@ export function PortfolioValueBarChart({
                       styles.bar,
                       {
                         height: barHeight,
-                        backgroundColor: changeColor,
+                        top: isProfit ? undefined : `${zeroRatio * 100}%`,
+                        bottom: isProfit
+                          ? `${(1 - zeroRatio) * 100}%`
+                          : undefined,
+                        borderTopLeftRadius: isProfit ? 4 : undefined,
+                        borderTopRightRadius: isProfit ? 4 : undefined,
+                        borderBottomLeftRadius: isProfit ? undefined : 4,
+                        borderBottomRightRadius: isProfit ? undefined : 4,
+                        backgroundColor: isProfit
+                          ? colors.positive
+                          : colors.negative,
                         opacity: selected ? 1 : 0.55,
                       },
                     ]}
@@ -220,12 +265,29 @@ export function PortfolioValueBarChart({
       </View>
 
       <View style={styles.dateLabels}>
-        <Text style={[styles.dateLabel, { color: colors.textMuted }]}>
-          {formatSnapshotDate(displayedPoints[0].snapshotDate)}
-        </Text>
-        <Text style={[styles.dateLabel, { color: colors.textMuted }]}>
-          {formatSnapshotDate(displayedPoints[lastIndex].snapshotDate)}
-        </Text>
+        {hasFewerThanSevenPoints
+          ? Array.from({ length: barSlotCount }, (_, index) => {
+              const slotDate = firstSlotDate + index;
+              return (
+                <Text
+                  key={slotDate}
+                  style={[styles.slotDateLabel, { color: colors.textMuted }]}
+                  numberOfLines={1}
+                >
+                  {formatSnapshotDate(slotDate)}
+                </Text>
+              );
+            })
+          : (
+            <>
+              <Text style={[styles.dateLabel, { color: colors.textMuted }]}>
+                {formatSnapshotDate(displayedPoints[0].snapshotDate)}
+              </Text>
+              <Text style={[styles.dateLabel, { color: colors.textMuted }]}>
+                {formatSnapshotDate(displayedPoints[lastIndex].snapshotDate)}
+              </Text>
+            </>
+          )}
       </View>
 
       {selectedPoint && (
@@ -243,10 +305,7 @@ export function PortfolioValueBarChart({
             {formatSnapshotDate(selectedPoint.snapshotDate, true)}
           </Text>
           <Text style={[styles.selectedValue, { color: colors.text }]}>
-            {display.formatMoneyForDisplay(
-              points[activeIndex >= 0 ? activeIndex : lastIndex].value,
-              portfolio.currency,
-            )}
+            {formatSignedMoney(selectedPoint.displayedValue, currencySymbol)}
           </Text>
         </View>
       )}
@@ -269,7 +328,7 @@ function formatCompactMoney(value: number, currencySymbol: string): string {
     maximumFractionDigits: divisor === 1 ? 0 : 1,
   });
 
-  return `${formatted}\n${suffix} ${currencySymbol}`.trim();
+  return `${formatted}${suffix} ${currencySymbol}`.trim();
 }
 
 function formatSignedMoney(value: number, currencySymbol: string): string {
@@ -295,7 +354,7 @@ const styles = StyleSheet.create({
   container: {
     
     borderRadius: 12,
-    marginTop: 0,
+    marginTop: 8,
     padding: 8,
   },
   change: {
@@ -342,6 +401,12 @@ const styles = StyleSheet.create({
   gridLineBottom: {
     bottom: 0,
   },
+  zeroLine: {
+    height: StyleSheet.hairlineWidth,
+    left: 0,
+    position: "absolute",
+    right: 0,
+  },
   bars: {
     alignItems: "flex-end",
     flexDirection: "row",
@@ -354,11 +419,12 @@ const styles = StyleSheet.create({
     flex: 1,
     height: "100%",
     justifyContent: "flex-end",
+    position: "relative",
   },
   bar: {
-    borderTopLeftRadius: 4,
-    borderTopRightRadius: 4,
+    left: "14%",
     minWidth: 3,
+    position: "absolute",
     width: "72%",
   },
   dateLabels: {
@@ -366,9 +432,15 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     marginLeft: 40,
     marginBottom: 2,
+    gap: 3,
   },
   dateLabel: {
     fontSize: 10,
+  },
+  slotDateLabel: {
+    flex: 1,
+    fontSize: 8,
+    textAlign: "center",
   },
   selectedPoint: {
     alignItems: "center",

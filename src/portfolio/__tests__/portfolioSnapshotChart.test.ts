@@ -9,31 +9,43 @@ function snapshot(
   snapshot_date: number,
   cash_balance = 0,
   assets_value = 0,
+  profit: number | null = 0,
 ): PortfolioSnapshot {
   return {
     wallet_id: 1,
     snapshot_date,
     cash_balance,
     assets_value,
+    profit,
   };
 }
 
 describe("getPortfolioSnapshotPoints", () => {
-  it("filtruje dane do wybranego okresu, sortuje daty i łączy gotówkę z wartością aktywów", () => {
+  it("filtruje dane do wybranego okresu, sortuje daty i używa zapisanego zysku", () => {
     const points = getPortfolioSnapshotPoints(
       [
-        snapshot(100, 700, 300),
+        snapshot(100, 700, 300, 75),
         snapshot(93, 500, 300),
-        snapshot(98, 600, 400),
+        snapshot(98, 600, 400, -25),
       ],
       "7D",
       100,
     );
 
     expect(points).toEqual([
-      { snapshotDate: 98, value: 1000 },
-      { snapshotDate: 100, value: 1000 },
+      { snapshotDate: 98, value: -25 },
+      { snapshotDate: 100, value: 75 },
     ]);
+  });
+
+  it("pomija historyczne snapshoty bez zysku zapisane przed migracją", () => {
+    const points = getPortfolioSnapshotPoints(
+      [snapshot(98, 600, 400, null), snapshot(100, 700, 300, 75)],
+      "7D",
+      100,
+    );
+
+    expect(points).toEqual([{ snapshotDate: 100, value: 75 }]);
   });
 
   it("ogranicza długą historię do 30 punktów, zachowując jej pierwszy i ostatni punkt", () => {

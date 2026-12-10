@@ -3,7 +3,7 @@ import type { PortfolioSnapshot } from "../database/database";
 /** Zakresy czasu dostępne dla historii wartości portfela. */
 export type SnapshotRange = "7D" | "30D" | "90D" | "1Y";
 
-/** Punkt wykresu: łączna wartość portfela w konkretnym dniu. */
+/** Punkt wykresu: łączny zysk/strata portfela w konkretnym dniu. */
 export interface PortfolioSnapshotPoint {
   snapshotDate: number;
   value: number;
@@ -40,6 +40,7 @@ export function createRandomPortfolioSnapshots(
   }
 
   let totalValue = 5_000 + random() * 15_000;
+  const initialValue = totalValue;
 
   return Array.from({ length: snapshotCount }, (_, index) => {
     if (index > 0) {
@@ -53,6 +54,7 @@ export function createRandomPortfolioSnapshots(
       snapshot_date: currentDay - snapshotCount + index + 1,
       cash_balance: cashBalance,
       assets_value: Number((totalValue - cashBalance).toFixed(2)),
+      profit: Number((totalValue - initialValue).toFixed(2)),
     };
   });
 }
@@ -69,7 +71,7 @@ export function getSnapshotRangeForCount(snapshotCount: number): SnapshotRange {
 }
 
 /**
- * Przygotowuje snapshoty do wykresu: sumuje gotówkę i aktywa, odrzuca
+ * Przygotowuje snapshoty do wykresu: używa zapisanego zysku, odrzuca
  * nieprawidłowe lub spoza zakresu daty, sortuje chronologicznie i grupuje
  * długą historię do maksymalnie {@link MAX_CHART_POINTS} punktów.
  *
@@ -86,13 +88,14 @@ export function getPortfolioSnapshotPoints(
   const points = snapshots
     .map((snapshot) => ({
       snapshotDate: snapshot.snapshot_date,
-      value: snapshot.cash_balance + snapshot.assets_value,
+      value: snapshot.profit,
     }))
     .filter(
-      (point) =>
+      (point): point is PortfolioSnapshotPoint =>
         Number.isSafeInteger(point.snapshotDate) &&
         point.snapshotDate >= firstDay &&
         point.snapshotDate <= currentDay &&
+        point.value !== null &&
         Number.isFinite(point.value),
     )
     .sort((a, b) => a.snapshotDate - b.snapshotDate);

@@ -458,6 +458,7 @@ export function PortfolioProvider({ children }: PropsWithChildren) {
                 wallet_id: portfolio.walletId,
                 cash_balance: portfolio.cashBalance,
                 assets_value: portfolio.assetsValue,
+                profit: portfolio.profitCurrency,
               })),
             );
           } catch (error) {

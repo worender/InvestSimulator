@@ -15,10 +15,27 @@ export function BalancePortfolioCard({
 }: BalancePoerfolioCardProps) {
   const { colors } = useTheme();
   const { formatMoneyForDisplay } = useDisplayCurrency();
-  const portfolioValue = portfolio.cashBalance + portfolio.assetsValue;
 
   const formatMoney = (value: number) =>
     formatMoneyForDisplay(value, portfolio.currency);
+  const profitColor =
+    portfolio.profitCurrency > 0
+      ? colors.positive
+      : portfolio.profitCurrency < 0
+        ? colors.negative
+        : colors.textMuted;
+  const formatSignedMoney = (value: number) => {
+    const sign = value > 0 ? "+" : value < 0 ? "−" : "";
+    return `${sign}${formatMoney(Math.abs(value))}`;
+  };
+  const formatSignedPercent = (value: number) => {
+    const sign = value > 0 ? "+" : value < 0 ? "−" : "";
+    const formatted = Math.abs(value).toLocaleString("pl-PL", {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    });
+    return `${sign}${formatted}%`;
+  };
 
   return (
     <View style={styles.wrapper}>
@@ -40,9 +57,6 @@ export function BalancePortfolioCard({
                 >
                   {portfolio.name}
                 </Text>
-                <Text style={[styles.subtitle, { color: colors.textMuted }]}>
-                  Wolne środki + wartość inwestycji
-                </Text>
               </View>
               <Ionicons
                 name="wallet-outline"
@@ -51,14 +65,67 @@ export function BalancePortfolioCard({
               />
             </View>
 
-            <Text
-              style={[styles.total, { color: colors.text }]}
-              numberOfLines={1}
-              adjustsFontSizeToFit
-              minimumFontScale={0.75}
-            >
-              {formatMoney(portfolioValue)}
-            </Text>
+            <View style={styles.totalSection}>
+              <Text style={[styles.totalLabel, { color: colors.textMuted }]}>
+                Łączna wartość portfela
+              </Text>
+              <Text
+                style={[styles.totalValue, { color: colors.text }]}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.75}
+              >
+                {formatMoney(portfolio.cashBalance + portfolio.assetsValue)}
+              </Text>
+            </View>
+
+            <View style={styles.breakdown}>
+              <View style={styles.breakdownColumn}>
+                <Text style={[styles.breakdownLabel, { color: colors.textMuted }]}>
+                  Wolne środki
+                </Text>
+                <Text
+                  style={[styles.breakdownValue, { color: colors.text }]}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.75}
+                >
+                  {formatMoney(portfolio.cashBalance)}
+                </Text>
+              </View>
+              <View style={styles.breakdownColumn}>
+                <Text style={[styles.breakdownLabel, { color: colors.textMuted }]}>
+                  Wartość inwestycji
+                </Text>
+                <Text
+                  style={[styles.breakdownValue, { color: colors.text }]}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.75}
+                >
+                  {formatMoney(portfolio.assetsValue)}
+                </Text>
+              </View>
+            </View>
+
+            <View style={styles.profitSection}>
+              <Text style={[styles.breakdownLabel, { color: colors.textMuted }]}>
+                Łączny zysk na dziś
+              </Text>
+              <View style={styles.profitRow}>
+                <Text
+                  style={[styles.profitValue, { color: profitColor }]}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.75}
+                >
+                  {formatSignedMoney(portfolio.profitCurrency)}
+                </Text>
+                <Text style={[styles.profitPercent, { color: profitColor }]}>
+                  {formatSignedPercent(portfolio.profitPercent)}
+                </Text>
+              </View>
+            </View>
 
             <PortfolioValueBarChart portfolio={portfolio} />
           </View>
@@ -100,33 +167,60 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   name: {
-    fontSize: 14,
+    fontSize: 17,
     fontWeight: "700",
   },
-  subtitle: {
-    fontSize: 12,
-    marginTop: 2,
+  totalSection: {
+    marginTop: 12,
   },
-  total: {
+  totalLabel: {
+    fontSize: 12,
+  },
+  totalValue: {
     fontSize: 30,
     fontWeight: "700",
-    marginTop: 10,
+    fontVariant: ["tabular-nums"],
+    marginTop: 2,
   },
   breakdown: {
-    gap: 8,
-    marginTop: 14,
-  },
-  breakdownRow: {
     flexDirection: "row",
-    justifyContent: "space-between",
-    gap: 12,
+    gap: 16,
+    marginTop: 8,
+  },
+  breakdownColumn: {
+    flex: 1,
+    minWidth: 0,
   },
   breakdownLabel: {
     fontSize: 12,
+    marginBottom: 4,
   },
   breakdownValue: {
-    fontSize: 12,
+    fontSize: 20,
+    fontWeight: "700",
+    fontVariant: ["tabular-nums"],
+  },
+  profitSection: {
+    marginTop: 10,
+
+  },
+  profitRow: {
+    alignItems: "baseline",
+    flexDirection: "row",
+    gap: 8,
+    justifyContent: "flex-start",
+    marginTop: 2,
+  },
+  profitValue: {
+    flexShrink: 1,
+    fontSize: 14,
+    fontWeight: "700",
+    fontVariant: ["tabular-nums"],
+  },
+  profitPercent: {
+    flexShrink: 0,
+    fontSize: 14,
     fontWeight: "600",
-    textAlign: "right",
+    fontVariant: ["tabular-nums"],
   },
 });

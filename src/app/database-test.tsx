@@ -999,11 +999,13 @@ export default function DatabaseTestScreen() {
             wallet_id: walletId,
             cash_balance: 950,
             assets_value: 150,
+            profit: 25,
           });
 
           assertEqual(snapshot.wallet_id, walletId, "Snapshot ma złe ID portfela");
           assertEqual(snapshot.cash_balance, 950, "Niepoprawny stan gotówki");
           assertEqual(snapshot.assets_value, 150, "Niepoprawna wartość aktywów");
+          assertEqual(snapshot.profit, 25, "Niepoprawny zysk portfela");
         },
       ],
       [
@@ -1019,6 +1021,7 @@ export default function DatabaseTestScreen() {
                 wallet_id: wallet.id,
                 cash_balance: 925,
                 assets_value: 175,
+                profit: 20,
               })),
             );
 
@@ -1037,10 +1040,12 @@ export default function DatabaseTestScreen() {
             wallet_id: walletId,
             cash_balance: 900,
             assets_value: 200,
+            profit: -10,
           });
 
           assertEqual(snapshot.cash_balance, 900, "Snapshot nie został zaktualizowany");
           assertEqual(snapshot.assets_value, 200, "Wartość aktywów nie została zaktualizowana");
+          assertEqual(snapshot.profit, -10, "Zysk snapshotu nie został zaktualizowany");
         },
       ],
       [
@@ -1064,6 +1069,7 @@ export default function DatabaseTestScreen() {
             wallet_id: wallet.id,
             cash_balance: 800,
             assets_value: 300,
+            profit: 30,
           }));
 
           const snapshots = await createDailySnapshots(userId, values);
