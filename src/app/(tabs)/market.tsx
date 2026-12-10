@@ -6,7 +6,7 @@
 
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { BlurTargetView } from "expo-blur";
-import { useIsFocused } from "expo-router";
+import { useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
 import {
   useCallback,
   useEffect,
@@ -72,7 +72,6 @@ import { useKeyboardShortcut } from "../../useKeyboardShortcut";
 import { useLayoutMode } from "../../useLayoutMode";
 import { useResetOnPanelBlur } from "../../useResetOnPanelBlur";
 import { useScrollAwareNavigation } from "../../useScrollAwareNavigation";
-import { DEFAULT_WATCHLIST } from "../../watchlist";
 
 /**
  * Tworzy klucz notowania w słowniku notowań.
@@ -117,9 +116,9 @@ const toMarketInstrument = (asset: DynamicTrendAsset): MarketInstrument => ({
  * Zakładki (`MARKET_TABS`): obserwowane, stałe listy (Polska, liderzy, CFD,
  * krypto) oraz listy dynamiczne z Yahoo (zyskujące, najaktywniejsze; pamięć
  * podręczna 10 min). Zakładka „Obserwowane” pokazuje do 10 aktywów konta
- * z bazy (`getWatchlistAssets`: najpierw ulubione, potem odwiedzane), a gdy
- * nie ma żadnych — `DEFAULT_WATCHLIST`. Notowania są pobierane dla widocznej
- * listy. Dotknięcie instrumentu zwiększa jego licznik odwiedzin
+ * z bazy (`getWatchlistAssets`: najpierw ulubione, potem odwiedzane); bez
+ * aktywów lista jest pusta. Notowania są pobierane dla widocznej listy.
+ * Dotknięcie instrumentu zwiększa jego licznik odwiedzin
  * (`addCounterToFavoriteAsset`). Na telefonie
  * dotknięcie instrumentu otwiera `InstrumentCard`; na desktopie wybiera go do
  * prawego panelu (`InstrumentPanel`), a strzałki góra/dół zmieniają wybór.
@@ -128,6 +127,8 @@ const toMarketInstrument = (asset: DynamicTrendAsset): MarketInstrument => ({
 export default function MarketScreen() {
   const { colors, activeAccount } = useTheme();
   const isFocused = useIsFocused();
+  const router = useRouter();
+  const { tab } = useLocalSearchParams<{ tab?: string }>();
   const { bottom, top } = useSafeAreaInsets();
   // Widok treści rozmywanej pod nagłówkiem (wymagane przez BlurView na Androidzie)
   const blurTargetRef = useRef<ComponentRef<typeof View>>(null);
@@ -219,6 +220,15 @@ export default function MarketScreen() {
   });
 
   useEffect(() => {
+    if (tab !== "watchlist") return;
+    const timeout = setTimeout(() => {
+      setSelectedTab("watchlist");
+      router.setParams({ tab: undefined });
+    }, 0);
+    return () => clearTimeout(timeout);
+  }, [router, tab]);
+
+  useEffect(() => {
     let active = true;
   
     const loadWatchlist = async () => {
@@ -228,16 +238,6 @@ export default function MarketScreen() {
       }
   
       const assets = await getWatchlistAssets(activeAccount.id);
-  
-      if (assets.length === 0) {
-        setWatchlistInstruments(
-          DEFAULT_WATCHLIST.map((instrument) => ({
-            ...instrument,
-            exchangeName: instrument.exchange,
-          })),
-        );
-        return;
-      }
   
       const resolved = await Promise.all(
         assets.map(async (asset) => {
@@ -765,9 +765,7 @@ export default function MarketScreen() {
                   <Text
                     style={[styles.emptyStateText, { color: colors.textMuted }]}
                   >
-                    {watchlistEmpty
-                      ? "Tutaj pojawią się zaobserwowane instrumenty"
-                      : "Brak instrumentów do wyświetlenia"}
+                    Brak instrumentów do wyświetlenia
                   </Text>
                 </View>
               ) : showDynamicSkeleton ? (
