@@ -374,6 +374,11 @@ export function PortfolioCashSheet({
               },
             ]}
           >
+            <Pressable
+              style={StyleSheet.absoluteFill}
+              onPress={() => setConfirmationOpen(false)}
+              accessibilityLabel="Zamknij potwierdzenie operacji"
+            />
             <View
               style={[
                 styles.confirmCard,
