@@ -26,6 +26,7 @@ import { PANEL_HEADER_HEIGHT, PanelHeader } from "../../components/PanelHeader";
 import { AccentColorPicker } from "../../components/settings/AccentColorPicker";
 import { AccountFormSheet } from "../../components/settings/AccountFormSheet";
 import { AccountSwitcher } from "../../components/settings/AccountSwitcher";
+import { useAvatarPicker } from "../../components/settings/AvatarSourceModal";
 import {
   ChoiceSlider,
   type ChoiceOption,
@@ -46,7 +47,6 @@ import {
 import { hasPassword } from "../../database/passwords";
 import { FALLBACK_RATES } from "../../displayCurrency";
 import { NOTIFICATION_GROUPS, notify } from "../../notificationBus";
-import { pickAvatar } from "../../settings/avatars";
 import { NOTIFICATION_CATEGORY_OPTIONS } from "../../settings/notificationSettings";
 import {
   useTheme,
@@ -241,20 +241,19 @@ export default function SettingsScreen() {
     }, 90);
   };
 
-  const changeAvatar = async () => {
-    const avatarUri = await pickAvatar();
-    if (!avatarUri) return;
+  const { pick: changeAvatar, modal: avatarSourceModal } = useAvatarPicker(
+    async (avatarUri) => {
+      const success = await updateAccount({ avatar_uri: avatarUri });
+      if (!success) return;
 
-    const success = await updateAccount({ avatar_uri: avatarUri });
-    if (!success) return;
-
-    notify({
-      variant: "success",
-      title: "Zdjęcie profilowe zmienione",
-      category: NOTIFICATION_GROUPS.account,
-      message: "Nowe zdjęcie jest już widoczne na Twoim koncie.",
-    });
-  };
+      notify({
+        variant: "success",
+        title: "Zdjęcie profilowe zmienione",
+        category: NOTIFICATION_GROUPS.account,
+        message: "Nowe zdjęcie jest już widoczne na Twoim koncie.",
+      });
+    },
+  );
 
   const toggleBiometrics = async (enabled: boolean) => {
     if (Platform.OS === "web") return;
@@ -1003,6 +1002,8 @@ export default function SettingsScreen() {
           onClose={() => setResetDatabaseOpen(false)}
         />
       ) : null}
+
+      {avatarSourceModal}
     </View>
   );
 }
