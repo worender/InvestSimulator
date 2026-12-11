@@ -1,3 +1,12 @@
+/**
+ * Ekran ręcznych testów warstwy bazy danych (`/database-test`).
+ *
+ * **Uwaga:** testy usuwają i tworzą od nowa lokalną bazę, więc kasują dane
+ * użytkownika. Ekran jest przeznaczony wyłącznie do celów deweloperskich.
+ *
+ * @module src/app/database-test
+ */
+
 import { useState } from "react";
 import {
   ActivityIndicator,
@@ -9,7 +18,10 @@ import {
 } from "react-native";
 
 import {
+  addCounterToFavoriteAsset,
+  addFavoriteAsset,
   clearLocalDatabase,
+  createApiCacheKey,
   createCategory,
   createDailySnapshots,
   createPortfolioSnapshot,
@@ -18,47 +30,89 @@ import {
   createUserProfile,
   createWallet,
   deleteLocalDatabase,
+  deleteWallet,
+  getApiCache,
   getCategories,
+  getDatabase,
   getFavoriteAssets,
   getNotificationSettings,
   getPortfolio,
   getPortfolioSnapshots,
   getPositions,
   getSettings,
+  getTopFavoriteAssets,
   getTransactions,
   getUserProfile,
   getUserProfiles,
   getWallet,
   getWallets,
+  getWatchlistAssets,
   initializeDatabase,
-  addCounterToFavoriteAsset,
-  addFavoriteAsset,
   removeFavoriteAsset,
+  setApiCache,
   updateFavoriteAsset,
   updateNotificationSettings,
   updatePosition,
   updateSettings,
   updateUserProfile,
   updateWallet,
-  deleteWallet,
 } from "../database/database";
 
+/** Wynik testu: zaliczony lub nie. */
 type TestStatus = "PASS" | "FAIL";
 
+/** Wynik pojedynczego testu. */
 type TestResult = {
+  /** Nazwa testu. */
   name: string;
+  /** Status. */
   status: TestStatus;
+  /** Komunikat błędu (dla `FAIL`). */
   error?: string;
 };
 
+/** Funkcja testu — kończy się błędem, gdy test nie przechodzi. */
 type TestFunction = () => Promise<void>;
 
+type CacheTestData = {
+  value: string;
+  updatedAt: number;
+};
+
+function isCacheTestData(value: unknown): value is CacheTestData {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "value" in value &&
+    typeof value.value === "string" &&
+    "updatedAt" in value &&
+    typeof value.updatedAt === "number" &&
+    Number.isFinite(value.updatedAt)
+  );
+}
+
+/**
+ * Rzuca błąd, gdy warunek nie jest spełniony.
+ *
+ * @param condition Warunek.
+ * @param message Komunikat błędu.
+ * @throws {Error} Gdy `condition` jest fałszywy.
+ */
 function assert(condition: boolean, message: string): void {
   if (!condition) {
     throw new Error(message);
   }
 }
 
+/**
+ * Rzuca błąd, gdy wartości nie są identyczne (`!==`).
+ *
+ * @typeParam T Typ porównywanych wartości.
+ * @param actual Wartość otrzymana.
+ * @param expected Wartość oczekiwana.
+ * @param message Komunikat błędu (uzupełniany o obie wartości).
+ * @throws {Error} Gdy wartości się różnią.
+ */
 function assertEqual<T>(actual: T, expected: T, message: string): void {
   if (actual !== expected) {
     throw new Error(
@@ -67,6 +121,13 @@ function assertEqual<T>(actual: T, expected: T, message: string): void {
   }
 }
 
+/**
+ * Sprawdza, że operacja kończy się błędem (opcjonalnie o podanym komunikacie).
+ *
+ * @param operation Operacja, która powinna się nie udać.
+ * @param expectedMessage Oczekiwany dokładny komunikat błędu.
+ * @throws {Error} Gdy operacja się powiodła albo błąd ma inny komunikat.
+ */
 async function expectError(
   operation: () => Promise<unknown>,
   expectedMessage?: string,
@@ -92,6 +153,12 @@ async function expectError(
   throw new Error("Operacja powinna zakończyć się błędem");
 }
 
+/**
+ * Ekran z przyciskiem „Uruchom wszystkie testy”, który kolejno wykonuje testy
+ * bazy (użytkownicy, ustawienia, ulubione aktywa, portfele, kategorie, pozycje,
+ * kupno i sprzedaż z FIFO, snapshoty, API cache, usuwanie i czyszczenie bazy)
+ * i na bieżąco pokazuje wyniki oraz liczbę testów zaliczonych i niezaliczonych.
+ */
 export default function DatabaseTestScreen() {
   const [results, setResults] = useState<TestResult[]>([]);
   const [running, setRunning] = useState(false);
@@ -123,6 +190,7 @@ export default function DatabaseTestScreen() {
     setResults([]);
 
     const testUserName = `DB Test ${Date.now()}`;
+    const cacheTestRunId = Date.now();
     let userId = 1;
     let walletId = 0;
     let categoryId = 0;
@@ -307,7 +375,14 @@ export default function DatabaseTestScreen() {
           await expectError(() => addFavoriteAsset(userId, "AAPL; DROP TABLE users;--"));
           await expectError(() => addFavoriteAsset(userId, "MSFT", 2));
           await expectError(() => updateFavoriteAsset(userId, "AAPL"));
-          await expectError(() => addCounterToFavoriteAsset(userId, "AAPL"));
+          await addCounterToFavoriteAsset(userId, "AAPL");
+
+          const assets = await getFavoriteAssets(userId);
+          const asset = assets.find((item) => item.symbol === "AAPL");
+
+          assert(asset !== undefined, "Aktywo nie zostało utworzone");
+          assertEqual(asset?.favorite, 0, "Nowe aktywo nie powinno być ulubione");
+          assertEqual(asset?.counter, 2, "Nowe aktywo powinno mieć licznik 2");
         },
       ],
       [
@@ -316,7 +391,6 @@ export default function DatabaseTestScreen() {
           await updateNotificationSettings({
             user_id: userId,
             notifications_enabled: 1,
-            push_notifications_enabled: 1,
             portfolio: 1,
             market: 1,
             news: 1,
@@ -1012,9 +1086,178 @@ export default function DatabaseTestScreen() {
           const user = await getUserProfile(1);
 
           assert(user !== null, "Baza nie została ponownie zainicjalizowana");
+
+          userId = 1;
         },
       ],
-      
+      [
+        "Tworzenie deterministycznego klucza cache API",
+        async () => {
+          const firstKey = createApiCacheKey("test:api-cache", {
+            symbol: "PKO&A",
+            exchange: "GPW",
+            interval: "1d",
+            omitted: undefined,
+          });
+          const reorderedKey = createApiCacheKey("test:api-cache", {
+            interval: "1d",
+            exchange: "GPW",
+            symbol: "PKO&A",
+          });
+          const differentKey = createApiCacheKey("test:api-cache", {
+            interval: "1d",
+            exchange: "GPW",
+            symbol: "PKO",
+          });
+
+          assertEqual(
+            firstKey,
+            "test:api-cache?exchange=GPW&interval=1d&symbol=PKO%26A",
+            "Klucz nie serializuje i nie koduje parametrów poprawnie",
+          );
+          assertEqual(
+            firstKey,
+            reorderedKey,
+            "Kolejność parametrów zmienia klucz",
+          );
+          assert(
+            firstKey !== differentKey,
+            "Różne parametry nie utworzyły różnych kluczy",
+          );
+        },
+      ],
+      [
+        "Zapis i walidacja danych API w cache",
+        async () => {
+          const cacheKey = createApiCacheKey("test:api-cache-write", {
+            runId: cacheTestRunId,
+          });
+          const data: CacheTestData = {
+            value: "poprawne dane",
+            updatedAt: Date.now(),
+          };
+          const fetchedAt = await setApiCache(cacheKey, data, isCacheTestData);
+          const cached = await getApiCache(cacheKey, isCacheTestData);
+
+          assert(cached !== null, "Nie odnaleziono zapisanego wpisu cache");
+          if (cached === null) return;
+          assertEqual(cached.data.value, data.value, "Zapisano błędne dane");
+          assertEqual(
+            cached.fetchedAt,
+            fetchedAt,
+            "Niepoprawny czas zapisania cache",
+          );
+
+          const invalidKey = createApiCacheKey("test:api-cache-invalid-write", {
+            runId: cacheTestRunId,
+          });
+          await expectError(() =>
+            setApiCache(
+              invalidKey,
+              { value: "błędne dane", updatedAt: Number.NaN },
+              isCacheTestData,
+            ),
+          );
+          assertEqual(
+            await getApiCache(invalidKey, isCacheTestData),
+            null,
+            "Niepoprawne dane zostały zapisane w cache",
+          );
+        },
+      ],
+      [
+        "Odrzucanie niepoprawnych danych odczytanych z cache",
+        async () => {
+          const cacheKey = createApiCacheKey("test:api-cache-invalid-read", {
+            runId: cacheTestRunId,
+          });
+          const database = await getDatabase();
+          await database.runAsync(
+            `INSERT OR REPLACE INTO api_cache (cache_key, payload, fetched_at)
+             VALUES (?, ?, ?)`,
+            cacheKey,
+            JSON.stringify({ value: "błędne dane", updatedAt: "nie jest liczbą" }),
+            Date.now(),
+          );
+
+          await expectError(() => getApiCache(cacheKey, isCacheTestData));
+          assertEqual(
+            await getApiCache(cacheKey, isCacheTestData),
+            null,
+            "Niepoprawny wpis nie został usunięty z cache",
+          );
+        },
+      ],
+      [
+        "Najpopularniejsze ulubione aktywa",
+        async () => {
+          await removeFavoriteAsset(userId, "TEST-FAV-HIGH");
+          await removeFavoriteAsset(userId, "TEST-FAV-LOW");
+
+          await addFavoriteAsset(userId, "TEST-FAV-HIGH", 1);
+          await addFavoriteAsset(userId, "TEST-FAV-LOW", 1);
+
+          await addCounterToFavoriteAsset(userId, "TEST-FAV-HIGH");
+          await addCounterToFavoriteAsset(userId, "TEST-FAV-HIGH");
+
+          const assets = await getTopFavoriteAssets(userId, 4);
+
+          assert(
+            assets.some((asset) => asset.symbol === "TEST-FAV-HIGH"),
+            "Brak aktywa ulubionego o większym liczniku",
+          );
+          assert(
+            assets.some((asset) => asset.symbol === "TEST-FAV-LOW"),
+            "Brak drugiego ulubionego aktywa",
+          );
+
+          assertEqual(
+            assets[0].symbol,
+            "TEST-FAV-HIGH",
+            "Aktywa nie są sortowane malejąco według licznika",
+          );
+        },
+      ],
+      [
+        "Lista obserwowanych z licznikiem",
+        async () => {
+          await removeFavoriteAsset(userId, "TEST-NORMAL");
+          await removeFavoriteAsset(userId, "TEST-FAV");
+
+          await addFavoriteAsset(userId, "TEST-NORMAL", 0);
+          await addFavoriteAsset(userId, "TEST-FAV", 1);
+
+          await addCounterToFavoriteAsset(userId, "TEST-NORMAL");
+
+          const assets = await getWatchlistAssets(userId, 10);
+
+          assert(
+            assets.length <= 10,
+            "Lista obserwowanych przekroczyła limit 10",
+          );
+          assert(
+            assets.some((asset) => asset.symbol === "TEST-FAV"),
+            "Brak aktywa oznaczonego serduszkiem",
+          );
+
+          const favoriteIndex = assets.findIndex(
+            (asset) => asset.symbol === "TEST-FAV",
+          );
+          const normalIndex = assets.findIndex(
+            (asset) => asset.symbol === "TEST-NORMAL",
+          );
+
+          if (favoriteIndex >= 0 && normalIndex >= 0) {
+            assert(
+              favoriteIndex < normalIndex,
+              "Aktywa ulubione powinny poprzedzać pozostałe",
+            );
+          }
+
+          await removeFavoriteAsset(userId, "TEST-NORMAL");
+          await removeFavoriteAsset(userId, "TEST-FAV");
+        },
+      ],
     ];
 
     const completedResults: TestResult[] = [];

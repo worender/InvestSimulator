@@ -1,5 +1,11 @@
+/**
+ * Wykres świecowy instrumentu z wyborem zakresu i interwału.
+ *
+ * @module src/components/StockCandleChart
+ */
+
 import Ionicons from "@expo/vector-icons/Ionicons";
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import {
   Pressable,
   ScrollView,
@@ -30,17 +36,37 @@ import {
 } from "./ChartFullscreenModal";
 import { Skeleton } from "./Skeleton";
 
+/**
+ * Właściwości {@link StockCandleChart}.
+ * @inline
+ */
 type StockCandleChartProps = {
+  /** Symbol instrumentu (domyślnie `"PKO"`). */
   stock?: string;
+  /** Tytuł (domyślnie `"PKO BANK POLSKI"`). */
   title?: string;
+  /** Giełda notowań (domyślnie `"GPW"`). */
   exchange?: string;
+  /** Waluta lub jej symbol (domyślnie `"zł"`). */
   currency?: string;
+  /** `card` — samodzielna karta (domyślnie), `embedded` — bez tła, wewnątrz innego widoku. */
   variant?: "card" | "embedded";
+  /** Początkowy zakres — indeks w `CHART_RANGES`. */
   initialRangeIndex?: number;
+  /** Początkowy interwał świec. */
   initialInterval?: ChartInterval;
 };
 
-// Komponent wyświetlający wykres świecowy dla danego aktywa giełdowego
+/**
+ * Wykres świecowy instrumentu z ceną, zmianą, wyborem zakresu i interwału
+ * oraz przyciskiem widoku pełnoekranowego (`ChartFullscreenModal`).
+ *
+ * Świece są pobierane przy każdej zmianie zakresu lub interwału; dla zakresów
+ * dłuższych niż 60 dni pobierane są świece dzienne. Ceny są przeliczane według
+ * ustawień walut. Zmiana w nagłówku to różnica między dwiema ostatnimi świecami.
+ *
+ * @param props Właściwości komponentu.
+ */
 export function StockCandleChart({
   stock = "PKO",
   title = "PKO BANK POLSKI",
@@ -50,13 +76,15 @@ export function StockCandleChart({
   initialRangeIndex = DEFAULT_CHART_RANGE_INDEX,
   initialInterval = DEFAULT_CHART_INTERVAL,
 }: StockCandleChartProps) {
-  const { colors, mode } = useTheme();
+  const theme = useTheme();
+  const { colors, mode } = theme;
   const display = useDisplayCurrency();
   const { width: windowWidth } = useWindowDimensions();
   // Domyślnie wagmi bierze szerokość okna, przez co ostatnie świece były ucinane przez kontener
   const [chartWidth, onChartLayout] = useContainerWidth(windowWidth - 40);
   const isDark = mode === "dark";
   const [candles, setCandles] = useState<CandleData[]>([]);
+  const [isHistorical, setIsHistorical] = useState(false);
   const [rangeIndex, setRangeIndex] = useState(() =>
     Math.min(Math.max(initialRangeIndex, 0), CHART_RANGES.length - 1),
   );
@@ -95,6 +123,7 @@ export function StockCandleChart({
     let active = true;
     const load = async () => {
       setLoading(true);
+      setIsHistorical(false);
       const requestedInterval =
         intradayDisabled && isIntradayInterval(interval) ? "1d" : interval;
       const data = await getStockCandles(
@@ -102,6 +131,11 @@ export function StockCandleChart({
         requestedInterval,
         range.days,
         exchange,
+        {
+          onHistoricalData: (historical) => {
+            if (active) setIsHistorical(historical);
+          },
+        },
       );
       if (active) {
         setCandles(data ?? []);
@@ -189,17 +223,25 @@ export function StockCandleChart({
         contentContainerStyle={styles.controls}
       >
         {CHART_RANGES.map((item, index) => (
-          <ChartButton
-            key={item.label}
-            label={item.label}
-            active={index === rangeIndex}
-            onPress={() => {
-              setRangeIndex(index);
-              if (item.days > 60 && isIntradayInterval(interval))
-                setInterval("1d");
-            }}
-            colors={colors}
-          />
+          <Fragment key={item.label}>
+            {index > 0 && (
+              <Text
+                style={[styles.controlSeparator, { color: colors.border }]}
+              >
+                |
+              </Text>
+            )}
+            <ChartButton
+              label={item.label}
+              active={index === rangeIndex}
+              onPress={() => {
+                setRangeIndex(index);
+                if (item.days > 60 && isIntradayInterval(interval))
+                  setInterval("1d");
+              }}
+              colors={colors}
+            />
+          </Fragment>
         ))}
       </ScrollView>
       <Text style={[styles.controlLabel, { color: colors.textMuted }]}>
@@ -215,15 +257,23 @@ export function StockCandleChart({
         showsHorizontalScrollIndicator={false}
         contentContainerStyle={styles.controls}
       >
-        {CHART_INTERVALS.map((item) => (
-          <ChartButton
-            key={item.value}
-            label={item.label}
-            active={item.value === interval}
-            disabled={intradayDisabled && isIntradayInterval(item.value)}
-            onPress={() => setInterval(item.value)}
-            colors={colors}
-          />
+        {CHART_INTERVALS.map((item, index) => (
+          <Fragment key={item.value}>
+            {index > 0 && (
+              <Text
+                style={[styles.controlSeparator, { color: colors.border }]}
+              >
+                |
+              </Text>
+            )}
+            <ChartButton
+              label={item.label}
+              active={item.value === interval}
+              disabled={intradayDisabled && isIntradayInterval(item.value)}
+              onPress={() => setInterval(item.value)}
+              colors={colors}
+            />
+          </Fragment>
         ))}
       </ScrollView>
       <View style={styles.chart} onLayout={onChartLayout}>
@@ -281,7 +331,7 @@ export function StockCandleChart({
                 renderRect={renderCandleRect}
               />
               <ChartCrosshair color={colors.textMuted} minDurationMs={320}>
-                {/* Tooltip spójny z wykresem w ModalChartView / ChartFullscreenModal. */}
+                {/* Tooltip spójny z wykresem w karcie instrumentu / ChartFullscreenModal. */}
                 <CandlestickChart.Tooltip
                   style={[
                     styles.tooltip,
@@ -324,6 +374,35 @@ export function StockCandleChart({
           ))}
         </View>
       )}
+      {isHistorical && candles.length > 0 && (
+        <View
+          style={[
+            styles.historicalDataNotice,
+            {
+              backgroundColor: colors.warning + "18",
+              borderRadius: theme.radius.md,
+              gap: theme.spacing.sm,
+              marginTop: theme.spacing.sm,
+              padding: theme.spacing.sm,
+            },
+          ]}
+        >
+          <Ionicons
+            name="time-outline"
+            size={16}
+            color={colors.warning}
+          />
+          <Text
+            style={[
+              styles.historicalDataNoticeText,
+              { color: colors.warning, fontSize: theme.fontSize.sm },
+            ]}
+          >
+            Nie udało się pobrać aktualnych danych wykresu. Wyświetlane świece
+            są historyczne i mogą być nieaktualne.
+          </Text>
+        </View>
+      )}
 
       {/* Pełnoekranowy widok tego samego wykresu z siatką, OHLC i legendą */}
       <ChartFullscreenModal
@@ -336,11 +415,30 @@ export function StockCandleChart({
         initialRangeIndex={rangeIndex}
         initialInterval={interval}
       />
+      {latest && (
+        <Text
+          style={[
+            styles.muted,
+            { color: colors.textMuted, marginTop: 6 },
+          ]}
+        >
+          Ostatnie dane: {formatCandleTime(latest.timestamp, interval)}
+        </Text>
+      )}
     </View>
   );
 }
 
-// Komponent przycisku wyboru zakresu lub interwału wykresu
+/**
+ * Przycisk wyboru zakresu lub interwału wykresu.
+ *
+ * @param props Właściwości przycisku.
+ * @param props.label Etykieta.
+ * @param props.active Czy opcja jest wybrana.
+ * @param props.disabled Czy przycisk jest wyłączony.
+ * @param props.onPress Akcja po naciśnięciu.
+ * @param props.colors Kolory motywu.
+ */
 function ChartButton({
   label,
   active,
@@ -359,20 +457,15 @@ function ChartButton({
       disabled={disabled}
       onPress={onPress}
       accessibilityRole="button"
-      style={[
-        styles.button,
-        {
-          backgroundColor: active ? colors.accent : colors.surfaceMutedGlass,
-          borderColor: active ? colors.accent : colors.borderGlass,
-          opacity: disabled ? 0.35 : 1,
-        },
-      ]}
+      accessibilityState={{ selected: active, disabled }}
+      hitSlop={6}
+      style={{ opacity: disabled ? 0.35 : 1 }}
     >
       <Text
         style={{
-          color: active ? "#ffffff" : colors.textMuted,
+          color: active ? colors.accent : colors.textMuted,
           fontSize: 12,
-          fontWeight: "700",
+          fontWeight: active ? "700" : "500",
         }}
       >
         {label}
@@ -424,17 +517,26 @@ const styles = StyleSheet.create({
     marginTop: 18,
     marginBottom: 8,
   },
-  controls: { flexDirection: "row", gap: 8, paddingRight: 8 },
-  button: {
-    minHeight: 32,
-    paddingHorizontal: 14,
-    borderRadius: 16,
-    borderWidth: 1,
-    justifyContent: "center",
+  controls: {
+    flexDirection: "row",
     alignItems: "center",
+    gap: 10,
+    paddingRight: 8,
+  },
+  controlSeparator: {
+    fontSize: 12,
+    fontWeight: "400",
   },
   hint: { fontSize: 11, lineHeight: 16, marginBottom: 8 },
   chart: { minHeight: 280, marginTop: 16, overflow: "hidden" },
+  historicalDataNotice: {
+    flexDirection: "row",
+    alignItems: "center",
+  },
+  historicalDataNoticeText: {
+    flex: 1,
+    lineHeight: 18,
+  },
   placeholder: {
     minHeight: 280,
     alignItems: "center",

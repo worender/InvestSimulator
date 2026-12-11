@@ -4,8 +4,11 @@
  * więc walutę wyznaczamy najpierw z sufiksu, potem z kodu giełdy,
  * a na końcu z jej nazwy. Dzięki temu ORLEN na GPW dostaje PLN,
  * a ten sam emitent na giełdzie praskiej CZK - bez zgadywania "USD".
+ *
+ * @module src/currency
  */
 
+/** Sufiks tickera Yahoo (po kropce) -> waluta, np. `WA` (Warszawa) -> PLN. */
 const CURRENCY_BY_SUFFIX: Record<string, string> = {
   WA: 'PLN',
   PR: 'CZK',
@@ -47,6 +50,7 @@ const CURRENCY_BY_SUFFIX: Record<string, string> = {
   MX: 'MXN',
 };
 
+/** Kod giełdy (Yahoo lub własny) -> waluta, np. `GPW` -> PLN, `NMS` (NASDAQ) -> USD. */
 const CURRENCY_BY_EXCHANGE: Record<string, string> = {
   GPW: 'PLN',
   WSE: 'PLN',
@@ -136,6 +140,7 @@ const CURRENCY_BY_EXCHANGE_NAME: [string, string][] = [
   ['new york', 'USD'],
 ];
 
+/** Kod waluty ISO 4217 -> symbol do wyświetlania, np. `PLN` -> `zł`. */
 const CURRENCY_SYMBOLS: Record<string, string> = {
   PLN: 'zł',
   EUR: '€',
@@ -160,13 +165,40 @@ const CURRENCY_SYMBOLS: Record<string, string> = {
   ILS: '₪',
 };
 
+/** Dane instrumentu potrzebne do wyznaczenia waluty; każde pole jest opcjonalne. */
 export type InstrumentCurrencyInput = {
+  /** Ticker, np. `"PKN.WA"`. */
   symbol?: string;
+  /** Kod giełdy, np. `"GPW"` lub `"NMS"`. */
   exchange?: string;
+  /** Pełna nazwa giełdy, np. `"Warszawa GPW"`. */
   exchangeName?: string;
 };
 
-// Funkcja wyznaczająca walutę instrumentu giełdowego na podstawie symbolu, giełdy i nazwy giełdy
+/**
+ * Wyznacza walutę instrumentu giełdowego na podstawie symbolu, giełdy i nazwy giełdy.
+ *
+ * Kolejność sprawdzania (wygrywa pierwsze trafienie):
+ * 1. sufiks tickera po ostatniej kropce (`CURRENCY_BY_SUFFIX`),
+ * 2. kod giełdy (`CURRENCY_BY_EXCHANGE`),
+ * 3. fragment nazwy giełdy (`CURRENCY_BY_EXCHANGE_NAME`),
+ * 4. w ostateczności `"USD"`.
+ *
+ * Wielkość liter i spacje na brzegach nie mają znaczenia.
+ *
+ * @param input Dane instrumentu.
+ * @param input.symbol Ticker.
+ * @param input.exchange Kod giełdy.
+ * @param input.exchangeName Nazwa giełdy.
+ * @returns Kod waluty ISO 4217.
+ *
+ * @example
+ * resolveCurrency({ symbol: "PKN.WA" });                    // "PLN"
+ * resolveCurrency({ symbol: "CEZ.PR" });                    // "CZK"
+ * resolveCurrency({ symbol: "CDR", exchange: "GPW" });      // "PLN"
+ * resolveCurrency({ symbol: "X", exchangeName: "Tokyo" });  // "JPY"
+ * resolveCurrency({ symbol: "AAPL" });                      // "USD"
+ */
 export function resolveCurrency({ symbol, exchange, exchangeName }: InstrumentCurrencyInput): string {
   const ticker = (symbol ?? '').trim().toUpperCase();
   const suffix = ticker.includes('.') ? ticker.split('.').pop() ?? '' : '';
@@ -183,9 +215,63 @@ export function resolveCurrency({ symbol, exchange, exchangeName }: InstrumentCu
   return 'USD';
 }
 
-// Funkcja zwracająca symbol waluty na podstawie jej kodu (np. "PLN" -> "zł")
+/**
+ * Zwraca symbol waluty na podstawie jej kodu.
+ *
+ * @param value Kod waluty (wielkość liter nie ma znaczenia).
+ * @returns Symbol waluty; pusty tekst dla braku wartości; nieznany kod jest
+ * zwracany bez zmian.
+ *
+ * @example
+ * currencySymbol("PLN"); // "zł"
+ * currencySymbol("usd"); // "$"
+ * currencySymbol("SAR"); // "SAR"
+ */
 export function currencySymbol(value?: string): string {
   if (!value) return '';
   const key = value.trim().toUpperCase();
   return CURRENCY_SYMBOLS[key] ?? value;
+}
+
+export const FX_FEE_PERCENT = 1.44;
+
+export function roundMoney(value: number): number {
+  if (!Number.isFinite(value)) return 0;
+  const rounded = Math.round((value + 1e-9) * 100) / 100;
+  return Object.is(rounded, -0) ? 0 : rounded;
+}
+
+export function convertCurrency(
+  value: number,
+  fromCurrency: string,
+  toCurrency: string,
+  rates: Record<string, number>,
+): number {
+  const from = fromCurrency.trim().toUpperCase();
+  const to = toCurrency.trim().toUpperCase();
+  if (from === to) return value;
+  const fromRate = rates[from] ?? 1;
+  const toRate = rates[to] ?? 1;
+  if (!fromRate || !toRate) return value;
+  return (value * fromRate) / toRate;
+}
+
+export function formatAmountInput(value: string): string {
+  const normalized = value.replace(/\s/g, "").replace(",", ".");
+  const [rawInteger, rawDecimal] = normalized.split(".");
+  const integer = rawInteger.replace(/\D/g, "").replace(/^0+(?=\d)/, "");
+  const formattedInteger = integer
+    ? integer.replace(/\B(?=(\d{3})+(?!\d))/g, " ")
+    : "";
+
+  if (normalized.includes(".")) {
+    const decimal = rawDecimal?.replace(/\D/g, "").slice(0, 2) ?? "";
+    return decimal ? `${formattedInteger || "0"},${decimal}` : `${formattedInteger || "0"},`;
+  }
+  return formattedInteger;
+}
+
+export function parseAmountInput(value: string): number {
+  const normalized = value.replace(/\s/g, "").replace(",", ".");
+  return Number(normalized) || 0;
 }

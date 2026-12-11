@@ -1,3 +1,9 @@
+/**
+ * Rozwijana lista kont w ustawieniach.
+ *
+ * @module src/components/settings/AccountSwitcher
+ */
+
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { useEffect, useState } from "react";
 import {
@@ -17,15 +23,31 @@ import type { UserProfile } from "../../database/database";
 import { useTheme } from "../../theme";
 import { AccountAvatar } from "./AccountAvatar";
 
+/**
+ * Właściwości {@link AccountSwitcher}.
+ * @inline
+ */
 type AccountSwitcherProps = {
+  /** Wszystkie konta. */
   accounts: UserProfile[];
+  /** Id aktywnego konta; brak lub nieznane — pierwsze konto. */
   activeAccountId?: number;
+  /** Czy lista jest rozwinięta (komponent kontrolowany). */
   expanded: boolean;
+  /** Wywoływane po naciśnięciu nagłówka z aktywnym kontem. */
   onToggle: () => void;
+  /** Wywoływane po wybraniu konta z listy. */
   onSelect: (account: UserProfile) => void;
+  /** Wywoływane po naciśnięciu „Dodaj konto”. */
   onAdd: () => void;
 };
 
+/**
+ * Nagłówek z aktywnym kontem, który rozwija (z animacją wysokości i obrotem
+ * strzałki) listę wszystkich kont oraz przycisk dodania konta.
+ *
+ * @param props Właściwości komponentu.
+ */
 export function AccountSwitcher({
   accounts,
   activeAccountId,
@@ -116,10 +138,7 @@ export function AccountSwitcher({
       >
         <View onLayout={handleContentLayout} style={styles.dropdownBody}>
           <View
-            style={[
-              styles.dropdown,
-              { backgroundColor: colors.background },
-            ]}
+            style={[styles.dropdown, { backgroundColor: colors.background }]}
           >
             {accounts.map((account, index) => {
               const isActive = account.id === activeAccount.id;
@@ -179,7 +198,7 @@ export function AccountSwitcher({
               ]}
             >
               <View style={styles.addBadge}>
-                <Ionicons name="add" size={19} color="#22c55e" />
+                <Ionicons name="add" size={19} color={colors.positive} />
               </View>
               <Text style={[styles.addText, { color: colors.text }]}>
                 Dodaj nowe konto

@@ -1,16 +1,65 @@
+/**
+ * Klient REST backendu InvestSimulator (dane rynkowe).
+ *
+ * Moduł odpowiada za:
+ * - ustalenie adresu backendu ({@link getApiBaseUrl}),
+ * - anonimowe uwierzytelnianie urządzenia tokenem JWT (`POST /api/guest`),
+ *   przechowywanym w `expo-secure-store` (na webie w `localStorage`),
+ *   z automatycznym odświeżeniem po odpowiedzi `401`/`403`,
+ * - pobieranie świec, trendów, notowań, danych finansowych i wyników historycznych,
+ * - cache w pamięci z podejściem *stale-while-revalidate*: przeterminowane dane
+ *   są zwracane od razu, a świeże pobierane w tle,
+ * - łączenie równoległych żądań o te same dane w jedno.
+ *
+ * Błędy sieci nie są rzucane do wywołującego — funkcje zwracają `null` lub
+ * pustą tablicę i pokazują powiadomienie przez `notificationBus`.
+ *
+ * Opis endpointów backendu: moduł `backend/server`.
+ *
+ * @module src/api/marketService
+ */
+
 import Constants from "expo-constants";
 import * as Crypto from "expo-crypto";
 import * as SecureStore from "expo-secure-store";
 import { Platform } from "react-native";
+import {
+  BOND_CURRENCY,
+  BOND_EXCHANGE,
+  BOND_EXCHANGE_NAME,
+  BOND_NOMINAL_VALUE,
+  getTreasuryBond,
+  isTreasuryBond,
+  searchTreasuryBonds,
+} from "../bonds";
 import { NOTIFICATION_GROUPS, notify } from "../notificationBus";
+import { createApiCacheKey, getApiCache, setApiCache } from "../database/database";
 
+/** Domyślny port backendu (musi zgadzać się z `PORT` w `backend/.env`). */
 const API_PORT = 3000;
+/** Adres backendu na tym samym komputerze — ostateczna wartość domyślna. */
 const LOCAL_BASE_URL = `http://localhost:${API_PORT}`;
 
+/**
+ * Usuwa białe znaki i końcowe ukośniki z adresu, np.
+ * `" http://host:3000/ "` → `"http://host:3000"`.
+ *
+ * @param url Adres do znormalizowania.
+ * @returns Adres bez końcowego `/`.
+ */
 const normalizeBaseUrl = (url: string) => url.trim().replace(/\/+$/, "");
 
-// Adres serwera Metro jest użyteczny tylko w sieci lokalnej (LAN, Tailscale).
-// Dla tunelu Expo (np. *.exp.direct) nie wskazuje backendu - wtedy trzeba użyć EXPO_PUBLIC_API_URL.
+/**
+ * Sprawdza, czy host jest adresem w sieci lokalnej: `localhost`, `::1`,
+ * domena `.local` albo adres IPv4.
+ *
+ * Adres serwera Metro jest użyteczny tylko w sieci lokalnej (LAN, Tailscale).
+ * Dla tunelu Expo (np. `*.exp.direct`) nie wskazuje backendu — wtedy trzeba
+ * ustawić `EXPO_PUBLIC_API_URL`.
+ *
+ * @param host Nazwa hosta bez portu.
+ * @returns `true`, gdy host jest lokalny.
+ */
 const isLocalHost = (host: string) =>
   host === "localhost" ||
   host === "::1" ||
@@ -18,6 +67,16 @@ const isLocalHost = (host: string) =>
   host.endsWith(".local") ||
   /^\d{1,3}(\.\d{1,3}){3}$/.test(host);
 
+/**
+ * Odczytuje host serwera deweloperskiego Metro z konfiguracji Expo
+ * (`expoConfig.hostUri` lub `expoGoConfig.debuggerHost`).
+ *
+ * Telefon z Expo Go łączy się z Metro na komputerze, więc ten sam host
+ * wskazuje backend uruchomiony na tym komputerze. Hosty spoza sieci lokalnej
+ * (tunel Expo) są pomijane z ostrzeżeniem w konsoli.
+ *
+ * @returns Host (np. `"192.168.1.20"`) albo `null`, gdy brak lub nie jest lokalny.
+ */
 const getDevServerHost = (): string | null => {
   const hostUri =
     Constants.expoConfig?.hostUri ?? Constants.expoGoConfig?.debuggerHost;
@@ -39,8 +98,18 @@ const getDevServerHost = (): string | null => {
   }
 };
 
-// Adres backendu: EXPO_PUBLIC_API_URL > host serwera Metro > /api/config > localhost.
-// Dzięki EXPO_PUBLIC_API_URL ten sam kod obsługuje pracę lokalną i przez tunel (Tailscale, cloudflared itp.).
+/**
+ * Ustala adres backendu według priorytetu:
+ * 1. zmienna `EXPO_PUBLIC_API_URL`,
+ * 2. host serwera Metro ({@link getDevServerHost}) z portem {@link API_PORT},
+ * 3. pole `url` z `GET http://localhost:3000/api/config`,
+ * 4. {@link LOCAL_BASE_URL}.
+ *
+ * Dzięki `EXPO_PUBLIC_API_URL` ten sam kod obsługuje pracę lokalną i przez
+ * tunel (Tailscale, cloudflared itp.).
+ *
+ * @returns Adres bazowy backendu bez końcowego `/`.
+ */
 const resolveApiBaseUrl = async (): Promise<string> => {
   const configuredUrl = process.env.EXPO_PUBLIC_API_URL?.trim();
   if (configuredUrl) {
@@ -68,44 +137,101 @@ const resolveApiBaseUrl = async (): Promise<string> => {
   return LOCAL_BASE_URL;
 };
 
+/** Zapamiętany wynik `resolveApiBaseUrl` — adres jest ustalany raz na uruchomienie. */
 let apiBaseUrlPromise: Promise<string> | null = null;
 
+/**
+ * Zwraca adres bazowy backendu, np. `"http://192.168.1.20:3000"`.
+ *
+ * Adres jest ustalany przy pierwszym wywołaniu (kolejność źródeł opisana
+ * w `resolveApiBaseUrl`), a kolejne wywołania zwracają ten sam wynik.
+ *
+ * @returns Obietnica adresu bez końcowego `/`.
+ */
 export const getApiBaseUrl = (): Promise<string> => {
   apiBaseUrlPromise ??= resolveApiBaseUrl();
   return apiBaseUrlPromise;
 };
 
+/** Jedna świeca (OHLC) wykresu — element odpowiedzi `GET /api/candles`. */
 export interface CandleData {
+  /** Początek świecy jako znacznik czasu w milisekundach. */
   timestamp: number;
+  /** Cena otwarcia. */
   open: number;
+  /** Najwyższa cena w okresie świecy. */
   high: number;
+  /** Najniższa cena w okresie świecy. */
   low: number;
+  /** Cena zamknięcia. */
   close: number;
 }
 
+/**
+ * Sprawdza, czy wartość jest tablicą świec giełdowych.
+ * @param value Wartość do sprawdzenia.
+ * @returns `true`, gdy wartość jest tablicą świec.
+ */
+const isCandleDataArray = (value: unknown): value is CandleData[] =>
+  Array.isArray(value) &&
+  value.every(
+    (candle) =>
+      typeof candle === "object" &&
+      candle !== null &&
+      Number.isFinite(candle.timestamp) &&
+      Number.isFinite(candle.open) &&
+      Number.isFinite(candle.high) &&
+      Number.isFinite(candle.low) &&
+      Number.isFinite(candle.close),
+  );
+
+/** Wynik wyszukiwarki instrumentów — element odpowiedzi `GET /api/instruments/search`. */
 export interface InstrumentSearchResult {
+  /** Symbol Yahoo, np. `"PKO.WA"`, `"AAPL"`. */
   symbol: string;
+  /** Pełna lub skrócona nazwa instrumentu. */
   name: string;
+  /** Kod giełdy w Yahoo, np. `"WSE"`, `"NMS"`. */
   exchange: string;
+  /** Czytelna nazwa giełdy, np. `"Warsaw"`, `"NASDAQ"`. */
   exchangeName: string;
+  /** Typ instrumentu w Yahoo, np. `"EQUITY"`, `"ETF"`, `"CRYPTOCURRENCY"`. */
   quoteType: string;
 }
 
+/** Status giełdy dla instrumentu — odpowiedź `GET /api/instruments/quote`. */
 export interface InstrumentQuote {
+  /** Symbol Yahoo po normalizacji. */
   symbol: string;
+  /** Nazwa giełdy. */
   exchange: string;
+  /** Stan rynku w Yahoo, np. `"REGULAR"`, `"PRE"`, `"POST"`, `"CLOSED"`. */
   marketState: string;
+  /** `true`, gdy trwa sesja (również przed- i posesyjna). */
   isOpen: boolean;
 }
 
+/** Instrument z listy trendów — element odpowiedzi `GET /api/trends`. */
 export interface DynamicTrendAsset {
+  /** Symbol Yahoo. */
   symbol: string;
+  /** Nazwa instrumentu. */
   name: string;
+  /** Kod giełdy w Yahoo. */
   exchange: string;
+  /** Czytelna nazwa giełdy. */
   exchangeName: string;
+  /** Dzienna zmiana ceny w procentach. */
   changePercent: number;
 }
 
+/**
+ * Odczytuje wartość z bezpiecznego magazynu: `expo-secure-store` na iOS
+ * i Androidzie, `localStorage` na webie.
+ *
+ * @param key Klucz wartości.
+ * @returns Zapisana wartość albo `null`, gdy jej brak.
+ */
 const getItem = async (key: string) => {
   if (Platform.OS === "web") {
     return localStorage.getItem(key);
@@ -113,6 +239,12 @@ const getItem = async (key: string) => {
   return await SecureStore.getItemAsync(key);
 };
 
+/**
+ * Zapisuje wartość w bezpiecznym magazynie (patrz {@link getItem}).
+ *
+ * @param key Klucz wartości.
+ * @param value Wartość do zapisania.
+ */
 const setItem = async (key: string, value: string) => {
   if (Platform.OS === "web") {
     localStorage.setItem(key, value);
@@ -121,6 +253,11 @@ const setItem = async (key: string, value: string) => {
   }
 };
 
+/**
+ * Usuwa wartość z bezpiecznego magazynu (patrz {@link getItem}).
+ *
+ * @param key Klucz wartości.
+ */
 const deleteItem = async (key: string) => {
   if (Platform.OS === "web") {
     localStorage.removeItem(key);
@@ -129,7 +266,15 @@ const deleteItem = async (key: string) => {
   }
 };
 
-// Funkcja pobierająca token JWT (lub generująca nowy)
+/**
+ * Zwraca token JWT z magazynu albo pobiera nowy z backendu.
+ *
+ * Gdy tokenu nie ma, używa anonimowego identyfikatora urządzenia (`deviceId`,
+ * losowy UUID tworzony przy pierwszym uruchomieniu i zapisywany w magazynie),
+ * wywołuje `POST /api/guest` i zapisuje otrzymany token pod kluczem `jwtToken`.
+ *
+ * @returns Token JWT albo `null`, gdy backend jest niedostępny lub nie zwrócił tokenu.
+ */
 const requestToken = async (): Promise<string | null> => {
   try {
     const storedToken = await getItem("jwtToken");
@@ -145,11 +290,21 @@ const requestToken = async (): Promise<string | null> => {
     }
 
     const baseUrl = await getApiBaseUrl();
-    const response = await fetch(`${baseUrl}/api/guest`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ deviceId }),
-    });
+
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 5_000); // 5 sekund
+
+    let response: Response;
+    try {
+      response = await fetch(`${baseUrl}/api/guest`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ deviceId }),
+        signal: controller.signal,
+      });
+    } finally {
+      clearTimeout(timeoutId);
+    }
 
     if (!response.ok) {
       const details = await response.text();
@@ -175,9 +330,17 @@ const requestToken = async (): Promise<string | null> => {
   }
 };
 
-// Jedno żądanie tokenu na raz - kilka ekranów prosi o niego równolegle
+/** Trwające żądanie tokenu — kilka ekranów prosi o token równolegle. */
 let tokenRequest: Promise<string | null> | null = null;
 
+/**
+ * Zwraca token JWT do nagłówka `Authorization`.
+ *
+ * Równoległe wywołania korzystają z jednego wywołania {@link requestToken},
+ * dzięki czemu przy starcie aplikacji powstaje tylko jedno żądanie `/api/guest`.
+ *
+ * @returns Token JWT albo `null`.
+ */
 const getValidToken = (): Promise<string | null> => {
   tokenRequest ??= requestToken().finally(() => {
     tokenRequest = null;
@@ -185,7 +348,16 @@ const getValidToken = (): Promise<string | null> => {
   return tokenRequest;
 };
 
-// Odświeża token po odpowiedzi 401/403
+/**
+ * Odświeża token po odpowiedzi `401`/`403`.
+ *
+ * Jeśli w magazynie jest już inny token niż odrzucony (odświeżył go
+ * równoległy request), zwraca go. W przeciwnym razie usuwa stary token
+ * i pobiera nowy przez {@link getValidToken}.
+ *
+ * @param staleToken Token, który backend odrzucił.
+ * @returns Nowy token albo `null`.
+ */
 const refreshAuthToken = async (staleToken: string): Promise<string | null> => {
   const currentToken = await getItem("jwtToken");
   if (currentToken && currentToken !== staleToken) {
@@ -195,14 +367,30 @@ const refreshAuthToken = async (staleToken: string): Promise<string | null> => {
   return getValidToken();
 };
 
-// State do śledzenia błędów fetchowania świec
+/**
+ * Ostatni błąd pobierania świec dla każdego symbolu.
+ *
+ * Klucz: symbol, wartość: błąd i czas jego wystąpienia (ms). Służy do
+ * wstrzymania ponownych prób na `FETCH_RETRY_MINUTES` po błędzie
+ * (patrz {@link canRetryFetch}).
+ */
 const lastFetchErrorMap = new Map<
   string,
   { error: Error | null; timestamp: number }
 >();
+/** Czas wstrzymania ponownego pobierania świec po błędzie: 1 minuta. */
 const FETCH_RETRY_MINUTES = 1; // 60 sekund
 
-// Funkcja sprawdzająca czy można ponowić próbę pobierania świec dla danego symbolu
+/**
+ * Sprawdza, czy można ponowić pobieranie świec dla symbolu.
+ *
+ * Po błędzie pobierania kolejna próba jest możliwa dopiero po
+ * `FETCH_RETRY_MINUTES` minutach — zapobiega to zasypywaniu backendu
+ * żądaniami, gdy Yahoo nie ma danych dla instrumentu.
+ *
+ * @param symbol Symbol instrumentu; bez symbolu zawsze zwraca `true`.
+ * @returns `true`, gdy nie było błędu lub minął czas wstrzymania.
+ */
 const canRetryFetch = (symbol?: string): boolean => {
   if (!symbol) return true;
   const state = lastFetchErrorMap.get(symbol);
@@ -213,7 +401,12 @@ const canRetryFetch = (symbol?: string): boolean => {
   return true;
 };
 
-// Funkcja zapisująca błąd fetchowania dla danego symbolu
+/**
+ * Zapisuje błąd pobierania świec dla symbolu wraz z bieżącym czasem.
+ *
+ * @param symbol Symbol instrumentu.
+ * @param error Błąd, który wystąpił.
+ */
 const recordFetchError = (symbol: string, error: Error): void => {
   lastFetchErrorMap.set(symbol, {
     error,
@@ -221,7 +414,11 @@ const recordFetchError = (symbol: string, error: Error): void => {
   });
 };
 
-// Funkcja czyszcząca state po pomyślnym pobraniu
+/**
+ * Czyści zapisany błąd pobierania świec po udanym pobraniu.
+ *
+ * @param symbol Symbol instrumentu; bez symbolu czyści błędy wszystkich symboli.
+ */
 const clearFetchError = (symbol?: string): void => {
   if (!symbol) {
     lastFetchErrorMap.clear();
@@ -230,29 +427,82 @@ const clearFetchError = (symbol?: string): void => {
   }
 };
 
-// Eksport funkcji pomocniczych dla komponentów
+// Eksport funkcji pomocniczych dla komponentów (np. TrendCards pomija pobieranie świec po błędzie)
 export { canRetryFetch, lastFetchErrorMap };
 
-// Cache dla danych giełdowych (świece, trendy, notowania, dane finansowe, wyniki historyczne)
+/**
+ * Wpis cache danych giełdowych (świece, trendy, notowania, dane finansowe,
+ * wyniki historyczne).
+ *
+ * @typeParam T Typ przechowywanych danych.
+ */
 interface CacheItem<T> {
+  /** Dane z backendu. */
   data: T;
+  /** Czas zapisu w ms (`Date.now()`), względem którego liczony jest TTL. */
   timestamp: number;
 }
 
-const CANDLES_CACHE_TTL = 5 * 60 * 1000; // 5 minut
+/** Po ilu ms świece są uznawane za nieaktualne: 5 minut. */
+const CANDLES_CACHE_TTL = 5 * 60 * 1000; // 5 minut ///Uwaga do zmiany: 5 * 60 * 1000; 
+/** Po ilu ms trendy są uznawane za nieaktualne: 10 minut. */
 const TRENDS_CACHE_TTL = 10 * 60 * 1000; // 10 minut
+/** Po ilu ms notowania są uznawane za nieaktualne: 2 minuty. */
 const QUOTES_CACHE_TTL = 2 * 60 * 1000; // 2 minuty
-const FINANCIALS_CACHE_TTL = 10 * 60 * 1000; // 10 minut
-const PERFORMANCE_CACHE_TTL = 10 * 60 * 1000; // 10 minut
+/** Po ilu ms dane finansowe są uznawane za nieaktualne: 10 minut. */
+const FINANCIALS_CACHE_TTL = 10 * 60 * 1000; // 10 minut ///Uwaga do zmiany: 10 * 60 * 1000; 
+/** Po ilu ms wyniki historyczne są uznawane za nieaktualne: 10 minut. */
+const PERFORMANCE_CACHE_TTL = 10 * 60 * 1000; // 10 minut  
 
+/** Cache świec, klucz: `"<symbol>_<interval>_<days>_<exchange>"`. */
 const candlesCache = new Map<string, CacheItem<CandleData[]>>();
+/** Klucze świec aktualnie prezentowanych z trwałego cache'u po błędzie API. */
+const historicalCandlesCache = new Set<string>();
+/** Cache trendów, klucz: kategoria (np. `"gainers"`). */
 const trendsCache = new Map<string, CacheItem<DynamicTrendAsset[]>>();
+/** Cache szczegółów notowań, klucz: `"<symbol>_<exchange>"`. */
 const quoteDetailsCache = new Map<string, CacheItem<StockQuoteDetails>>();
+/** Cache danych finansowych, klucz: `"<symbol>_<exchange>"`. */
 const financialsCache = new Map<string, CacheItem<StockFinancialData>>();
+/** Cache wyników historycznych, klucz: `"<symbol>_<exchange>"`. */
 const performanceCache = new Map<string, CacheItem<StockPerformanceData>>();
 
+const quoteDetailsListeners = new Set<() => void>();
+let quoteDetailsVersion = 0;
+
+const publishQuoteDetails = (
+  key: string,
+  data: StockQuoteDetails,
+): void => {
+  quoteDetailsCache.set(key, { data, timestamp: Date.now() });
+  quoteDetailsVersion += 1;
+  for (const listener of quoteDetailsListeners) listener();
+};
+
+export const subscribeQuoteDetails = (listener: () => void): (() => void) => {
+  quoteDetailsListeners.add(listener);
+  return () => {
+    quoteDetailsListeners.delete(listener);
+  };
+};
+
+export const getQuoteDetailsVersion = (): number => quoteDetailsVersion;
+
+/** Trwające żądania do backendu, klucz: identyfikator żądania (patrz {@link withInFlight}). */
 const inFlightRequests = new Map<string, Promise<unknown>>();
 
+/**
+ * Łączy równoległe żądania o te same dane w jedno.
+ *
+ * Jeśli żądanie o danym kluczu już trwa, zwraca jego obietnicę zamiast
+ * wywoływać `fetcher` ponownie. Po zakończeniu (sukces lub błąd) klucz jest
+ * zwalniany.
+ *
+ * @typeParam T Typ wyniku żądania.
+ * @param key Identyfikator żądania, np. `"candles_PKO_1d_30_GPW"`.
+ * @param fetcher Funkcja wykonująca żądanie.
+ * @returns Obietnica wyniku — wspólna dla wszystkich równoległych wywołań.
+ */
 function withInFlight<T>(key: string, fetcher: () => Promise<T>): Promise<T> {
   const existing = inFlightRequests.get(key);
   if (existing) {
@@ -265,7 +515,19 @@ function withInFlight<T>(key: string, fetcher: () => Promise<T>): Promise<T> {
   return promise;
 }
 
-// Synchroniczne odczyty z cache
+/**
+ * Synchronicznie zwraca świece z cache, bez żądania do backendu.
+ *
+ * Pozwala od razu wyrenderować wykres (bez szkieletu ładowania), gdy dane
+ * zostały wcześniej pobrane, np. przez {@link preloadMarketData}.
+ * Nie sprawdza, czy dane są aktualne.
+ *
+ * @param symbol Symbol instrumentu.
+ * @param interval Interwał świec (domyślnie `"1d"`).
+ * @param days Liczba dni wstecz (domyślnie 30).
+ * @param exchange Giełda instrumentu.
+ * @returns Świece z cache albo `null`, gdy ich brak.
+ */
 export const getCachedStockCandles = (
   symbol: string,
   interval: "1m" | "5m" | "15m" | "1h" | "1d" | "1wk" = "1d",
@@ -276,12 +538,25 @@ export const getCachedStockCandles = (
   return candlesCache.get(key)?.data ?? null;
 };
 
+/**
+ * Synchronicznie zwraca trendy z cache, bez żądania do backendu.
+ *
+ * @param category Kategoria trendów, np. `"gainers"`.
+ * @returns Trendy z cache albo `null`, gdy ich brak.
+ */
 export const getCachedDynamicTrends = (
   category: string,
 ): DynamicTrendAsset[] | null => {
   return trendsCache.get(category)?.data ?? null;
 };
 
+/**
+ * Synchronicznie zwraca szczegóły notowania z cache, bez żądania do backendu.
+ *
+ * @param symbol Symbol instrumentu.
+ * @param exchange Giełda instrumentu.
+ * @returns Szczegóły notowania albo `null`, gdy ich brak.
+ */
 export const getCachedQuoteDetails = (
   symbol: string,
   exchange?: string,
@@ -290,6 +565,13 @@ export const getCachedQuoteDetails = (
   return quoteDetailsCache.get(key)?.data ?? null;
 };
 
+/**
+ * Synchronicznie zwraca dane finansowe z cache, bez żądania do backendu.
+ *
+ * @param symbol Symbol instrumentu.
+ * @param exchange Giełda instrumentu.
+ * @returns Dane finansowe albo `null`, gdy ich brak.
+ */
 export const getCachedStockData = (
   symbol: string,
   exchange?: string,
@@ -298,28 +580,87 @@ export const getCachedStockData = (
   return financialsCache.get(key)?.data ?? null;
 };
 
+/**
+ * Czyści cały cache danych rynkowych i listę trwających żądań.
+ *
+ * Kolejne wywołania funkcji `get*` pobiorą dane z backendu od nowa.
+ */
 export const clearMarketCache = (): void => {
   candlesCache.clear();
+  historicalCandlesCache.clear();
   trendsCache.clear();
   quoteDetailsCache.clear();
   financialsCache.clear();
   performanceCache.clear();
+  quoteDetailsVersion += 1;
+  for (const listener of quoteDetailsListeners) listener();
   inFlightRequests.clear();
 };
 
+/**
+ * Pobiera świece z `GET /api/candles`, zapisuje udane dane w cache'u
+ * pamięciowym i próbuje utrwalić je w SQLite.
+ *
+ * Gdy ponowienie jest zablokowane przez {@link canRetryFetch}, pokazuje
+ * powiadomienie i zwraca `null`. Po odpowiedzi `401`/`403` jednorazowo
+ * odświeża token. Samo żądanie HTTP świec (bez pobierania tokenu i ustalania
+ * adresu backendu) ma limit 5 sekund. Po błędzie próbuje odczytać dane
+ * z trwałego cache'u SQLite; jeśli je znajdzie, zwraca je i pokazuje ostrzeżenie.
+ *
+ * @param symbol Symbol instrumentu.
+ * @param interval Interwał świec.
+ * @param days Liczba dni wstecz.
+ * @param exchange Giełda instrumentu.
+ * @returns Świece z API lub trwałego cache'u, albo `null`, gdy ich brak.
+ */
 const fetchStockCandlesFromApi = async (
   symbol: string,
   interval: "1m" | "5m" | "15m" | "1h" | "1d" | "1wk" = "1d",
   days: number = 30,
   exchange?: string,
+  onHistoricalData?: (isHistorical: boolean) => void,
 ): Promise<CandleData[] | null> => {
-  const token = await getValidToken();
-  if (!token) {
-    console.error("Nie udało się uzyskać tokenu JWT");
-    return null;
-  }
+
+  const memoryKey = `${symbol}_${interval}_${days}_${exchange || ""}`;
+  const reportHistoricalStatus = (isHistorical: boolean) => {
+    if (isHistorical) {
+      historicalCandlesCache.add(memoryKey);
+    } else {
+      historicalCandlesCache.delete(memoryKey);
+    }
+    onHistoricalData?.(isHistorical);
+  };
+  const persistentKey = createApiCacheKey("market:candles", {
+    symbol,
+    interval,
+    days,
+    exchange,
+  });
+
+  const restoreCachedCandles = async (): Promise<CandleData[] | null> => {
+    try {
+      const cached = await getApiCache<CandleData[]>(
+        persistentKey,
+        isCandleDataArray,
+      );
+      if (!cached) return null;
+
+      
+      return cached.data;
+    } catch (error) {
+      console.error("Błąd odczytu cache świec:", error);
+      return null;
+    }
+  };
+
+  let allowCacheFallback = true;
 
   try {
+    const token = await getValidToken();
+    if (!token) {
+      throw new Error("Nie udało się uzyskać tokenu JWT");
+    }
+
     const baseUrl = await getApiBaseUrl();
     const exchangeQuery = exchange
       ? `&exchange=${encodeURIComponent(exchange)}`
@@ -345,80 +686,199 @@ const fetchStockCandlesFromApi = async (
         category: NOTIFICATION_GROUPS.marketChart,
         message: `Oczekiwanie na ponowną próbę pobrania danych świec dla ${symbol}. Próba za ${remainingSeconds} sekund...`,
       });
+      reportHistoricalStatus(false);
       return null;
     }
 
-    const request = (authToken: string) =>
-      fetch(url, {
-        headers: { Authorization: `Bearer ${authToken}` },
-      });
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 5_000);
 
-    let response = await request(token);
+    try {
+        const request = (authToken: string) =>
+          fetch(url, {
+            headers: { Authorization: `Bearer ${authToken}` },
+            signal: controller.signal,
+          });
 
-    // Token wygasł (401/403), usuwamy go i ponawiamy próbę tylko raz
-    if (response.status === 401 || response.status === 403) {
-      const refreshedToken = await refreshAuthToken(token);
-      if (refreshedToken && refreshedToken !== token) {
-        response = await request(refreshedToken);
+        let response = await request(token);
+      
+
+        // Token wygasł (401/403), usuwamy go i ponawiamy próbę tylko raz
+        if (response.status === 401 || response.status === 403) {
+          const refreshedToken = await refreshAuthToken(token);
+          if (refreshedToken && refreshedToken !== token) {
+            response = await request(refreshedToken);
+          }
+        }
+      
+
+      if (!response.ok) {
+        allowCacheFallback = true;
+
+        throw new Error(`Błąd serwera: ${response.status}`);
       }
+
+      const rawData: unknown = await response.json();
+      if (!isCandleDataArray(rawData)) {
+        throw new Error("Nieprawidłowy format danych świec");
+      }
+
+      const data = rawData as CandleData[];
+      clearFetchError(symbol);
+
+      const fetchedAt = Date.now();
+      candlesCache.set(memoryKey, { data, timestamp: fetchedAt });
+
+      try {
+        await setApiCache<CandleData[]>(persistentKey, data, isCandleDataArray);
+      } catch (error) {
+        console.error("Błąd zapisu świec do cache:", error);
+      }
+
+      reportHistoricalStatus(false);
+      return data;
+    } finally {
+      clearTimeout(timeoutId);
     }
-
-    if (!response.ok) {
-      throw new Error(`Błąd serwera: ${response.status}`);
-    }
-
-    const data = (await response.json()) as CandleData[];
-    clearFetchError(symbol);
-
-    const cacheKey = `${symbol}_${interval}_${days}_${exchange || ""}`;
-    candlesCache.set(cacheKey, { data, timestamp: Date.now() });
-    return data;
   } catch (error) {
-    console.error("Błąd pobierania świec giełdowych:", error);
-    recordFetchError(symbol, error as Error);
-    notify({
-      variant: "warning",
-      title: "Brak notowań",
-      category: NOTIFICATION_GROUPS.marketChart,
-      message: `Nie udało się pobrać danych wykresu dla ${symbol}. Spróbuj ponownie za chwilę.`,
-    });
+    if (allowCacheFallback) {
+      const cached = await restoreCachedCandles();
+      if (cached) {
+        notify({
+          variant: "warning",
+          title: "Brak aktualnych danych",
+          category: NOTIFICATION_GROUPS.marketChart,
+          message: `Nie udało się pobrać aktualnych danych dla ${symbol}. Wyświetlamy dane historyczne, mogą być nieaktualne.`,
+        });
+
+        reportHistoricalStatus(true);
+        return cached;
+      }
+      
+    }else{
+      console.error("Błąd pobierania świec giełdowych:", error);
+      recordFetchError(symbol, error as Error);
+
+      notify({
+        variant: "warning",
+        title: "Brak aktualnych danych",
+        category: NOTIFICATION_GROUPS.marketChart,
+        message: `Nie udało się pobrać aktualnych danych wykresu dla ${symbol}. Spróbuj ponownie za chwilę.`,
+      });
+    }
+
+    reportHistoricalStatus(false);
     return null;
   }
+
 };
 
-// Funkcja pobierająca dane świec giełdowych
+/**
+ * Zwraca świece (OHLC) instrumentu do wykresu.
+ *
+ * Dane z cache'u pamięciowego są zwracane od razu; jeśli są starsze niż
+ * `CANDLES_CACHE_TTL`, API jest odświeżane w tle. Bez cache pamięciowego
+ * (lub z `forceRefresh`) funkcja czeka na żądanie API. Gdy ono się nie uda,
+ * może zwrócić świece z trwałego cache'u SQLite i pokazać ostrzeżenie.
+ *
+ * @param symbol Symbol instrumentu, np. `"PKO"`, `"AAPL"`.
+ * @param interval Interwał świec: `"1m"`, `"5m"`, `"15m"`, `"1h"`, `"1d"` (domyślnie) lub `"1wk"`.
+ * @param days Liczba dni wstecz (domyślnie 30).
+ * @param exchange Giełda instrumentu, np. `"GPW"`, `"NASDAQ"`.
+ * @param options.forceRefresh Gdy `true`, pomija cache pamięciowy i czeka na
+ * odpowiedź API; przy błędzie nadal może zwrócić świece z cache'u SQLite.
+ * @param options.onHistoricalData Informuje, czy zwrócone świece pochodzą z trwałego cache'u.
+ * @returns Świece albo `null`, gdy brak danych w API i trwałym cache'u.
+ */
 export const getStockCandles = async (
   symbol: string,
   interval: "1m" | "5m" | "15m" | "1h" | "1d" | "1wk" = "1d",
   days: number = 30,
   exchange?: string,
-  options?: { forceRefresh?: boolean },
+  options?: {
+    forceRefresh?: boolean;
+    onHistoricalData?: (isHistorical: boolean) => void;
+  },
 ): Promise<CandleData[] | null> => {
   const cacheKey = `${symbol}_${interval}_${days}_${exchange || ""}`;
   const cached = candlesCache.get(cacheKey);
 
+  if (isTreasuryBond(symbol, exchange)) {
+    const data = buildBondCandles(interval, days);
+    candlesCache.set(cacheKey, { data, timestamp: Date.now() });
+    historicalCandlesCache.delete(cacheKey);
+    options?.onHistoricalData?.(false);
+    return data;
+  }
+
   if (cached && !options?.forceRefresh) {
     const isFresh = Date.now() - cached.timestamp < CANDLES_CACHE_TTL;
+    options?.onHistoricalData?.(historicalCandlesCache.has(cacheKey));
     if (!isFresh) {
       // Pobieranie w tle
       void withInFlight(`candles_${cacheKey}`, () =>
-        fetchStockCandlesFromApi(symbol, interval, days, exchange),
-      );
+        fetchStockCandlesFromApi(
+          symbol,
+          interval,
+          days,
+          exchange,
+          options?.onHistoricalData,
+        ),
+      ).then(() => {
+        options?.onHistoricalData?.(historicalCandlesCache.has(cacheKey));
+      });
     }
     return cached.data;
   }
 
   return withInFlight(`candles_${cacheKey}`, () =>
-    fetchStockCandlesFromApi(symbol, interval, days, exchange),
-  );
+    fetchStockCandlesFromApi(
+      symbol,
+      interval,
+      days,
+      exchange,
+      options?.onHistoricalData,
+    ),
+  ).then((data) => {
+    options?.onHistoricalData?.(historicalCandlesCache.has(cacheKey));
+    return data;
+  });
 };
 
-// Funckja obsługująca wyszukiwarkę instrumentów giełdowych
+/**
+ * Wyszukuje instrumenty po nazwie lub symbolu (`GET /api/instruments/search`).
+ *
+ * Fraza krótsza niż 2 znaki (po przycięciu) zwraca pustą listę bez żądania.
+ * Zwraca maksymalnie 20 wyników. Przy błędzie pokazuje powiadomienie.
+ *
+ * @param query Wpisana fraza, np. `"orlen"`.
+ * @returns Lista wyników; pusta przy braku wyników lub błędzie.
+ */
 export const searchInstruments = async (
   query: string,
 ): Promise<InstrumentSearchResult[]> => {
   const normalizedQuery = query.trim();
   if (normalizedQuery.length < 2) return [];
+
+  const bondResults: InstrumentSearchResult[] = searchTreasuryBonds(
+    normalizedQuery,
+  ).map((bond) => ({
+    symbol: bond.symbol,
+    name: bond.name,
+    exchange: BOND_EXCHANGE,
+    exchangeName: BOND_EXCHANGE_NAME,
+    quoteType: "BOND",
+  }));
+
+  const mergeBondResults = (results: InstrumentSearchResult[]) => {
+    const seen = new Set(
+      bondResults.map((bond) => `${bond.symbol}_${bond.exchange}`),
+    );
+    const yahooResults = results.filter(
+      (result) => !seen.has(`${result.symbol}_${result.exchange}`),
+    );
+    return [...bondResults, ...yahooResults];
+  };
 
   try {
     const baseUrl = await getApiBaseUrl();
@@ -429,12 +889,12 @@ export const searchInstruments = async (
       );
 
     let token = await getValidToken();
-    if (!token) return [];
+    if (!token) return bondResults;
 
     let response = await request(token);
     if (response.status === 401 || response.status === 403) {
       const refreshedToken = await refreshAuthToken(token);
-      if (!refreshedToken) return [];
+      if (!refreshedToken) return bondResults;
       token = refreshedToken;
       response = await request(token);
     }
@@ -449,9 +909,10 @@ export const searchInstruments = async (
     const data: unknown = await response.json();
     if (!Array.isArray(data))
       throw new Error("Nieprawidłowy format wyników wyszukiwania");
-    return data as InstrumentSearchResult[];
+    return mergeBondResults(data as InstrumentSearchResult[]);
   } catch (error) {
     console.error("Błąd wyszukiwania instrumentów:", error);
+    if (bondResults.length > 0) return bondResults;
     notify({
       variant: "error",
       title: "Wyszukiwanie nie powiodło się",
@@ -463,11 +924,29 @@ export const searchInstruments = async (
   }
 };
 
-// Funckja pobierająca dane dotyczące ceny instrumentu giełdowego
+/**
+ * Pobiera status giełdy dla instrumentu (`GET /api/instruments/quote`) —
+ * czy rynek jest teraz otwarty.
+ *
+ * Bez cache i bez powiadomień — błąd jest tylko logowany.
+ *
+ * @param symbol Symbol instrumentu.
+ * @param exchange Giełda instrumentu.
+ * @returns Status giełdy albo `null` przy błędzie.
+ */
 export const getInstrumentQuote = async (
   symbol: string,
   exchange?: string,
 ): Promise<InstrumentQuote | null> => {
+  if (isTreasuryBond(symbol, exchange)) {
+    return {
+      symbol,
+      exchange: BOND_EXCHANGE,
+      marketState: "OPEN",
+      isOpen: true,
+    };
+  }
+
   try {
     const baseUrl = await getApiBaseUrl();
     const request = (token: string) =>
@@ -506,6 +985,15 @@ export const getInstrumentQuote = async (
   }
 };
 
+/**
+ * Pobiera trendy z `GET /api/trends` i zapisuje je w cache.
+ *
+ * Po odpowiedzi `401`/`403` jednorazowo odświeża token i ponawia żądanie.
+ * Przy błędzie pokazuje powiadomienie.
+ *
+ * @param category Kategoria trendów.
+ * @returns Lista trendów; pusta przy błędzie.
+ */
 const fetchDynamicTrendsFromApi = async (
   category: string,
 ): Promise<DynamicTrendAsset[]> => {
@@ -548,7 +1036,17 @@ const fetchDynamicTrendsFromApi = async (
   }
 };
 
-// Funkcja pobierająca dynamiczne trendy giełdowe z Yahoo
+/**
+ * Zwraca listę trendujących instrumentów z Yahoo Finance (np. sekcja
+ * „Warte uwagi”).
+ *
+ * Działa jak {@link getStockCandles}: zwraca cache od razu, a po
+ * `TRENDS_CACHE_TTL` odświeża go w tle.
+ *
+ * @param category Kategoria: `"gainers"`, `"active"`, `"technology"` lub `"undervalued"`.
+ * @param options.forceRefresh Gdy `true`, pomija cache i czeka na świeże dane.
+ * @returns Do 10 instrumentów; pusta lista przy błędzie.
+ */
 export const getDynamicTrends = async (
   category: string,
   options?: { forceRefresh?: boolean },
@@ -570,79 +1068,380 @@ export const getDynamicTrends = async (
   );
 };
 
+/**
+ * Historyczne stopy zwrotu instrumentu — odpowiedź
+ * `GET /api/instruments/performance`. Wszystkie wartości w procentach.
+ */
 export interface StockPerformanceData {
+  /** Zmiana ceny za ostatni rok. */
   performance1Y: number;
+  /** Łączna zmiana ceny za ostatnie 3 lata. */
   performance3Y: number;
+  /** Łączna zmiana ceny za ostatnie 5 lat. */
   performance5Y: number;
+  /** Zmiana ceny od początku bieżącego roku. */
   performanceYTD: number;
+  /** Stopa zwrotu za ostatni rok (równa `performance1Y`). */
   oneYearAvgReturn: number;
+  /** Średnioroczna stopa zwrotu (CAGR) za 3 lata. */
   threeYearAvgReturn: number;
+  /** Średnioroczna stopa zwrotu (CAGR) za 5 lat. */
   fiveYearAvgReturn: number;
 }
 
+/**
+ * Skrócone szczegóły notowania instrumentu — odpowiedź
+ * `GET /api/instruments/quote-details` i element `POST /api/instruments/quotes`.
+ * Używane na listach rynku, w kartach i obserwowanych.
+ */
 export interface StockQuoteDetails {
+  /** Symbol z żądania (przed normalizacją do symbolu Yahoo). */
   symbol: string;
+  /** Waluta notowań, np. `"PLN"`, `"USD"`. */
   currency: string;
+  /** Bieżąca cena. */
   price: number;
+  /** Dzienna zmiana ceny w walucie notowań. */
   change: number;
+  /** Dzienna zmiana ceny w procentach. */
   changePercent: number;
+  /** Wolumen bieżącej sesji. */
   volume: number;
+  /** Średni dzienny wolumen. */
   averageVolume: number;
+  /** Kapitalizacja rynkowa. */
   marketCap: number;
+  /** Cena / zysk (C/Z) z ostatnich 12 miesięcy. */
   trailingPE?: number;
+  /** Prognozowany wskaźnik C/Z. */
   forwardPE?: number;
+  /** Cena / wartość księgowa (C/WK). */
   priceToBook?: number;
+  /** Liczba akcji w obrocie. */
   sharesOutstanding?: number;
+  /** Wartość księgowa na akcję. */
   bookValue?: number;
+  /** Roczna dywidenda na akcję. */
   dividendRate?: number;
+  /** Stopa dywidendy. */
   dividendYield?: number;
+  /** Najwyższa cena z 52 tygodni. */
   fiftyTwoWeekHigh?: number;
+  /** Najniższa cena z 52 tygodni. */
   fiftyTwoWeekLow?: number;
+  /** Zmiana ceny w ciągu 52 tygodni w procentach. */
   fiftyTwoWeekChangePercent?: number;
+  /** Kod giełdy notowania. */
+  exchange?: string;
 }
 
+/**
+ * Pełne dane finansowe instrumentu do ekranu szczegółów — odpowiedź
+ * `GET /api/instruments/financials`. Procenty są w skali 0–100,
+ * brakujące wartości liczbowe mają wartość `0`.
+ */
 export interface StockFinancialData {
+  /** Czy dane pochodzą z trwałego cache'u po nieudanej próbie pobrania z API. */
+  isHistorical?: boolean;
+  /** Symbol z żądania. */
   symbol: string;
+  /** Waluta notowań. */
   currency: string;
+  /** Bieżąca cena. */
   price: number;
+  /** Dzienna zmiana ceny w walucie notowań. */
   change: number;
+  /** Dzienna zmiana ceny w procentach. */
   changePercent: number;
+  /** Wolumen bieżącej sesji. */
   volume: number;
+  /** Średni dzienny wolumen (10 dni). */
   averageVolume: number;
+  /** Kapitalizacja rynkowa. */
   marketCap: number;
+  /** Liczba akcji w obrocie. */
   sharesOutstanding: number;
+  /** Wartość księgowa na akcję. */
   bookValue: number;
+  /** Roczna dywidenda na akcję. */
   dividendRate: number;
+  /** Stopa dywidendy w procentach. */
   dividendYield: number;
+  /** Data odcięcia dywidendy (ISO 8601). */
   exDividendDate?: string;
+  /** Wskaźnik wypłaty dywidendy w procentach zysku. */
   payoutRatio: number;
+  /** Średnia stopa dywidendy z 5 lat. */
   fiveYearAvgDividendYield: number;
+  /** Beta — zmienność względem rynku. */
   beta: number;
+  /** Cena / zysk z ostatnich 12 miesięcy. */
   trailingPE: number;
+  /** Prognozowany wskaźnik C/Z. */
   forwardPE: number;
+  /** Cena / wartość księgowa. */
   priceToBook: number;
+  /** Cena / sprzedaż z ostatnich 12 miesięcy. */
   priceToSales: number;
+  /** Wartość przedsiębiorstwa (EV). */
   enterpriseValue: number;
+  /** EV / przychody. */
   enterpriseValueToRevenue: number;
+  /** EV / EBITDA. */
   enterpriseValueToEbitda: number;
+  /** Kapitalizacja / wolne przepływy pieniężne. */
   priceToFreeCashFlow: number;
+  /** Marża zysku netto w procentach. */
   profitMargins: number;
+  /** Liczba akcji w wolnym obrocie (free float). */
   floatShares: number;
+  /** Liczba akcji sprzedanych na krótko. */
   sharesShort: number;
+  /** Liczba dni potrzebnych do pokrycia krótkiej sprzedaży. */
   shortRatio: number;
+  /** Krótka sprzedaż jako procent free float. */
   shortPercentOfFloat: number;
+  /** Proporcja ostatniego splitu, np. `"4:1"`. */
   lastSplitFactor: string;
+  /** Data ostatniego splitu (ISO 8601). */
   lastSplitDate?: string;
+  /** Średnioroczna stopa zwrotu (CAGR) za 5 lat. */
   fiveYearAvgReturn: number;
+  /** Średnioroczna stopa zwrotu (CAGR) za 3 lata. */
   threeYearAvgReturn: number;
+  /** Stopa zwrotu za ostatni rok. */
   oneYearAvgReturn: number;
+  /** Zmiana ceny za ostatni rok. */
   performance1Y?: number;
+  /** Łączna zmiana ceny za 3 lata. */
   performance3Y?: number;
+  /** Łączna zmiana ceny za 5 lat. */
   performance5Y?: number;
+  /** Zmiana ceny od początku roku. */
   performanceYTD?: number;
 }
 
+function buildBondQuoteDetails(symbol: string): StockQuoteDetails | null {
+  const bond = getTreasuryBond(symbol);
+  if (!bond) return null;
+  return {
+    symbol: bond.symbol,
+    currency: BOND_CURRENCY,
+    price: BOND_NOMINAL_VALUE,
+    change: 0,
+    changePercent: 0,
+    volume: 0,
+    averageVolume: 0,
+    marketCap: 0,
+    trailingPE: 0,
+    forwardPE: 0,
+    priceToBook: 0,
+    sharesOutstanding: 0,
+    bookValue: BOND_NOMINAL_VALUE,
+    dividendRate: bond.ratePercent,
+    dividendYield: bond.ratePercent,
+    fiftyTwoWeekHigh: BOND_NOMINAL_VALUE,
+    fiftyTwoWeekLow: BOND_NOMINAL_VALUE,
+    fiftyTwoWeekChangePercent: 0,
+  };
+}
+
+function buildBondFinancialData(symbol: string): StockFinancialData | null {
+  const bond = getTreasuryBond(symbol);
+  if (!bond) return null;
+  return {
+    symbol: bond.symbol,
+    currency: BOND_CURRENCY,
+    price: BOND_NOMINAL_VALUE,
+    change: 0,
+    changePercent: 0,
+    volume: 0,
+    averageVolume: 0,
+    marketCap: 0,
+    sharesOutstanding: 0,
+    bookValue: BOND_NOMINAL_VALUE,
+    dividendRate: bond.ratePercent,
+    dividendYield: bond.ratePercent,
+    exDividendDate: "",
+    payoutRatio: 0,
+    fiveYearAvgDividendYield: 0,
+    beta: 0,
+    trailingPE: 0,
+    forwardPE: 0,
+    priceToBook: 0,
+    priceToSales: 0,
+    enterpriseValue: 0,
+    enterpriseValueToRevenue: 0,
+    enterpriseValueToEbitda: 0,
+    priceToFreeCashFlow: 0,
+    profitMargins: 0,
+    floatShares: 0,
+    sharesShort: 0,
+    shortRatio: 0,
+    shortPercentOfFloat: 0,
+    lastSplitFactor: "",
+    lastSplitDate: "",
+    fiveYearAvgReturn: 0,
+    threeYearAvgReturn: 0,
+    oneYearAvgReturn: bond.ratePercent,
+    performance1Y: bond.ratePercent,
+    performance3Y: undefined,
+    performance5Y: undefined,
+    performanceYTD: bond.ratePercent,
+  };
+}
+
+function buildBondCandles(
+  interval: "1m" | "5m" | "15m" | "1h" | "1d" | "1wk",
+  days: number,
+): CandleData[] {
+  const stepMs =
+    interval === "1m"
+      ? 60_000
+      : interval === "5m"
+        ? 5 * 60_000
+        : interval === "15m"
+          ? 15 * 60_000
+          : interval === "1h"
+            ? 60 * 60_000
+            : interval === "1wk"
+              ? 7 * 24 * 60 * 60_000
+              : 24 * 60 * 60_000;
+  const requested =
+    interval === "1d"
+      ? days
+      : interval === "1wk"
+        ? Math.ceil(days / 7)
+        : Math.max(24, Math.min(days * 24, 60));
+  const count = Math.max(2, Math.min(requested, 90));
+  const now = Date.now();
+  return Array.from({ length: count }, (_, index) => ({
+    timestamp: now - (count - 1 - index) * stepMs,
+    open: BOND_NOMINAL_VALUE,
+    high: BOND_NOMINAL_VALUE,
+    low: BOND_NOMINAL_VALUE,
+    close: BOND_NOMINAL_VALUE,
+  }));
+}
+
+function publishBondQuoteDetails(
+  cacheKey: string,
+  data: StockQuoteDetails,
+): void {
+  const cached = quoteDetailsCache.get(cacheKey);
+  if (
+    cached &&
+    cached.data.price === data.price &&
+    cached.data.change === data.change &&
+    cached.data.changePercent === data.changePercent &&
+    cached.data.currency === data.currency
+  ) {
+    return;
+  }
+  publishQuoteDetails(cacheKey, data);
+}
+
 // Funkcja autentyfikująca żądania do API z użyciem tokenu JWT
+/**
+ * Sprawdza kształt danych finansowych, w tym wpisów odczytanych z cache'u.
+ *
+ * @param value Wartość do sprawdzenia.
+ * @returns `true`, gdy wartość spełnia typ {@link StockFinancialData}.
+ */
+const isStockFinancialData = (
+  value: unknown,
+): value is StockFinancialData => {
+  if (
+    typeof value !== "object" ||
+    value === null ||
+    Array.isArray(value)
+  ) {
+    return false;
+  }
+
+  const data = value as Record<string, unknown>;
+
+  const requiredNumberFields = [
+    "price",
+    "change",
+    "changePercent",
+    "volume",
+    "averageVolume",
+    "marketCap",
+    "sharesOutstanding",
+    "bookValue",
+    "dividendRate",
+    "dividendYield",
+    "payoutRatio",
+    "fiveYearAvgDividendYield",
+    "beta",
+    "trailingPE",
+    "forwardPE",
+    "priceToBook",
+    "priceToSales",
+    "enterpriseValue",
+    "enterpriseValueToRevenue",
+    "enterpriseValueToEbitda",
+    "priceToFreeCashFlow",
+    "profitMargins",
+    "floatShares",
+    "sharesShort",
+    "shortRatio",
+    "shortPercentOfFloat",
+    "fiveYearAvgReturn",
+    "threeYearAvgReturn",
+    "oneYearAvgReturn",
+  ] as const;
+
+  const optionalNumberFields = [
+    "performance1Y",
+    "performance3Y",
+    "performance5Y",
+    "performanceYTD",
+  ] as const;
+
+  return (
+    typeof data.symbol === "string" &&
+    typeof data.currency === "string" &&
+    typeof data.lastSplitFactor === "string" &&
+    (data.isHistorical === undefined ||
+      typeof data.isHistorical === "boolean") &&
+    requiredNumberFields.every(
+      (field) =>
+        typeof data[field] === "number" &&
+        Number.isFinite(data[field]),
+    ) &&
+    optionalNumberFields.every(
+      (field) =>
+        data[field] === undefined ||
+        (typeof data[field] === "number" &&
+          Number.isFinite(data[field])),
+    ) &&
+    (data.exDividendDate === undefined ||
+      typeof data.exDividendDate === "string") &&
+    (data.lastSplitDate === undefined ||
+      typeof data.lastSplitDate === "string")
+  );
+};
+
+/**
+ * Wysyła żądanie do backendu z tokenem JWT w nagłówku `Authorization`.
+ *
+ * Dokleja adres bazowy ({@link getApiBaseUrl}) do ścieżki endpointu. Po
+ * odpowiedzi `401`/`403` jednorazowo odświeża token i ponawia żądanie.
+ * Nie sprawdza statusu odpowiedzi — robi to wywołujący.
+ *
+ * @param endpointPath Ścieżka z parametrami, np. `"/api/news?topic=world"`.
+ * @param init Opcje `fetch` (metoda, body, dodatkowe nagłówki).
+ * @returns Odpowiedź HTTP albo `null`, gdy brak tokenu lub błąd sieci.
+ *
+ * @example
+ * const response = await authenticatedFetch("/api/instruments/quotes", {
+ *   method: "POST",
+ *   headers: { "Content-Type": "application/json" },
+ *   body: JSON.stringify({ instruments: [{ symbol: "PKO", exchange: "GPW" }] }),
+ * });
+ */
 export const authenticatedFetch = async (
   endpointPath: string,
   init?: RequestInit,
@@ -676,17 +1475,39 @@ export const authenticatedFetch = async (
   }
 };
 
+/**
+ * Pobiera dane finansowe z `GET /api/instruments/financials` i zapisuje
+ * odpowiedź w cache'u pamięciowym oraz SQLite. Gdy API jest niedostępne,
+ * zwraca dane z SQLite z `isHistorical: true`; przy ich braku zwraca `null`.
+ *
+ * @param symbol Symbol instrumentu.
+ * @param exchange Giełda instrumentu.
+ * @returns Aktualne dane (`isHistorical: false`), historyczne dane z cache'u
+ * (`isHistorical: true`) albo `null`, gdy brak danych.
+ */
 const fetchStockDataFromApi = async (
   symbol: string,
   exchange?: string,
 ): Promise<StockFinancialData | null> => {
+  const cacheKey = `${symbol}_${exchange || ""}`;
   const exchangeParam = exchange
     ? `&exchange=${encodeURIComponent(exchange)}`
     : "";
   const endpoint = `/api/instruments/financials?symbol=${encodeURIComponent(symbol)}${exchangeParam}`;
 
+  const controller = new AbortController();
+  let timeoutId: ReturnType<typeof setTimeout> | undefined;
+
   try {
-    const response = await authenticatedFetch(endpoint);
+    const response = await Promise.race([
+      authenticatedFetch(endpoint, { signal: controller.signal }),
+      new Promise<never>((_, reject) => {
+        timeoutId = setTimeout(() => {
+          controller.abort();
+          reject(new Error("Przekroczono limit czasu pobierania danych finansowych"));
+        }, 5_000);
+      }),
+    ]);
     if (!response) {
       throw new Error("Brak połączenia z serwerem API");
     }
@@ -699,11 +1520,59 @@ const fetchStockDataFromApi = async (
       throw new Error("Nieprawidłowy format danych finansowych");
     }
 
-    const result = data as StockFinancialData;
-    const cacheKey = `${symbol}_${exchange || ""}`;
+    if (!isStockFinancialData(data)) {
+      throw new Error("Nieprawidłowy format danych finansowych");
+    }
+
+    const result: StockFinancialData = { ...data, isHistorical: false };
+    const persistentKey = createApiCacheKey("market:financials", {
+      symbol,
+      exchange,
+    });
     financialsCache.set(cacheKey, { data: result, timestamp: Date.now() });
+    try {
+      await setApiCache<StockFinancialData>(
+        persistentKey,
+        data,
+        isStockFinancialData,
+      );
+    } catch (error) {
+      console.error("Błąd zapisu danych finansowych do cache:", error);
+
+    }
+    
+
     return result;
   } catch (error) {
+    const persistentKey = createApiCacheKey("market:financials", {
+      symbol,
+      exchange,
+    });
+
+    try {
+      const cached = await getApiCache<StockFinancialData>(
+        persistentKey,
+        isStockFinancialData,
+      );
+
+      if (cached) {
+        const historicalData: StockFinancialData = {
+          ...cached.data,
+          isHistorical: true,
+        };
+        
+        // notify({ //Rezygnacja na rzecz jednego powiadomienia o błędzie.
+        //   variant: "warning",
+        //   title: "Brak aktualnych danych finansowych",
+        //   category: NOTIFICATION_GROUPS.marketFinancials,
+        //   message: `Nie udało się pobrać aktualnych danych finansowych dla ${symbol}. Wyświetlamy dane historyczne, mogą być nieaktualne.`,
+        // });
+        return historicalData;
+      }
+    } catch (cacheError) {
+      console.error("Błąd odczytu danych finansowych z cache:", cacheError);
+    }
+
     console.error(`Błąd getStockData dla ${symbol}:`, error);
     notify({
       variant: "error",
@@ -712,10 +1581,27 @@ const fetchStockDataFromApi = async (
       message: `Nie udało się pobrać danych finansowych dla ${symbol}. Sprawdź połączenie i spróbuj ponownie.`,
     });
     return null;
+  } finally {
+    if (timeoutId !== undefined) clearTimeout(timeoutId);
   }
 };
 
-// Funckja pobierająca dane finansowe instrumentu giełdowego
+/**
+ * Zwraca pełne dane finansowe instrumentu (ekran szczegółów).
+ *
+ * Zwraca dane z cache'u pamięciowego od razu, a po `FINANCIALS_CACHE_TTL`
+ * odświeża je w tle. Przy braku wpisu lub `forceRefresh` próbuje pobrać dane
+ * z API; po błędzie może zwrócić trwały cache oznaczony `isHistorical: true`.
+ * Niekompletne dane można uzupełnić przez {@link enrichFinancialData}, a gdy
+ * danych nadal brak — zbudować je przez {@link buildFallbackFinancialData}.
+ *
+ * @param symbol Symbol instrumentu.
+ * @param exchange Giełda instrumentu.
+ * @param options.forceRefresh Gdy `true`, pomija cache pamięciowy i próbuje
+ * pobrać dane z API; przy błędzie nadal może zwrócić dane z trwałego cache'u.
+ * @returns Dane finansowe z flagą `isHistorical` określającą ich źródło albo
+ * `null`, gdy brak danych w API i trwałym cache'u.
+ */
 export const getStockData = async (
   symbol: string,
   exchange?: string,
@@ -723,6 +1609,12 @@ export const getStockData = async (
 ): Promise<StockFinancialData | null> => {
   const cacheKey = `${symbol}_${exchange || ""}`;
   const cached = financialsCache.get(cacheKey);
+
+  if (isTreasuryBond(symbol, exchange)) {
+    const data = buildBondFinancialData(symbol);
+    if (data) financialsCache.set(cacheKey, { data, timestamp: Date.now() });
+    return data;
+  }
 
   // Jeśli znaleziono w cache i nie wymuszono odświeżenia, zwróć z cache
   if (cached && !options?.forceRefresh) {
@@ -741,6 +1633,15 @@ export const getStockData = async (
   );
 };
 
+/**
+ * Pobiera wyniki historyczne z `GET /api/instruments/performance` i zapisuje
+ * je w cache. Odpowiedź z błędem HTTP zwraca `null` bez powiadomienia;
+ * powiadomienie pojawia się tylko przy błędzie sieci lub parsowania.
+ *
+ * @param symbol Symbol instrumentu.
+ * @param exchange Giełda instrumentu.
+ * @returns Wyniki historyczne albo `null`.
+ */
 const fetchStockPerformanceFromApi = async (
   symbol: string,
   exchange?: string,
@@ -772,12 +1673,23 @@ const fetchStockPerformanceFromApi = async (
   }
 };
 
-// Funkcja pobierająca dane dotyczące wyników historycznych instrumentu giełdowego
+/**
+ * Zwraca historyczne stopy zwrotu instrumentu (1Y, 3Y, 5Y, YTD, średnioroczne).
+ *
+ * Zwraca cache od razu, a po `PERFORMANCE_CACHE_TTL` odświeża go w tle.
+ *
+ * @param symbol Symbol instrumentu.
+ * @param exchange Giełda instrumentu.
+ * @param options.forceRefresh Gdy `true`, pomija cache i czeka na świeże dane.
+ * @returns Wyniki historyczne albo `null`.
+ */
 export const getStockPerformance = async (
   symbol: string,
   exchange?: string,
   options?: { forceRefresh?: boolean },
 ): Promise<StockPerformanceData | null> => {
+  if (isTreasuryBond(symbol, exchange)) return null;
+
   const cacheKey = `${symbol}_${exchange || ""}`;
   const cached = performanceCache.get(cacheKey);
 
@@ -796,6 +1708,15 @@ export const getStockPerformance = async (
   );
 };
 
+/**
+ * Pobiera szczegóły notowania z `GET /api/instruments/quote-details`
+ * i zapisuje je w cache. Odpowiedź z błędem HTTP zwraca `null` bez
+ * powiadomienia; powiadomienie pojawia się przy błędzie sieci lub parsowania.
+ *
+ * @param symbol Symbol instrumentu.
+ * @param exchange Giełda instrumentu.
+ * @returns Szczegóły notowania albo `null`.
+ */
 const fetchStockQuoteDetailsFromApi = async (
   symbol: string,
   exchange?: string,
@@ -813,7 +1734,7 @@ const fetchStockQuoteDetailsFromApi = async (
 
     const data = (await response.json()) as StockQuoteDetails;
     const cacheKey = `${symbol}_${exchange || ""}`;
-    quoteDetailsCache.set(cacheKey, { data, timestamp: Date.now() });
+    publishQuoteDetails(cacheKey, data);
     return data;
   } catch (error) {
     console.error(`Błąd getStockQuoteDetails dla ${symbol}:`, error);
@@ -827,7 +1748,17 @@ const fetchStockQuoteDetailsFromApi = async (
   }
 };
 
-// Funckja pobierająca szczegółowe dane notowania instrumentu giełdowego
+/**
+ * Zwraca szczegóły notowania jednego instrumentu (cena, zmiana, wolumen, wskaźniki).
+ *
+ * Zwraca cache od razu, a po `QUOTES_CACHE_TTL` odświeża go w tle.
+ * Dla wielu instrumentów naraz lepiej użyć {@link getStockQuotesBatch}.
+ *
+ * @param symbol Symbol instrumentu.
+ * @param exchange Giełda instrumentu.
+ * @param options.forceRefresh Gdy `true`, pomija cache i czeka na świeże dane.
+ * @returns Szczegóły notowania albo `null`.
+ */
 export const getStockQuoteDetails = async (
   symbol: string,
   exchange?: string,
@@ -835,6 +1766,12 @@ export const getStockQuoteDetails = async (
 ): Promise<StockQuoteDetails | null> => {
   const cacheKey = `${symbol}_${exchange || ""}`;
   const cached = quoteDetailsCache.get(cacheKey);
+
+  if (isTreasuryBond(symbol, exchange)) {
+    const data = buildBondQuoteDetails(symbol);
+    if (data) publishBondQuoteDetails(cacheKey, data);
+    return data;
+  }
 
   if (cached && !options?.forceRefresh) {
     const isFresh = Date.now() - cached.timestamp < QUOTES_CACHE_TTL;
@@ -851,11 +1788,36 @@ export const getStockQuoteDetails = async (
   );
 };
 
+/**
+ * Buduje klucz notowania `"<symbol>_<exchange>"` — ten sam format używa cache
+ * pojedynczych notowań i odpowiedź `POST /api/instruments/quotes`.
+ *
+ * @param symbol Symbol instrumentu.
+ * @param exchange Giełda instrumentu (pusta, gdy brak).
+ * @returns Klucz, np. `"PKO_GPW"` lub `"AAPL_"`.
+ */
 const quoteBatchKey = (symbol: string, exchange?: string) =>
   `${symbol}_${exchange || ""}`;
 
-// Funkcja pobierająca notowania wielu instrumentów jednym żądaniem (lista rynku).
-// Wynik jest kluczowany tak samo jak cache pojedynczych notowań.
+/**
+ * Zwraca notowania wielu instrumentów jednym żądaniem (np. lista rynku).
+ *
+ * Instrumenty z cache są zwracane od razu (przeterminowane są odświeżane
+ * w tle pojedynczo). Pozostałe są pobierane jednym żądaniem
+ * `POST /api/instruments/quotes` i zapisywane w cache pojedynczych notowań.
+ * Przy błędzie żądania brakujące instrumenty dostają wartość `null`.
+ *
+ * @param instruments Lista instrumentów `{ symbol, exchange? }`.
+ * @param options.forceRefresh Gdy `true`, pobiera wszystkie instrumenty z backendu.
+ * @returns Obiekt `{ "<symbol>_<exchange>": szczegóły | null }`.
+ *
+ * @example
+ * const quotes = await getStockQuotesBatch([
+ *   { symbol: "PKO", exchange: "GPW" },
+ *   { symbol: "AAPL", exchange: "NASDAQ" },
+ * ]);
+ * quotes["PKO_GPW"]?.price;
+ */
 export const getStockQuotesBatch = async (
   instruments: { symbol: string; exchange?: string }[],
   options?: { forceRefresh?: boolean },
@@ -868,6 +1830,14 @@ export const getStockQuotesBatch = async (
 
   for (const instrument of instruments) {
     const key = quoteBatchKey(instrument.symbol, instrument.exchange);
+
+    if (isTreasuryBond(instrument.symbol, instrument.exchange)) {
+      const data = buildBondQuoteDetails(instrument.symbol);
+      results[key] = data;
+      if (data) publishBondQuoteDetails(key, data);
+      continue;
+    }
+
     const cached = quoteDetailsCache.get(key);
 
     if (cached && !options?.forceRefresh) {
@@ -906,7 +1876,7 @@ export const getStockQuotesBatch = async (
       const data = quotes[key] ?? null;
       results[key] = data;
       if (data) {
-        quoteDetailsCache.set(key, { data, timestamp: Date.now() });
+        publishQuoteDetails(key, data);
       }
     }
   } catch (error) {
@@ -920,12 +1890,31 @@ export const getStockQuotesBatch = async (
   return results;
 };
 
-// Funkcja pobierająca dane dotyczące instrumentu giełdowego (łączy dane finansowe, notowania i wyniki historyczne)
+/**
+ * Uzupełnia niekompletne dane finansowe o notowania i wyniki historyczne.
+ *
+ * Yahoo nie zawsze zwraca wszystkie pola. Funkcja równolegle:
+ * - pobiera {@link getStockPerformance}, gdy brakuje któregoś z pól
+ *   `performance*` albo wszystkie średnie stopy zwrotu są zerowe,
+ * - pobiera {@link getStockQuoteDetails}, gdy brakuje ceny, wolumenu,
+ *   kapitalizacji lub średniego wolumenu.
+ *
+ * Istniejące wartości nie są nadpisywane — uzupełniane są tylko puste lub
+ * zerowe pola. Wynik jest zapisywany w cache danych finansowych.
+ * Błąd uzupełniania pokazuje powiadomienie, ale nie przerywa działania.
+ *
+ * @param data Dane finansowe do uzupełnienia (nie są modyfikowane).
+ * @param symbol Symbol instrumentu.
+ * @param exchange Giełda instrumentu.
+ * @returns Nowy obiekt z uzupełnionymi danymi.
+ */
 export const enrichFinancialData = async (
   data: StockFinancialData,
   symbol: string,
   exchange?: string,
 ): Promise<StockFinancialData> => {
+  if (isTreasuryBond(symbol, exchange)) return data;
+
   let enriched = { ...data };
 
   const needsPerformance =
@@ -1027,12 +2016,28 @@ export const enrichFinancialData = async (
   return enriched;
 };
 
-// Funkcja budująca dane rezerwowe dla instrumentu giełdowego, jeśli nie udało się pobrać pełnych danych
+/**
+ * Buduje zastępcze dane finansowe, gdy {@link getStockData} nie zwróciło danych.
+ *
+ * Składa obiekt {@link StockFinancialData} z równolegle pobranych szczegółów
+ * notowania i wyników historycznych. Pola, których te źródła nie zawierają
+ * (np. beta, EV, krótka sprzedaż), mają wartość `0` lub pusty tekst.
+ * Wynik jest zapisywany w cache danych finansowych.
+ *
+ * @param symbol Symbol instrumentu.
+ * @param exchange Giełda instrumentu.
+ * @param fallbackCurrency Waluta, gdy notowanie jej nie podaje (domyślnie `"USD"`).
+ * @returns Dane zastępcze albo `null`, gdy oba źródła zawiodły.
+ */
 export const buildFallbackFinancialData = async (
   symbol: string,
   exchange?: string,
   fallbackCurrency = "USD",
 ): Promise<StockFinancialData | null> => {
+  if (isTreasuryBond(symbol, exchange)) {
+    return buildBondFinancialData(symbol);
+  }
+
   try {
     const [quote, perf] = await Promise.all([
       getStockQuoteDetails(symbol, exchange),
@@ -1098,7 +2103,19 @@ export const buildFallbackFinancialData = async (
   }
 };
 
-// Funkcja pobierająca w tle kluczowe dane startowe (Warte uwagi, obserwowane)
+/**
+ * Pobiera w tle kluczowe dane startowe, aby ekrany otwierały się bez ładowania.
+ *
+ * Równolegle:
+ * - pobiera trendy `"gainers"` („Warte uwagi”) i świece (1d, 30 dni) dla
+ *   3 pierwszych instrumentów,
+ * - pobiera notowania stałego zestawu popularnych instrumentów (PKO, AAPL,
+ *   MC.PA, NVDA, BTC-USD, złoto `GC=F`) oraz instrumentów z `extraSymbols`.
+ *
+ * Nie rzuca wyjątków i nie zwraca danych — wypełnia tylko cache.
+ *
+ * @param extraSymbols Dodatkowe instrumenty do pobrania, np. obserwowane przez użytkownika.
+ */
 export const preloadMarketData = async (
   extraSymbols?: { symbol: string; exchange?: string }[],
 ): Promise<void> => {

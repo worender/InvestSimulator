@@ -1,10 +1,14 @@
+/**
+ * Karta podsumowania jednego portfela.
+ *
+ * @module src/components/SinglePortfolioCard
+ */
+
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { useMemo } from "react";
 import { Platform, StyleSheet, Text, View } from "react-native";
-import { MockPortfolio } from "../database/mockPortfolioData";
-import {
-  useDisplayCurrency,
-} from "../displayCurrency";
+import type { Portfolio } from "../portfolio/types";
+import { useDisplayCurrency } from "../displayCurrency";
 import { useTheme } from "../theme";
 import { GlassBackground } from "./GlassBackground";
 import {
@@ -12,9 +16,25 @@ import {
   buildPortfolioSeries,
 } from "./PortfolioResultChart";
 
+/**
+ * Właściwości {@link SinglePortfolioCard}.
+ * @inline
+ */
 interface SinglePortfolioCardProps {
-  portfolio: MockPortfolio;
+  /** Portfel do pokazania. */
+  portfolio: Portfolio;
 }
+
+/**
+ * Karta portfela: łączna wartość, część zainwestowana (wartość minus gotówka),
+ * wolna gotówka, wynik kwotowy i procentowy oraz wykres z 3 miesięcy.
+ *
+ * Wykres jest przykładową serią ({@link buildPortfolioSeries}) od wartości
+ * początkowej (wartość minus wynik) do bieżącej. Kwoty są przeliczane według
+ * ustawień walut.
+ *
+ * @param props Właściwości komponentu.
+ */
 
 export function SinglePortfolioCard({ portfolio }: SinglePortfolioCardProps) {
   const { colors } = useTheme();
@@ -27,7 +47,7 @@ export function SinglePortfolioCard({ portfolio }: SinglePortfolioCardProps) {
     });
 
   const isPositive = portfolio.profitCurrency >= 0;
-  const arrowColor = isPositive ? "#10b981" : "#ef4444";
+  const arrowColor = isPositive ? colors.positive : colors.negative;
   const arrowIcon = isPositive ? "arrow-up" : "arrow-down";
   const sign = isPositive ? "+" : "-";
 
@@ -43,12 +63,10 @@ export function SinglePortfolioCard({ portfolio }: SinglePortfolioCardProps) {
     const baseVal = portfolio.totalValue - portfolio.profitCurrency;
     const midVal = baseVal + portfolio.profitCurrency * 0.45;
     const endVal = portfolio.totalValue;
-    return buildPortfolioSeries([baseVal, midVal, endVal], 90).map(
-      (point) => ({
-        ...point,
-        value: display.convertForDisplay(point.value, portfolio.currency),
-      }),
-    );
+    return buildPortfolioSeries([baseVal, midVal, endVal], 90).map((point) => ({
+      ...point,
+      value: display.convertForDisplay(point.value, portfolio.currency),
+    }));
   }, [portfolio, display]);
 
   const cardAccent = colors.accent;

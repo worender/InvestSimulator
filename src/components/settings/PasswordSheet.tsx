@@ -1,3 +1,9 @@
+/**
+ * Arkusz ustawiania lub zmiany hasła konta.
+ *
+ * @module src/components/settings/PasswordSheet
+ */
+
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { useEffect, useState } from "react";
 import {
@@ -17,12 +23,29 @@ import { useTheme } from "../../theme";
 import { PasswordField } from "./PasswordField";
 import { SettingsSheet } from "./SettingsSheet";
 
+/**
+ * Właściwości {@link PasswordSheet}.
+ * @inline
+ */
 type PasswordSheetProps = {
+  /** Konto, którego hasło jest zmieniane. */
   userId: number;
+  /** Wywoływane przy zamknięciu, także po udanym zapisie. */
   onClose: () => void;
+  /** Wywoływane po zapisaniu hasła. */
   onSaved?: () => void;
 };
 
+/**
+ * Arkusz ustawiania hasła (gdy konto go nie ma) albo zmiany hasła (wymaga
+ * podania obecnego).
+ *
+ * Nowe hasło musi mieć co najmniej 6 znaków i zgadzać się z potwierdzeniem.
+ * Hasło jest zapisywane przez `setPassword` (sól + SHA-256). Każdy wynik
+ * (błąd walidacji, złe obecne hasło, sukces) jest zgłaszany powiadomieniem.
+ *
+ * @param props Właściwości komponentu.
+ */
 export function PasswordSheet({
   userId,
   onClose,

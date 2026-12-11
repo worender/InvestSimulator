@@ -1,3 +1,9 @@
+/**
+ * Wybór i trwałe zapisywanie zdjęć profilowych.
+ *
+ * @module src/settings/avatars
+ */
+
 import { Directory, File, Paths } from "expo-file-system";
 import * as ImagePicker from "expo-image-picker";
 import { AVATAR_DATA_URL_MAX_LENGTH } from "../database/checkSecurityParam";
@@ -7,7 +13,14 @@ import type { AvatarCrop } from "./avatarCrop";
 export const WEB_AVATAR_SIZE = 256;
 
 /**
- * Zdjęcie z galerii trafia najpierw do pamięci tymczasowej
+ * Kopiuje zdjęcie do trwałego katalogu aplikacji.
+ *
+ * Zdjęcie z galerii trafia najpierw do pamięci tymczasowej, którą system może
+ * wyczyścić — dlatego jest kopiowane do `<documents>/avatars/avatar-<czas>.<rozszerzenie>`.
+ * Rozszerzenie jest brane z adresu (bez query); niepoprawne zastępuje `jpg`.
+ *
+ * @param uri Adres tymczasowego pliku zdjęcia.
+ * @returns Adres trwałej kopii; gdy kopiowanie się nie uda (np. na webie) — oryginalny `uri`.
  */
 export async function persistAvatar(uri: string): Promise<string> {
   try {
@@ -29,6 +42,12 @@ export async function persistAvatar(uri: string): Promise<string> {
   }
 }
 
+/**
+ * Wczytuje obrazek w przeglądarce (tylko web).
+ *
+ * @param uri Adres obrazka (np. `blob:`).
+ * @returns Wczytany element `<img>`.
+ */
 function loadImage(uri: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const image = document.createElement("img");
@@ -43,6 +62,10 @@ function loadImage(uri: string): Promise<HTMLImageElement> {
  * Wycinamy wskazany kwadrat (domyślnie środek zdjęcia), zmniejszamy go do
  * {@link WEB_AVATAR_SIZE} px i zwracamy data URL, który można trwale zapisać w bazie.
  * Kolejność formatów: WebP (mały, z przezroczystością) → JPEG na białym tle.
+ *
+ * @param uri Adres zdjęcia z pickera.
+ * @param crop Kadr w pikselach oryginału; domyślnie środkowy kwadrat.
+ * @returns Avatar jako data URL.
  */
 export async function resizeAvatarForWeb(
   uri: string,
@@ -89,12 +112,15 @@ export async function resizeAvatarForWeb(
   return canvas.toDataURL("image/jpeg", 0.85);
 }
 
+/** Zdjęcie wybrane z galerii wraz z wymiarami w pikselach. */
 export type PickedImage = { uri: string; width: number; height: number };
 
 /**
  * Otwiera galerię i zwraca wybrane zdjęcie z wymiarami (albo `null` po anulowaniu).
  * Na telefonie systemowy edytor (`allowsEditing`) pozwala od razu wykadrować
  * kwadrat; na webie tej opcji nie ma, więc kadr wybiera się w `AvatarCropModal`.
+ *
+ * @returns Wybrane zdjęcie albo `null`, gdy odmówiono dostępu lub anulowano wybór.
  */
 export async function pickAvatarImage(): Promise<PickedImage | null> {
   const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();

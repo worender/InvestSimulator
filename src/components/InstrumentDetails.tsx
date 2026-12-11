@@ -1,22 +1,54 @@
+/**
+ * Dane finansowe instrumentu: hook pobierający dane, funkcje formatujące
+ * i komponent z sekcjami danych.
+ *
+ * @module src/components/InstrumentDetails
+ */
+
 import { useEffect, useMemo, useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import Ionicons from "@expo/vector-icons/Ionicons";
+import { StyleSheet, Text, View } from "react-native";
 import {
   buildFallbackFinancialData,
   enrichFinancialData,
+  getCachedStockData,
   getStockData,
   StockFinancialData,
-} from '../api/marketService';
-import { NOTIFICATION_GROUPS, notify } from '../notificationBus';
-import { useTheme } from '../theme';
-import { Section } from './Section';
-import { Skeleton } from './Skeleton';
+} from "../api/marketService";
+import {
+  BOND_CURRENCY,
+  BOND_NOMINAL_VALUE,
+  getBondEarlyRedemptionFeeLabel,
+  getBondMaturityLabel,
+  getBondRateLabel,
+  getTreasuryBond,
+} from "../bonds";
 import {
   convertForDisplay,
   displaySymbol,
   useDisplayCurrency,
 } from "../displayCurrency";
+import {
+  getMarketDetailTemplate,
+  type InstrumentMarketCategory,
+  type MarketDetailField,
+} from "../instrumentCategories";
+import { NOTIFICATION_GROUPS, notify } from "../notificationBus";
+import { useInstrumentQuote } from "../quotes";
+import { useTheme } from "../theme";
+import { Section } from "./Section";
+import { Skeleton } from "./Skeleton";
 
-// Funkcja formatująca wartość pieniężną w walucie wyświetlania wybranej w ustawieniach
+/**
+ * Formatuje kwotę w walucie wyświetlania wybranej w ustawieniach (2 miejsca po przecinku).
+ *
+ * Korzysta z globalnego stanu walut, więc nie odświeża komponentu po zmianie
+ * ustawień — w komponentach lepiej użyć {@link useDisplayCurrency}.
+ *
+ * @param value Kwota w walucie źródłowej.
+ * @param currencyCode Waluta źródłowa.
+ * @returns Np. `"1 234,50 zł"`; `"-"`, gdy brak kwoty lub waluty.
+ */
 export const formatCurrency = (
   value?: number,
   currencyCode?: string,
@@ -27,13 +59,23 @@ export const formatCurrency = (
   return `${converted.toLocaleString("pl-PL", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${symbol}`;
 };
 
-// Funkcja formatująca wartość procentową z dwoma miejscami po przecinku
+/**
+ * Formatuje wartość procentową z dwoma miejscami po przecinku.
+ *
+ * @param value Wartość w procentach (np. `12.5` dla 12,5%).
+ * @returns Np. `"12.50%"` (kropka dziesiętna); `"-"`, gdy brak wartości.
+ */
 export const formatPercent = (value?: number): string => {
   if (value === undefined) return "-";
   return `${value.toFixed(2)}%`;
 };
 
-// Funkcja formatująca wartość liczbową z dwoma miejscami po przecinku
+/**
+ * Formatuje datę po polsku z pełną nazwą miesiąca.
+ *
+ * @param dateString Data w formacie zrozumiałym dla `new Date()` (np. ISO 8601).
+ * @returns Np. `"15 sierpnia 2023"`; `"-"`, gdy brak daty.
+ */
 export const formatDate = (dateString?: string): string => {
   if (!dateString) return "-";
   return new Date(dateString).toLocaleDateString("pl-PL", {
@@ -43,13 +85,23 @@ export const formatDate = (dateString?: string): string => {
   });
 };
 
-// Funkcja formatująca wartość liczbową z dwoma miejscami po przecinku
+/**
+ * Formatuje liczbę po polsku (separator tysięcy, domyślna liczba miejsc po przecinku).
+ *
+ * @param value Liczba.
+ * @returns Np. `"1 234 567"`; `"-"`, gdy brak wartości.
+ */
 export const formatNumber = (value?: number): string => {
   if (value === undefined || value === null) return "-";
   return value.toLocaleString("pl-PL");
 };
 
-// Funkcja formatująca wartość stosunku z dwoma miejscami po przecinku
+/**
+ * Formatuje wskaźnik (np. P/E) po polsku z dwoma miejscami po przecinku.
+ *
+ * @param value Wartość wskaźnika.
+ * @returns Np. `"12,34"`; `"-"`, gdy brak wartości lub `NaN`.
+ */
 export const formatRatio = (value?: number): string => {
   if (value === undefined || value === null || Number.isNaN(value)) return "-";
   return value.toLocaleString("pl-PL", {
@@ -58,39 +110,77 @@ export const formatRatio = (value?: number): string => {
   });
 };
 
+/** Instrument, dla którego pobierane są dane finansowe. */
 type InstrumentRef = {
+  /** Symbol instrumentu. */
   stock: string;
+  /** Giełda notowań. */
   exchange: string;
+  /** Waluta notowań (używana przy danych zastępczych). */
   currency: string;
+  /** Dane już dostępne (np. z listy rynku) — pomijają pierwsze pobranie. */
   financialData?: StockFinancialData;
 };
 
-// Pobiera i uzupełnia dane finansowe instrumentu (wspólne dla modala na mobile i panelu na desktopie)
+/**
+ * Pobiera i uzupełnia dane finansowe instrumentu (wspólne dla modala na mobile i panelu na desktopie).
+ *
+ * Kroki:
+ * 1. Gdy dane są już dostępne (`propFinancialData` lub `instrument.financialData`), są pokazywane od razu;
+ *    w przeciwnym razie są pobierane przez `getStockData`.
+ * 2. Dane są uzupełniane przez `enrichFinancialData` (wskaźniki, dywidendy itd.).
+ * 3. Gdy nic nie udało się pobrać, używane są dane zastępcze (`buildFallbackFinancialData`),
+ *    a gdy i to zawiedzie — pokazywane jest powiadomienie „Brak danych finansowych”.
+ *
+ * Przy zmianie instrumentu dane poprzedniego nie są pokazywane.
+ *
+ * @param instrument Instrument.
+ * @param propFinancialData Dane przekazane z zewnątrz (mają pierwszeństwo przed `instrument.financialData`).
+ * @param refreshKey Zmiana wartości wymusza ponowne pobranie danych.
+ * @returns Obiekt `{ financialData, loading }`.
+ */
 export function useInstrumentFinancialData(
   instrument: InstrumentRef,
   propFinancialData?: StockFinancialData,
+  refreshKey = 0,
 ) {
   const initial = propFinancialData ?? instrument.financialData;
   const [financialData, setFinancialData] = useState<StockFinancialData | null>(
     initial ?? null,
   );
-  const [loading, setLoading] = useState<boolean>(!initial);
+  const [loading, setLoading] = useState<boolean>(
+    Boolean(instrument.stock) && !initial,
+  );
 
   useEffect(() => {
+    if (!instrument.stock) return;
+
     let isMounted = true;
 
     const loadData = async () => {
       let current: StockFinancialData | null | undefined =
-        propFinancialData ?? instrument.financialData;
-      // Przy zmianie instrumentu (panel na desktopie) nie pokazujemy danych poprzedniego
+        propFinancialData ??
+        instrument.financialData ??
+        getCachedStockData(instrument.stock, instrument.exchange);
       setFinancialData(current ?? null);
       if (!current) {
         setLoading(true);
-        current = await getStockData(instrument.stock, instrument.exchange);
-        if (isMounted && current) {
-          setFinancialData(current);
-        }
       }
+
+      const refreshed = await getStockData(
+        instrument.stock,
+        instrument.exchange,
+        { forceRefresh: true },
+      );
+      if (refreshed) {
+        current = refreshed;
+      } else if (current) {
+        current = { ...current, isHistorical: true };
+      }
+      if (isMounted && current) {
+        setFinancialData(current);
+      }
+
       if (current) {
         const enriched = await enrichFinancialData(
           current,
@@ -110,8 +200,8 @@ export function useInstrumentFinancialData(
           setFinancialData(fallback);
         } else if (isMounted) {
           notify({
-            variant: 'error',
-            title: 'Brak danych finansowych',
+            variant: "error",
+            title: "Brak danych finansowych",
             category: NOTIFICATION_GROUPS.marketFinancials,
             message: `Nie udało się pobrać danych dla ${instrument.stock}. Wykres pozostaje dostępny.`,
           });
@@ -134,19 +224,45 @@ export function useInstrumentFinancialData(
     instrument.currency,
     propFinancialData,
     instrument.financialData,
+    refreshKey,
   ]);
 
-  return { financialData, loading };
+  const liveQuote = useInstrumentQuote(instrument.stock, instrument.exchange);
+
+  const mergedFinancialData = useMemo(() => {
+    if (!financialData || !liveQuote || liveQuote.price <= 0) {
+      return financialData;
+    }
+    return {
+      ...financialData,
+      price: liveQuote.price,
+      change: liveQuote.change,
+      changePercent: liveQuote.changePercent,
+      currency: liveQuote.currency || financialData.currency,
+    };
+  }, [financialData, liveQuote]);
+
+  return { financialData: mergedFinancialData, loading };
 }
 
+/** Właściwości wiersza danych `DataItem`. */
 interface DataItemProps {
+  /** Etykieta (po lewej). */
   label: string;
+  /** Wartość (po prawej). */
   value: string;
+  /** Opcjonalna wartość podrzędna pod wartością. */
   subValue?: string;
+  /** Czy rysować linię oddzielającą (domyślnie `true`). */
   divider?: boolean;
 }
 
-// Komponent wyświetlający pojedynczy wiersz danych finansowych z etykietą, wartością i opcjonalną wartością podrzędną oraz linią podziału
+/**
+ * Pojedynczy wiersz danych finansowych z etykietą, wartością, opcjonalną
+ * wartością podrzędną i linią podziału.
+ *
+ * @param props Właściwości wiersza.
+ */
 function DataItem({ label, value, subValue, divider = true }: DataItemProps) {
   const theme = useTheme();
   return (
@@ -195,7 +311,7 @@ function DataItem({ label, value, subValue, divider = true }: DataItemProps) {
   );
 }
 
-// Stylesheet dla komponentu DataItem (pojedynczy wiersz danych finansowych)
+/** Style wiersza `DataItem`. */
 const dataItemStyles = StyleSheet.create({
   dataRow: {
     flexDirection: "row",
@@ -218,18 +334,35 @@ const dataItemStyles = StyleSheet.create({
   dataSubValue: {},
 });
 
+/**
+ * Właściwości {@link InstrumentDetails}.
+ * @inline
+ */
 type InstrumentDetailsProps = {
+  /** Dane finansowe (zwykle z {@link useInstrumentFinancialData}); `null` — brak danych. */
   financialData: StockFinancialData | null;
+  /** Pokazuje szkielety w trakcie ładowania. */
   loading: boolean;
-  // Na desktopie sekcje układają się w siatkę kolumn zamiast jednej długiej listy
+  /** Na desktopie sekcje układają się w siatkę kolumn zamiast jednej długiej listy. */
   grid?: boolean;
+  // Kategoria decyduje o doborze szablonu pól (akcje, ETF, obligacje, CFD, krypto)
+  category?: InstrumentMarketCategory;
 };
 
-// Sekcje ze zwrotem i danymi finansowymi instrumentu (pod wykresem w modalu lub w panelu na desktopie)
+/**
+ * Sekcje ze zwrotem i danymi finansowymi instrumentu (pod wykresem w modalu lub w panelu na desktopie).
+ *
+ * Sekcje: „Zwrot” (przełącznik 1 rok / 3 lata / 5 lat), „Dane rynkowe”,
+ * „Wskaźniki wyceny”, „Dywidendy”, „Wycena i akcje”, „Wyniki historyczne”
+ * i „Dane dodatkowe”. Kwoty odświeżają się na żywo po zmianie ustawień walut.
+ *
+ * @param props Właściwości komponentu.
+ */
 export function InstrumentDetails({
   financialData,
   loading,
   grid = false,
+  category = "stocks",
 }: InstrumentDetailsProps) {
   const theme = useTheme();
   const display = useDisplayCurrency();
@@ -240,98 +373,80 @@ export function InstrumentDetails({
     const symbol = display.displaySymbol(currencyCode);
     return `${converted.toLocaleString("pl-PL", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${symbol}`;
   };
-  const [selectedReturnPeriod, setSelectedReturnPeriod] = useState<
-    "1Y" | "3Y" | "5Y"
-  >("1Y");
-
-  const periodReturn = useMemo(() => {
-    if (!financialData) return undefined;
-    switch (selectedReturnPeriod) {
-      case "1Y":
-        return financialData.performance1Y;
-      case "3Y":
-        return financialData.performance3Y;
-      case "5Y":
-        return financialData.performance5Y;
-    }
-  }, [financialData, selectedReturnPeriod]);
 
   const cell = grid ? styles.gridCell : undefined;
+  const bond = getTreasuryBond(financialData?.symbol);
+  const template = getMarketDetailTemplate(category);
+
+  /**
+   * Formatuje jedno pole szablonu. Zwraca null, gdy nie ma sensownej wartości.
+   * @param field Pole do sformatowania
+   * @returns Sformatowana wartość lub null
+   */
+  const formatField = (
+    field: MarketDetailField,
+  ): { value: string; subValue?: string } | null => {
+    if (!financialData) return null;
+    const raw = financialData[field.key];
+
+    if (raw === undefined || raw === null) return null;
+
+    if (typeof raw === "string") {
+      if (raw.trim().length === 0) return null;
+      if (field.format === "split") {
+        return {
+          value: `${raw}x`,
+          subValue: financialData.lastSplitDate
+            ? formatDate(financialData.lastSplitDate)
+            : undefined,
+        };
+      }
+      if (field.format === "date") {
+        return { value: formatDate(raw) };
+      }
+      return { value: raw };
+    }
+
+    if (typeof raw !== "number" || !Number.isFinite(raw)) return null;
+
+    const zeroIsMissing =
+      field.zeroIsMissing ??
+      (field.format !== "change" &&
+        field.format !== "changePercent" &&
+        field.key !== "price");
+    if (raw === 0 && zeroIsMissing) return null;
+
+    switch (field.format) {
+      case "currency":
+        return { value: formatCurrency(raw, financialData.currency) };
+      case "change":
+        return {
+          value:
+            raw >= 0
+              ? `+${formatCurrency(raw, financialData.currency)}`
+              : formatCurrency(raw, financialData.currency),
+        };
+      case "changePercent":
+        return {
+          value: raw >= 0 ? `+${formatPercent(raw)}` : formatPercent(raw),
+        };
+      case "percent":
+        return { value: formatPercent(raw) };
+      case "ratio":
+        return { value: formatRatio(raw) };
+      case "number":
+        return { value: formatNumber(raw) };
+      case "date":
+        return { value: formatDate(String(raw)) };
+      case "split":
+        return { value: `${raw}x` };
+      default:
+        return { value: String(raw) };
+    }
+  };
 
   return (
     <>
-      <View style={grid && styles.gridReturn}>
-        <Section label="Zwrot">
-          <View style={styles.periodButtons}>
-            {(["1Y", "3Y", "5Y"] as const).map((period) => {
-              const active = selectedReturnPeriod === period;
-              return (
-                <Pressable
-                  key={period}
-                  onPress={() => setSelectedReturnPeriod(period)}
-                  accessibilityRole="button"
-                >
-                  <Text
-                    style={[
-                      styles.periodButtonText,
-                      {
-                        color: active
-                          ? theme.colors.accent
-                          : theme.colors.textMuted,
-                        borderBottomColor: active
-                          ? theme.colors.accent
-                          : "transparent",
-                      },
-                    ]}
-                  >
-                    {period}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
-          {periodReturn !== undefined && (
-            <View
-              style={[
-                styles.periodBanner,
-                {
-                  borderTopColor: theme.colors.borderGlass,
-                  paddingTop: theme.spacing.md,
-                  marginTop: theme.spacing.sm,
-                },
-              ]}
-            >
-              <Text
-                style={[
-                  styles.periodBannerLabel,
-                  {
-                    color: theme.colors.textMuted,
-                    fontSize: theme.fontSize.xs,
-                  },
-                ]}
-              >
-                Szacowany zwrot ({selectedReturnPeriod})
-              </Text>
-              <Text
-                style={[
-                  styles.periodBannerValue,
-                  {
-                    color:
-                      periodReturn >= 0
-                        ? theme.colors.positive
-                        : theme.colors.negative,
-                    fontSize: theme.fontSize.sm,
-                  },
-                ]}
-              >
-                {periodReturn >= 0 ? "+" : ""}
-                {formatPercent(periodReturn)}
-              </Text>
-            </View>
-          )}
-        </Section>
-      </View>
-
       {loading && !financialData && (
         <Section label="Dane finansowe">
           {[1, 2, 3, 4, 5].map((i) => (
@@ -343,284 +458,129 @@ export function InstrumentDetails({
         </Section>
       )}
 
-      {financialData && (
+      {financialData?.isHistorical && (
+        <View
+          style={[
+            styles.historicalDataNotice,
+            {
+              backgroundColor: theme.colors.warning + "18",
+              borderRadius: theme.radius.md,
+              gap: theme.spacing.sm,
+              marginTop: theme.spacing.sm,
+              padding: theme.spacing.sm,
+            },
+          ]}
+        >
+          <Ionicons
+            name="time-outline"
+            size={16}
+            color={theme.colors.warning}
+          />
+          <Text
+            style={[
+              styles.historicalDataNoticeText,
+              { color: theme.colors.warning, fontSize: theme.fontSize.sm },
+            ]}
+          >
+            Nie udało się pobrać aktualnych danych. Wyświetlane wartości są
+            historyczne i mają charakter poglądowy.
+          </Text>
+        </View>
+      )}
+
+      {bond && (
         <View style={grid && styles.grid}>
           <View style={cell}>
-            <Section label="Dane rynkowe">
+            <Section label="Parametry obligacji">
               <DataItem
-                label="Cena"
-                value={formatCurrency(
-                  financialData.price,
-                  financialData.currency,
-                )}
+                label="Cena emisyjna"
+                value={formatCurrency(BOND_NOMINAL_VALUE, BOND_CURRENCY)}
               />
+              <DataItem label="Oprocentowanie" value={getBondRateLabel(bond)} />
               <DataItem
-                label="Zmiana"
-                value={
-                  financialData.change >= 0
-                    ? `+${formatCurrency(financialData.change, financialData.currency)}`
-                    : formatCurrency(
-                        financialData.change,
-                        financialData.currency,
-                      )
-                }
+                label="Okres zapadalności"
+                value={getBondMaturityLabel(bond)}
               />
+              <DataItem label="Kapitalizacja" value={bond.capitalization} />
+              <DataItem label="Wypłata odsetek" value={bond.interestPayment} />
               <DataItem
-                label="Zmiana %"
-                value={
-                  financialData.changePercent >= 0
-                    ? `+${formatPercent(financialData.changePercent)}`
-                    : formatPercent(financialData.changePercent)
-                }
-              />
-              <DataItem
-                label="Wolumen"
-                value={formatNumber(financialData.volume)}
-              />
-              <DataItem
-                label="Wolumen średni 10d"
-                value={formatNumber(financialData.averageVolume)}
+                label="Opłata przedterminowa"
+                value={getBondEarlyRedemptionFeeLabel(bond)}
                 divider={false}
               />
             </Section>
           </View>
-
           <View style={cell}>
-            <Section label="Wskaźniki wyceny">
-              <DataItem
-                label="P/E (trailing)"
-                value={
-                  financialData.trailingPE
-                    ? formatRatio(financialData.trailingPE)
-                    : "-"
-                }
-              />
-              <DataItem
-                label="P/E (forward)"
-                value={
-                  financialData.forwardPE
-                    ? formatRatio(financialData.forwardPE)
-                    : "-"
-                }
-              />
-              <DataItem
-                label="P/B"
-                value={
-                  financialData.priceToBook
-                    ? formatRatio(financialData.priceToBook)
-                    : "-"
-                }
-              />
-              <DataItem
-                label="P/S"
-                value={
-                  financialData.priceToSales
-                    ? formatRatio(financialData.priceToSales)
-                    : "-"
-                }
-              />
-              <DataItem
-                label="EV/EBITDA"
-                value={
-                  financialData.enterpriseValueToEbitda
-                    ? formatRatio(financialData.enterpriseValueToEbitda)
-                    : "-"
-                }
-              />
-              <DataItem
-                label="P/FCF"
-                value={
-                  financialData.priceToFreeCashFlow
-                    ? formatRatio(financialData.priceToFreeCashFlow)
-                    : "-"
-                }
-              />
-              <DataItem
-                label="Marża zysku"
-                value={
-                  financialData.profitMargins
-                    ? formatPercent(financialData.profitMargins)
-                    : "-"
-                }
-                divider={false}
-              />
+            <Section label="Pytania i odpowiedzi">
+              {bond.qa.map((item, index) => (
+                <View
+                  key={item.question}
+                  style={[
+                    styles.qaItem,
+                    index < bond.qa.length - 1 && {
+                      borderBottomWidth: StyleSheet.hairlineWidth,
+                      borderBottomColor: theme.colors.borderGlass,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.qaQuestion,
+                      { color: theme.colors.text, fontSize: theme.fontSize.sm },
+                    ]}
+                  >
+                    {item.question}
+                  </Text>
+                  <Text
+                    style={[
+                      styles.qaAnswer,
+                      {
+                        color: theme.colors.textMuted,
+                        fontSize: theme.fontSize.xs,
+                      },
+                    ]}
+                  >
+                    {item.answer}
+                  </Text>
+                </View>
+              ))}
             </Section>
           </View>
+        </View>
+      )}
 
-          <View style={cell}>
-            <Section label="Dywidendy">
-              <DataItem
-                label="Stopa dywidendy"
-                value={formatPercent(financialData.dividendYield)}
-              />
-              <DataItem
-                label="Kwota dywidendy"
-                value={formatCurrency(
-                  financialData.dividendRate,
-                  financialData.currency,
-                )}
-              />
-              <DataItem
-                label="Data ex-dividenda"
-                value={formatDate(financialData.exDividendDate)}
-              />
-              <DataItem
-                label="Payout ratio"
-                value={formatPercent(financialData.payoutRatio)}
-              />
-              <DataItem
-                label="Średnia 5-letnia dywidenda"
-                value={formatPercent(financialData.fiveYearAvgDividendYield)}
-                divider={false}
-              />
-            </Section>
-          </View>
+      {!bond && financialData && (
+        <View style={grid && styles.grid}>
+          {template.map((section) => {
+            const rows = section.fields
+              .map((field) => ({ field, formatted: formatField(field) }))
+              .filter(
+                (
+                  row,
+                ): row is {
+                  field: MarketDetailField;
+                  formatted: { value: string; subValue?: string };
+                } => row.formatted !== null,
+              );
 
-          <View style={cell}>
-            <Section label="Wycena i akcje">
-              <DataItem
-                label="Kapitalizacja rynkowa"
-                value={formatCurrency(
-                  financialData.marketCap,
-                  financialData.currency,
-                )}
-              />
-              <DataItem
-                label="Liczba akcji"
-                value={formatNumber(financialData.sharesOutstanding)}
-              />
-              <DataItem
-                label="Wartość księgowa"
-                value={formatCurrency(
-                  financialData.bookValue,
-                  financialData.currency,
-                )}
-              />
-              <DataItem
-                label="Akcje w obiegu"
-                value={formatNumber(financialData.floatShares)}
-              />
-              <DataItem
-                label="Beta"
-                value={
-                  financialData.beta ? formatRatio(financialData.beta) : "-"
-                }
-                divider={false}
-              />
-            </Section>
-          </View>
+            if (rows.length === 0) return null;
 
-          <View style={cell}>
-            <Section label="Wyniki historyczne">
-              <DataItem
-                label="1 rok"
-                value={
-                  financialData.performance1Y !== undefined
-                    ? formatPercent(financialData.performance1Y)
-                    : "-"
-                }
-              />
-              <DataItem
-                label="3 lata"
-                value={
-                  financialData.performance3Y !== undefined
-                    ? formatPercent(financialData.performance3Y)
-                    : "-"
-                }
-              />
-              <DataItem
-                label="5 lat"
-                value={
-                  financialData.performance5Y !== undefined
-                    ? formatPercent(financialData.performance5Y)
-                    : "-"
-                }
-              />
-              <DataItem
-                label="Rok bieżący (YTD)"
-                value={
-                  financialData.performanceYTD !== undefined
-                    ? formatPercent(financialData.performanceYTD)
-                    : "-"
-                }
-              />
-              <DataItem
-                label="Średni zwrot 1 rok"
-                value={
-                  financialData.oneYearAvgReturn
-                    ? formatPercent(financialData.oneYearAvgReturn)
-                    : "-"
-                }
-              />
-              <DataItem
-                label="Średni zwrot 3 lata"
-                value={
-                  financialData.threeYearAvgReturn
-                    ? formatPercent(financialData.threeYearAvgReturn)
-                    : "-"
-                }
-              />
-              <DataItem
-                label="Średni zwrot 5 lat"
-                value={
-                  financialData.fiveYearAvgReturn
-                    ? formatPercent(financialData.fiveYearAvgReturn)
-                    : "-"
-                }
-                divider={false}
-              />
-            </Section>
-          </View>
-
-          <View style={cell}>
-            <Section label="Dane dodatkowe">
-              <DataItem
-                label="Wartość przedsiębiorstwa"
-                value={formatCurrency(
-                  financialData.enterpriseValue,
-                  financialData.currency,
-                )}
-              />
-              <DataItem
-                label="EV/Przychody"
-                value={
-                  financialData.enterpriseValueToRevenue
-                    ? formatRatio(financialData.enterpriseValueToRevenue)
-                    : "-"
-                }
-              />
-              <DataItem
-                label="Akcje krótkoterminowe"
-                value={formatNumber(financialData.sharesShort)}
-              />
-              <DataItem
-                label="Stosunek krótkich akcji"
-                value={
-                  financialData.shortRatio
-                    ? formatRatio(financialData.shortRatio)
-                    : "-"
-                }
-              />
-              <DataItem
-                label="% krótkich akcji"
-                value={
-                  financialData.shortPercentOfFloat
-                    ? formatPercent(financialData.shortPercentOfFloat)
-                    : "-"
-                }
-                divider={!financialData.lastSplitFactor}
-              />
-              {/* !! — pusty string z API wyrenderowałby się jako goły tekst w View (błąd na webie) */}
-              {!!financialData.lastSplitFactor && (
-                <DataItem
-                  label="Ostatni split"
-                  value={`${financialData.lastSplitFactor}x`}
-                  subValue={formatDate(financialData.lastSplitDate)}
-                  divider={false}
-                />
-              )}
-            </Section>
-          </View>
+            return (
+              <View key={section.key} style={cell}>
+                <Section label={section.label}>
+                  {rows.map((row, index) => (
+                    <DataItem
+                      key={row.field.key}
+                      label={row.field.label}
+                      value={row.formatted.value}
+                      subValue={row.formatted.subValue}
+                      divider={index < rows.length - 1}
+                    />
+                  ))}
+                </Section>
+              </View>
+            );
+          })}
         </View>
       )}
 
@@ -641,27 +601,6 @@ export function InstrumentDetails({
 }
 
 const styles = StyleSheet.create({
-  periodButtons: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 16,
-  },
-  periodButtonText: {
-    fontSize: 12,
-    fontWeight: "700",
-    paddingBottom: 6,
-    borderBottomWidth: 2,
-  },
-  periodBanner: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    borderTopWidth: StyleSheet.hairlineWidth,
-  },
-  periodBannerLabel: {},
-  periodBannerValue: {
-    fontWeight: "700",
-  },
   skeletonRow: {
     flexDirection: "row",
     justifyContent: "space-between",
@@ -671,8 +610,13 @@ const styles = StyleSheet.create({
   footerNote: {
     textAlign: "center",
   },
-  gridReturn: {
-    maxWidth: 420,
+  historicalDataNotice: {
+    flexDirection: "row",
+    alignItems: "center",
+  },
+  historicalDataNoticeText: {
+    flex: 1,
+    lineHeight: 18,
   },
   grid: {
     flexDirection: "row",
@@ -682,5 +626,15 @@ const styles = StyleSheet.create({
   gridCell: {
     flexGrow: 1,
     flexBasis: 300,
+  },
+  qaItem: {
+    paddingVertical: 14,
+    gap: 6,
+  },
+  qaQuestion: {
+    fontWeight: "600",
+  },
+  qaAnswer: {
+    lineHeight: 18,
   },
 });

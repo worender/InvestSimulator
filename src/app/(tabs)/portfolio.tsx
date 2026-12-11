@@ -1,170 +1,151 @@
+/**
+ * Ekran „Portfolio”: portfele, kategorie aktywów i handel.
+ *
+ * @module src/app/(tabs)/portfolio
+ */
+
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { BlurTargetView } from "expo-blur";
 import { useRef, useState, type ComponentRef } from "react";
-import {
-  Platform,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import Reanimated, {
   Easing,
-  runOnJS,
   useAnimatedStyle,
   useSharedValue,
   withTiming,
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { InstrumentSearchResult, getStockData } from "../../api/marketService";
-import { AssetCategoryCard } from "../../components/AssetCategoryCard";
-import { GlassBackground } from "../../components/GlassBackground";
 import {
-  InstrumentDetailModal,
-  ModalTab,
-} from "../../components/InstrumentDetailModal";
-import { InstrumentSearchSheet } from "../../components/InstrumentSearchSheet";
-import { PANEL_HEADER_HEIGHT, PanelHeader } from "../../components/PanelHeader";
+  AddPortfolioSheet,
+  type AddPortfolioInput,
+} from "../../components/AddPortfolioSheet";
+import { AssetCategoryCard } from "../../components/AssetCategoryCard";
+import { InstrumentCard } from "../../components/InstrumentCard";
+import { PanelHeader, PANEL_HEADER_HEIGHT } from "../../components/PanelHeader";
+import { PendingOrdersSection } from "../../components/PendingOrdersSection";
+import { PortfolioCashSheet } from "../../components/PortfolioCashSheet";
+import { PortfolioCategoryModal } from "../../components/PortfolioCategoryModal";
+import {
+  PORTFOLIO_PILLARS,
+  PortfolioPillarSheet,
+  type PortfolioPillarKey,
+} from "../../components/PortfolioPillarSheet";
 import { Section } from "../../components/Section";
 import { SinglePortfolioCard } from "../../components/SinglePortfolioCard";
-import { resolveCurrency } from "../../currency";
 import {
-  MOCK_PORTFOLIOS,
-  MockPortfolio,
-  PortfolioAssetItem,
-  PortfolioCategory,
-} from "../../database/mockPortfolioData";
+  createCategory,
+  createWallet,
+  depositToWallet,
+  MAX_WALLETS_PER_ACCOUNT,
+  transferBetweenWallets,
+  withdrawFromWallet,
+} from "../../database/database";
+import { cancelOrder } from "../../database/orders";
+import { resolveMarketCategory } from "../../instrumentCategories";
 import { NOTIFICATION_GROUPS, notify } from "../../notificationBus";
+import { usePortfolios } from "../../portfolio/PortfolioProvider";
+import type { PendingOrderItem } from "../../portfolio/types";
 import { useTheme } from "../../theme";
 import { useLayoutMode } from "../../useLayoutMode";
 import { useResetOnPanelBlur } from "../../useResetOnPanelBlur";
 import { useScrollAwareNavigation } from "../../useScrollAwareNavigation";
 
+/**
+ * Ekran „Portfolio”.
+ *
+ * Pokazuje wybrany portfel (`SinglePortfolioCard`; przycisk w nagłówku przełącza kolejne portfele po kolei)
+ * i kafelki kategorii aktywów (`AssetCategoryCard`). Kafelek otwiera
+ * `PortfolioCategoryModal` z pozycjami kategorii, a wybrana pozycja otwiera
+ * `InstrumentCard`. Przycisk „+” w nagłówku pozwala
+ * dodać portfel (do 5) albo wyszukać instrument i otworzyć go w zakładce handlu.
+ *
+ * Dane pochodzą z bazy SQLite przez `PortfolioProvider`.
+ */
 export default function PortfolioScreen() {
-  const { colors, mode } = useTheme();
+  const { colors, activeAccount } = useTheme();
   const { bottom, top } = useSafeAreaInsets();
-  // Widok treści rozmywanej pod nagłówkiem
   const blurTargetRef = useRef<ComponentRef<typeof View>>(null);
   const scrollNav = useScrollAwareNavigation();
   const { isDesktop, isWeb } = useLayoutMode();
+  const {
+    portfolios,
+    activePortfolio,
+    setActiveWalletId,
+    reload,
+  } = usePortfolios();
 
-  // Stan portfeli użytkownika
-  const [portfolios, setPortfolios] =
-    useState<MockPortfolio[]>(MOCK_PORTFOLIOS);
-  const [activePortfolioIndex, setActivePortfolioIndex] = useState(0);
-
-  // Stan modalu szczegółów i zakupu instrumentu / kategorii
-  const [selectedCategory, setSelectedCategory] =
-    useState<PortfolioCategory | null>(null);
-  const [selectedAsset, setSelectedAsset] = useState<PortfolioAssetItem | null>(
+  const [pillarSheetOpen, setPillarSheetOpen] = useState(false);
+  const [addPortfolioSheetOpen, setAddPortfolioSheetOpen] = useState(false);
+  const [creatingPortfolio, setCreatingPortfolio] = useState(false);
+  const creatingPortfolioRef = useRef(false);
+  const [cashSheetOpen, setCashSheetOpen] = useState(false);
+  const [cancellingOrderId, setCancellingOrderId] = useState<number | null>(
     null,
   );
-  const [modalVisible, setModalVisible] = useState(false);
-  const [modalInitialTab, setModalInitialTab] = useState<ModalTab>("details");
-  const [modalInstrument, setModalInstrument] = useState<{
-    stock: string;
-    title: string;
-    currency: string;
+  const [selectedCategoryId, setSelectedCategoryId] = useState<number | null>(
+    null,
+  );
+  const [selectedAsset, setSelectedAsset] = useState<{
     symbol: string;
-    exchange: string;
-    financialData?: any;
+    categoryId: number;
   } | null>(null);
 
-  // Menu przycisku "+" w headerze
-  const [menuMounted, setMenuMounted] = useState(false);
-
-  // Overlay wyszukiwania instrumentu (wspólny dla karty i menu headera)
-  const [searchSheetOpen, setSearchSheetOpen] = useState(false);
-
-  // Animacja obracających się strzałek w headerze
   const rotation = useSharedValue(0);
   const rotationStyle = useAnimatedStyle(() => ({
     transform: [{ rotate: `${rotation.value}deg` }],
   }));
 
-  // Animacja przycisku "+": obrót o 45° zmienia go w "x" po otwarciu menu
-  const menuIconRotation = useSharedValue(0);
-  const menuIconStyle = useAnimatedStyle(() => ({
-    transform: [{ rotate: `${menuIconRotation.value}deg` }],
-  }));
-
-  // Animacja wypłynięcia menu: lekki zjazd z góry + fade
-  const menuProgress = useSharedValue(0);
-  const menuCardStyle = useAnimatedStyle(() => ({
-    opacity: menuProgress.value,
-    transform: [
-      { translateY: (1 - menuProgress.value) * -12 },
-      { scale: 0.96 + menuProgress.value * 0.04 },
-    ],
-  }));
-  const menuBackdropStyle = useAnimatedStyle(() => ({
-    opacity: menuProgress.value,
-  }));
-
-  const currentPortfolio = portfolios[activePortfolioIndex] || portfolios[0];
+  const activePillars = activePortfolio?.categories ?? [];
   const hasMultiplePortfolios = portfolios.length > 1;
-  const isAddDisabled = portfolios.length >= 5;
+  const isAddDisabled =
+    portfolios.length >= MAX_WALLETS_PER_ACCOUNT || creatingPortfolio;
+  const userId = activeAccount?.id ?? 1;
+
+  const selectedCategory =
+    activePortfolio?.categories.find(
+      (category) => category.categoryId === selectedCategoryId,
+    ) ?? null;
+
+  const selectedAssetCategory =
+    activePortfolio?.categories.find(
+      (category) => category.categoryId === selectedAsset?.categoryId,
+    ) ?? null;
+
+  const selectedAssetItem =
+    selectedAssetCategory?.items.find(
+      (item) => item.symbol === selectedAsset?.symbol,
+    ) ?? null;
+
+  useResetOnPanelBlur(() => {
+    setPillarSheetOpen(false);
+    setAddPortfolioSheetOpen(false);
+    setCashSheetOpen(false);
+    setSelectedCategoryId(null);
+    setSelectedAsset(null);
+  });
 
   const handleSwitchPortfolio = () => {
+    if (!activePortfolio || portfolios.length < 2) return;
+
+    const index = portfolios.findIndex(
+      (portfolio) => portfolio.walletId === activePortfolio.walletId,
+    );
+    const next = portfolios[(index + 1) % portfolios.length];
+
     rotation.value = withTiming(rotation.value + 180, {
       duration: 350,
       easing: Easing.out(Easing.cubic),
     });
-    setActivePortfolioIndex((prev) => (prev + 1) % portfolios.length);
-  };
-
-  // Otwieranie menu
-  const openMenu = () => {
-    setMenuMounted(true);
-    // eslint-disable-next-line react-hooks/immutability
-    menuProgress.value = withTiming(1, {
-      duration: 220,
-      easing: Easing.out(Easing.cubic),
-    });
-    menuIconRotation.value = withTiming(45, {
-      duration: 200,
-      easing: Easing.out(Easing.cubic),
+    setActiveWalletId(next.walletId);
+    notify({
+      variant: "info",
+      title: "Zmieniono portfel",
+      category: NOTIFICATION_GROUPS.portfolio,
+      message: `Wyświetlany jest teraz ${next.name}.`,
     });
   };
 
-  // Zamykanie menu
-  const closeMenu = () => {
-    // eslint-disable-next-line react-hooks/immutability
-    menuProgress.value = withTiming(
-      0,
-      { duration: 160, easing: Easing.in(Easing.cubic) },
-      (finished) => {
-        "worklet";
-        if (finished) {
-          runOnJS(setMenuMounted)(false);
-        }
-      },
-    );
-    menuIconRotation.value = withTiming(0, {
-      duration: 180,
-      easing: Easing.out(Easing.cubic),
-    });
-  };
-
-  // Po opuszczeniu zakładki menu i wyszukiwanie wracają do stanu początkowego.
-  useResetOnPanelBlur(() => {
-    setSearchSheetOpen(false);
-    closeMenu();
-  });
-
-  // Przełączanie menu przycisku "+"
-  const toggleMenu = () => {
-    if (menuMounted) {
-      closeMenu();
-    } else {
-      openMenu();
-    }
-  };
-
-  // Dodanie nowego portfela na bazie aktualnie wybranego (limit 5)
   const handleAddPortfolio = () => {
-    closeMenu();
     if (isAddDisabled) {
       notify({
         variant: "info",
@@ -174,76 +155,175 @@ export default function PortfolioScreen() {
       });
       return;
     }
-    const newPortfolio: MockPortfolio = {
-      ...currentPortfolio,
-      id: `port-${Date.now()}`,
-      name: `Portfel ${portfolios.length + 1}`,
-    };
-    setPortfolios((prev) => [...prev, newPortfolio]);
-    setActivePortfolioIndex(portfolios.length);
-    notify({
-      variant: "success",
-      title: "Utworzono nowy portfel",
-      category: NOTIFICATION_GROUPS.portfolio,
-      message: `${newPortfolio.name} jest gotowy do inwestowania.`,
-    });
+    setAddPortfolioSheetOpen(true);
   };
 
-  const handleOpenSearchSheet = () => {
-    closeMenu();
-    setSearchSheetOpen(true);
-  };
+  const handleCreatePortfolio = async (input: AddPortfolioInput) => {
+    if (creatingPortfolioRef.current) return;
+    if (portfolios.length >= MAX_WALLETS_PER_ACCOUNT) {
+      notify({
+        variant: "info",
+        title: "Limit osiągnięty",
+        category: NOTIFICATION_GROUPS.portfolio,
+        message: `Maksymalna liczba portfeli (${MAX_WALLETS_PER_ACCOUNT}) została osiągnięta.`,
+      });
+      return;
+    }
 
-  const handleSelectCategory = (category: PortfolioCategory) => {
-    setSelectedCategory(category);
-    setSelectedAsset(category.items[0] || null);
-    setModalInitialTab("details");
-    setModalVisible(true);
-  };
-
-  // Dodanie instrumentu do portfela: modal otwiera się od razu, a dane finansowe dociągają się w tle
-  const handleAddInstrument = async (instrument: InstrumentSearchResult) => {
-    setSearchSheetOpen(false);
-    setSelectedCategory(null);
-    setSelectedAsset(null);
-    const resolvedCurrency = resolveCurrency(instrument);
-    const selectedInstrument = {
-      stock: instrument.symbol,
-      title: instrument.name.toUpperCase(),
-      currency: resolvedCurrency,
-      symbol: instrument.symbol,
-      exchange: instrument.exchange || instrument.exchangeName,
-    };
-
-    setModalInitialTab("details");
-    setModalInstrument(selectedInstrument);
-    setModalVisible(true);
+    creatingPortfolioRef.current = true;
+    setCreatingPortfolio(true);
 
     try {
-      const financialData = await getStockData(
-        instrument.symbol,
-        instrument.exchange,
-      );
-      if (!financialData) return;
-      // Aktualizuj tylko wtedy, gdy modal nadal pokazuje ten sam instrument.
-      setModalInstrument((current) =>
-        current && current.symbol === instrument.symbol
-          ? {
-              ...current,
-              currency: financialData.currency || current.currency,
-              financialData,
-            }
-          : current,
-      );
+      const wallet = await createWallet(userId, {
+        name: input.name,
+        currency: input.currency,
+        balance: 0,
+      });
+
+      for (const key of input.pillars) {
+        const option = PORTFOLIO_PILLARS.find((pillar) => pillar.key === key);
+        if (option) {
+          await createCategory(wallet.id, {
+            name: option.title,
+            kind: key,
+          });
+        }
+      }
+
+      await reload();
+      setActiveWalletId(wallet.id);
+      setAddPortfolioSheetOpen(false);
+      notify({
+        variant: "success",
+        title: "Utworzono nowy portfel",
+        category: NOTIFICATION_GROUPS.portfolio,
+        message: `${wallet.name} jest gotowy do inwestowania.`,
+      });
     } catch (error) {
-      console.error("Błąd pobierania danych finansowych:", error);
+      notify({
+        variant: "error",
+        title: "Nie udało się utworzyć portfela",
+        category: NOTIFICATION_GROUPS.portfolio,
+        message:
+          error instanceof Error
+            ? error.message
+            : "Spróbuj ponownie za chwilę.",
+      });
+    } finally {
+      creatingPortfolioRef.current = false;
+      setCreatingPortfolio(false);
     }
   };
 
-  const handleCloseModal = () => {
-    setModalVisible(false);
-    setSelectedCategory(null);
-    setSelectedAsset(null);
+  const handleAddPillar = async (key: PortfolioPillarKey) => {
+    if (!activePortfolio) return;
+
+    const option = PORTFOLIO_PILLARS.find((pillar) => pillar.key === key);
+    if (!option) return;
+
+    try {
+      await createCategory(activePortfolio.walletId, {
+        name: option.title,
+        kind: key,
+      });
+      await reload();
+      setPillarSheetOpen(false);
+      notify({
+        variant: "success",
+        title: "Dodano filar",
+        category: NOTIFICATION_GROUPS.portfolio,
+        message: `${option.title} został dodany do portfela ${activePortfolio.name}.`,
+      });
+    } catch (error) {
+      notify({
+        variant: "error",
+        title: "Nie udało się dodać filaru",
+        category: NOTIFICATION_GROUPS.portfolio,
+        message:
+          error instanceof Error
+            ? error.message
+            : "Spróbuj ponownie za chwilę.",
+      });
+    }
+  };
+
+  const handleCashOperation = async (input: {
+    operation: "deposit" | "withdraw" | "transfer";
+    amount: number;
+    sourceCurrency: string;
+    targetPortfolioId?: string;
+    targetAmount?: number;
+  }): Promise<boolean> => {
+    if (!activePortfolio) return false;
+
+    try {
+      if (input.operation === "deposit") {
+        await depositToWallet(activePortfolio.walletId, userId, input.amount);
+      } else if (input.operation === "withdraw") {
+        await withdrawFromWallet(activePortfolio.walletId, userId, input.amount);
+      } else {
+        const target = portfolios.find(
+          (portfolio) => portfolio.id === input.targetPortfolioId,
+        );
+        if (!target) throw new Error("Nie znaleziono portfela docelowego");
+        await transferBetweenWallets(
+          userId,
+          activePortfolio.walletId,
+          target.walletId,
+          input.amount,
+          input.targetAmount ?? 0,
+        );
+      }
+
+      await reload();
+      setCashSheetOpen(false);
+
+      const operationLabel =
+        input.operation === "deposit"
+          ? "Wpłata"
+          : input.operation === "withdraw"
+            ? "Wypłata"
+            : "Transfer";
+      notify({
+        variant: "success",
+        title: `${operationLabel} wykonana`,
+        category: NOTIFICATION_GROUPS.portfolio,
+        message: `${activePortfolio.name}: operacja została zrealizowana.`,
+      });
+      return true;
+    } catch (error) {
+      notify({
+        variant: "error",
+        title: "Operacja nie została wykonana",
+        category: NOTIFICATION_GROUPS.portfolio,
+        message:
+          error instanceof Error
+            ? error.message
+            : "Spróbuj ponownie za chwilę.",
+      });
+      return false;
+    }
+  };
+
+  const handleCancelOrder = async (order: PendingOrderItem) => {
+    if (cancellingOrderId !== null) return;
+    setCancellingOrderId(order.id);
+    try {
+      await cancelOrder(order.id);
+      await reload();
+    } catch (error) {
+      notify({
+        variant: "error",
+        title: "Nie udało się anulować zlecenia",
+        category: NOTIFICATION_GROUPS.transactions,
+        message:
+          error instanceof Error
+            ? error.message
+            : "Spróbuj ponownie za chwilę.",
+      });
+    } finally {
+      setCancellingOrderId(null);
+    }
   };
 
   return (
@@ -268,124 +348,35 @@ export default function PortfolioScreen() {
         right={
           <View style={styles.headerButtons}>
             <Pressable
-              onPress={() => {
-                notify({
-                  variant: "info",
-                  title: "Edycja/Usuwanie",
-                  category: NOTIFICATION_GROUPS.portfolio,
-                  message:
-                    "Obecnie wybrane portfolio nie może być usunięte ani edytowane.",
-                });
-              }}
-              accessibilityLabel="Edytuj portfel"
+              onPress={() => setCashSheetOpen(true)}
+              accessibilityLabel="Wpłata lub wypłata środków"
               hitSlop={10}
               style={({ pressed }) => [{ opacity: pressed ? 0.7 : 1 }]}
             >
               <Ionicons
-                name="pencil-outline"
-                size={18}
-                color={mode === "dark" ? colors.textMuted : colors.text}
+                name="arrow-down-circle-outline"
+                size={22}
+                color={colors.accent}
               />
             </Pressable>
-
             <Pressable
-              onPress={toggleMenu}
-              accessibilityLabel={
-                menuMounted
-                  ? "Zamknij menu dodawania"
-                  : "Dodaj portfel lub instrument"
-              }
-              accessibilityState={{ expanded: menuMounted }}
+              onPress={handleAddPortfolio}
+              accessibilityLabel="Dodaj nowe portfolio"
+              accessibilityState={{ disabled: isAddDisabled }}
               hitSlop={10}
               style={({ pressed }) => [
                 styles.addButton,
                 {
                   backgroundColor: "transparent",
-                  opacity: pressed ? 0.7 : 1,
+                  opacity: isAddDisabled ? 0.45 : pressed ? 0.7 : 1,
                 },
               ]}
             >
-              <Reanimated.View style={menuIconStyle}>
-                <Ionicons name="add" size={24} color={colors.accent} />
-              </Reanimated.View>
+              <Ionicons name="add" size={24} color={colors.textMuted} />
             </Pressable>
           </View>
         }
       />
-
-      {menuMounted && (
-        <View style={styles.menuLayer} pointerEvents="box-none">
-          <Reanimated.View
-            style={[
-              StyleSheet.absoluteFill,
-              styles.menuBackdrop,
-              menuBackdropStyle,
-            ]}
-          >
-            <Pressable
-              style={StyleSheet.absoluteFill}
-              onPress={closeMenu}
-              accessibilityLabel="Zamknij menu"
-            />
-          </Reanimated.View>
-          <Reanimated.View
-            style={[
-              styles.menuCard,
-              {
-                top: top + PANEL_HEADER_HEIGHT + 6,
-                backgroundColor:
-                  mode === "dark"
-                    ? "rgba(22, 27, 34, 0.97)"
-                    : "rgba(255, 255, 255, 0.98)",
-                borderColor: colors.borderGlass,
-              },
-              menuCardStyle,
-            ]}
-          >
-            <Pressable
-              onPress={handleOpenSearchSheet}
-              accessibilityRole="button"
-              style={({ pressed }) => [
-                styles.menuItem,
-                {
-                  borderBottomColor: colors.borderGlass,
-                  opacity: pressed ? 0.65 : 1,
-                },
-              ]}
-            >
-              <Ionicons
-                name="add-circle-outline"
-                size={20}
-                color={colors.accent}
-              />
-              <Text style={[styles.menuText, { color: colors.text }]}>
-                Dodaj instrument
-              </Text>
-            </Pressable>
-
-            <Pressable
-              onPress={handleAddPortfolio}
-              accessibilityRole="button"
-              accessibilityState={{ disabled: isAddDisabled }}
-              style={({ pressed }) => [
-                styles.menuItem,
-                styles.menuItemLast,
-                { opacity: isAddDisabled ? 0.45 : pressed ? 0.65 : 1 },
-              ]}
-            >
-              <Ionicons name="wallet-outline" size={20} color={colors.accent} />
-              <Text style={[styles.menuText, { color: colors.text }]}>
-                Dodaj nowe portfolio
-              </Text>
-              {isAddDisabled && (
-                <Text style={[styles.menuLimit, { color: colors.textMuted }]}>
-                  limit
-                </Text>
-              )}
-            </Pressable>
-          </Reanimated.View>
-        </View>
-      )}
 
       <BlurTargetView ref={blurTargetRef} style={styles.blurTarget}>
         <ScrollView
@@ -401,93 +392,171 @@ export default function PortfolioScreen() {
           showsVerticalScrollIndicator={isWeb}
           {...scrollNav}
         >
-          <SinglePortfolioCard portfolio={currentPortfolio} />
+          {activePortfolio ? (
+            <>
+              <SinglePortfolioCard portfolio={activePortfolio} />
 
-          <Section label="Kategorie aktywów">
-            <View style={styles.categoriesGrid}>
-              {currentPortfolio.categories.map((category) => (
-                <AssetCategoryCard
-                  key={category.id}
-                  category={category}
-                  currency={currentPortfolio.currency}
-                  onPress={() => handleSelectCategory(category)}
-                />
-              ))}
+              <PendingOrdersSection
+                orders={activePortfolio.pendingOrders}
+                portfolioCurrency={activePortfolio.currency}
+                cancellingOrderId={cancellingOrderId}
+                onCancelOrder={handleCancelOrder}
+              />
 
-              <Pressable
-                onPress={handleOpenSearchSheet}
-                accessibilityLabel="Dodaj instrument do portfela"
-                style={({ pressed }) => [
-                  styles.addCard,
-                  // Cień na Androidzie rysowany jest z tła
-                  Platform.OS === "android" && {
-                    backgroundColor: colors.surface,
-                  },
-                  {
-                    borderColor: "#22c55e55",
-                    transform: [{ scale: pressed ? 0.98 : 1 }],
-                    opacity: pressed ? 0.92 : 1,
-                  },
-                ]}
-              >
-                <View style={styles.addCardClip}>
-                  <GlassBackground
-                    intensity={mode === "dark" ? 40 : 55}
-                    tintColor="rgba(34, 197, 94, 0.16)"
-                  />
+              <Section label="Filary portfela">
+                <View style={styles.categoriesGrid}>
+                  {activePillars.map((category) => (
+                    <AssetCategoryCard
+                      key={category.categoryId}
+                      category={category}
+                      currency={activePortfolio.currency}
+                      onPress={() => setSelectedCategoryId(category.categoryId)}
+                    />
+                  ))}
 
-                  <View style={styles.addCardContent}>
-                    <View
-                      style={[
-                        styles.addCardButton,
+                  {activePillars.length < 5 && (
+                    <Pressable
+                      onPress={() => setPillarSheetOpen(true)}
+                      accessibilityLabel="Dodaj filar portfela"
+                      style={({ pressed }) => [
+                        styles.addCard,
                         {
-                          backgroundColor: "#22c55e25",
-                          borderColor: "#22c55e55",
+                          borderColor: colors.accent + "99",
+                          backgroundColor: colors.background,
+                          transform: [{ scale: pressed ? 0.98 : 1 }],
+                          opacity: pressed ? 0.92 : 1,
                         },
                       ]}
                     >
-                      <Ionicons name="add" size={24} color="#22c55e" />
-                    </View>
-                    <Text style={[styles.addCardLabel, { color: colors.text }]}>
-                      Dodaj
-                    </Text>
-                  </View>
+                      <View style={styles.addCardClip}>
+                        <View style={styles.addCardContent}>
+                          <View
+                            style={[
+                              styles.addCardButton,
+                              {
+                                backgroundColor: colors.background,
+                                borderColor: colors.accent + "99",
+                              },
+                            ]}
+                          >
+                            <Ionicons
+                              name="add"
+                              size={24}
+                              color={colors.accent}
+                            />
+                          </View>
+                          <Text
+                            style={[styles.addCardLabel, { color: colors.text }]}
+                          >
+                            Dodaj
+                          </Text>
+                        </View>
+                      </View>
+                    </Pressable>
+                  )}
                 </View>
-              </Pressable>
+              </Section>
+            </>
+          ) : (
+            <View style={styles.emptyState}>
+              <Ionicons
+                name="wallet-outline"
+                size={32}
+                color={colors.textMuted}
+              />
+              <Text style={[styles.emptyText, { color: colors.textMuted }]}>
+                Brak portfela. Utwórz nowy portfel, aby rozpocząć inwestowanie.
+              </Text>
             </View>
-          </Section>
+          )}
         </ScrollView>
       </BlurTargetView>
 
-      {searchSheetOpen && (
-        <InstrumentSearchSheet
-          visible
-          onClose={() => setSearchSheetOpen(false)}
-          onSelect={handleAddInstrument}
+      {pillarSheetOpen && activePortfolio && (
+        <PortfolioPillarSheet
+          selectedKeys={activePillars.map((category) => category.kind)}
+          onClose={() => setPillarSheetOpen(false)}
+          onSelect={handleAddPillar}
         />
       )}
 
-      <InstrumentDetailModal
-        visible={modalVisible}
-        asset={selectedAsset}
-        category={selectedCategory}
-        portfolio={currentPortfolio}
-        initialTab={modalInitialTab}
-        onClose={handleCloseModal}
-        modalInstrument={modalInstrument}
-      />
+      {addPortfolioSheetOpen && (
+        <AddPortfolioSheet
+          onClose={() => setAddPortfolioSheetOpen(false)}
+          onAdd={handleCreatePortfolio}
+          submitting={creatingPortfolio}
+        />
+      )}
+
+      {cashSheetOpen && activePortfolio && (
+        <PortfolioCashSheet
+          portfolioId={activePortfolio.id}
+          portfolioName={activePortfolio.name}
+          portfolioCurrency={activePortfolio.currency}
+          cashBalance={activePortfolio.cashBalance}
+          portfolioTotalValue={activePortfolio.totalValue}
+          portfolios={portfolios.map((portfolio) => ({
+            id: portfolio.id,
+            name: portfolio.name,
+            currency: portfolio.currency,
+            cashBalance: portfolio.cashBalance,
+            totalValue: portfolio.totalValue,
+          }))}
+          onClose={() => setCashSheetOpen(false)}
+          onConfirm={handleCashOperation}
+        />
+      )}
+
+      {selectedCategory && activePortfolio && (
+        <PortfolioCategoryModal
+          portfolio={activePortfolio}
+          category={selectedCategory}
+          onClose={() => setSelectedCategoryId(null)}
+          onOpenAsset={(asset) => {
+            setSelectedCategoryId(null);
+            setSelectedAsset({
+              symbol: asset.symbol,
+              categoryId: selectedCategory.categoryId,
+            });
+          }}
+        />
+      )}
+
+      {selectedAssetItem && (
+        <InstrumentCard
+          instrument={{
+            stock: selectedAssetItem.symbol,
+            title: selectedAssetItem.name.toUpperCase(),
+            currency: selectedAssetItem.currency,
+            symbol: selectedAssetItem.symbol,
+            exchange: selectedAssetItem.exchange,
+            marketCategory: resolveMarketCategory({
+              category: selectedAssetItem.category,
+              symbol: selectedAssetItem.symbol,
+              exchange: selectedAssetItem.exchange,
+            }),
+          }}
+          onClose={() => {
+            const categoryId = selectedAsset?.categoryId;
+            setSelectedAsset(null);
+            if (categoryId !== undefined) setSelectedCategoryId(categoryId);
+          }}
+        />
+      )}
     </View>
   );
 }
 
-// Stylesheet dla komponentu PortfolioScreen (ekran "Portfolio")
 const styles = StyleSheet.create({
   blurTarget: { flex: 1 },
   root: { flex: 1 },
   content: { paddingHorizontal: 20, paddingTop: 16 },
-  // Na desktopie treść w wyśrodkowanej kolumnie o ograniczonej szerokości
-  contentDesktop: { width: "100%", maxWidth: 1280, alignSelf: "center", paddingHorizontal: 32 },
-  intro: { fontSize: 14, lineHeight: 20, marginBottom: 16 },
+  contentDesktop: {
+    width: "100%",
+    maxWidth: 1280,
+    alignSelf: "center",
+    paddingHorizontal: 32,
+  },
   headerButtons: {
     flexDirection: "row",
     alignItems: "center",
@@ -500,51 +569,6 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     alignItems: "center",
     justifyContent: "center",
-  },
-  menuLayer: {
-    position: "absolute",
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    zIndex: 15,
-    elevation: 15,
-  },
-  menuBackdrop: {
-    backgroundColor: "rgba(0, 0, 0, 0.12)",
-  },
-  menuCard: {
-    position: "absolute",
-    right: 20,
-    width: 232,
-    borderRadius: 14,
-    borderWidth: StyleSheet.hairlineWidth,
-    paddingVertical: 4,
-    overflow: "hidden",
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.22,
-    shadowRadius: 20,
-    elevation: 14,
-  },
-  menuItem: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-    paddingVertical: 12,
-    paddingHorizontal: 14,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-  },
-  menuItemLast: {
-    borderBottomWidth: 0,
-  },
-  menuText: {
-    fontSize: 14,
-    fontWeight: "600",
-    flex: 1,
-  },
-  menuLimit: {
-    fontSize: 11,
   },
   addCard: {
     width: "48%",
@@ -585,5 +609,16 @@ const styles = StyleSheet.create({
     flexWrap: "wrap",
     justifyContent: "space-between",
     marginTop: 6,
+  },
+  emptyState: {
+    alignItems: "center",
+    paddingVertical: 48,
+    paddingHorizontal: 24,
+    gap: 10,
+  },
+  emptyText: {
+    fontSize: 13,
+    lineHeight: 19,
+    textAlign: "center",
   },
 });

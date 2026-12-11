@@ -1,3 +1,9 @@
+/**
+ * Ekran „Start” (strona główna).
+ *
+ * @module src/app/(tabs)/index
+ */
+
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { BlurTargetView } from "expo-blur";
 import { useIsFocused } from "expo-router";
@@ -24,7 +30,7 @@ import {
   StockFinancialData,
 } from "../../api/marketService";
 import { AccountMenu } from "../../components/AccountMenu";
-import { ModalChartView } from "../../components/ModalChartView";
+import { InstrumentCard } from "../../components/InstrumentCard";
 import { PANEL_HEADER_HEIGHT, PanelHeader } from "../../components/PanelHeader";
 import { PortfolioOverviewCard } from "../../components/PortfolioOverviewCard";
 import { SavedArticlesSection } from "../../components/SavedArticlesSection";
@@ -40,7 +46,19 @@ import { useKeyboardShortcut } from "../../useKeyboardShortcut";
 import { useLayoutMode } from "../../useLayoutMode";
 import { useResetOnPanelBlur } from "../../useResetOnPanelBlur";
 import { useScrollAwareNavigation } from "../../useScrollAwareNavigation";
+import { addCounterToFavoriteAsset } from "@/database/database";
 
+/**
+ * Ekran „Start”.
+ *
+ * Sekcje: „Portfel” (`PortfolioOverviewCard`), „Obserwowane”, „Zapisane artykuły”
+ * i „Warte uwagi” (`TrendCards`). W nagłówku: menu konta (`AccountMenu`)
+ * i wyszukiwarka instrumentów (od 2 znaków, 300 ms po ostatnim znaku) — podczas
+ * wyszukiwania wyniki zastępują sekcje. Wybór wyniku zwiększa licznik odwiedzin
+ * aktywa (`addCounterToFavoriteAsset`) i otwiera `InstrumentCard`,
+ * a dane finansowe są dociągane w tle. Po opuszczeniu zakładki menu
+ * i wyszukiwanie wracają do stanu początkowego.
+ */
 export default function Index() {
   const { colors, defaultCurrency, multiCurrency, activeAccount } = useTheme();
   const { isDesktop } = useLayoutMode();
@@ -63,6 +81,7 @@ export default function Index() {
     currency: string;
     symbol: string;
     exchange: string;
+    quoteType?: string;
     financialData?: StockFinancialData;
   } | null>(null);
 
@@ -108,12 +127,14 @@ export default function Index() {
       currency: string;
       symbol: string;
       exchange: string;
+      quoteType?: string;
     } = {
       stock: instrument.symbol,
       title: instrument.name.toUpperCase(),
       currency: resolvedCurrency,
       symbol: instrument.symbol,
       exchange: instrument.exchange || instrument.exchangeName,
+      quoteType: instrument.quoteType,
     };
 
     // Pobierz dane finansowe z Yahoo Finance
@@ -135,6 +156,17 @@ export default function Index() {
         currency: financialData?.currency || resolvedCurrency,
         financialData: financialData ?? undefined,
       });
+
+      
+
+      if (activeAccount) {
+        void addCounterToFavoriteAsset(activeAccount.id, instrument.symbol).catch(
+          (error) => console.error("Błąd zapisania aktywa:", error),
+        );
+    
+      }
+
+
     } catch (error) {
       console.error("Błąd pobierania danych finansowych:", error);
       notify({
@@ -347,7 +379,7 @@ export default function Index() {
 
       {/* Modal Chart View */}
       {modalVisible && modalInstrument?.stock && (
-        <ModalChartView
+        <InstrumentCard
           instrument={modalInstrument}
           financialData={modalInstrument.financialData}
           onClose={closeModal}

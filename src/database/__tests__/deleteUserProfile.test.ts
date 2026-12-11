@@ -92,6 +92,7 @@ describe("deleteUserProfile", () => {
     expect(tables).toEqual([
       "positions",
       "category_assets",
+      "orders",
       "transactions",
       "portfolio_snapshots",
       "wallet",

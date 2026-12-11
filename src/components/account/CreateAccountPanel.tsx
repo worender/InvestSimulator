@@ -1,5 +1,5 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Pressable,
@@ -7,6 +7,7 @@ import {
   Text,
   TextInput,
   View,
+  type TextInputInstance,
 } from "react-native";
 import { USERNAME_MAX_LENGTH } from "../../database/checkSecurityParam";
 import { USERNAME_TAKEN_MESSAGE } from "../../database/database";
@@ -14,6 +15,7 @@ import { isPasswordStorageAvailable } from "../../database/passwords";
 import { useTheme } from "../../theme";
 import { AccountAvatar } from "../settings/AccountAvatar";
 import { PasswordField } from "../settings/PasswordField";
+import { useSettingsSheetKeyboard } from "../settings/SettingsSheet";
 import { SettingsToggle } from "../settings/SettingsToggle";
 import { useAvatarPicker } from "../settings/useAvatarPicker";
 import {
@@ -49,6 +51,9 @@ export function CreateAccountPanel({
 }: CreateAccountPanelProps) {
   const { colors } = useTheme();
   const { pick: pickAvatar, cropper } = useAvatarPicker();
+  // W arkuszu przewija pole nad klawiaturę; na pełnym ekranie to no-op.
+  const { scrollToInput } = useSettingsSheetKeyboard();
+  const nameInputRef = useRef<TextInputInstance | null>(null);
   const [name, setName] = useState("");
   const [avatarUri, setAvatarUri] = useState<string | null>(null);
   const [usePassword, setUsePassword] = useState(false);
@@ -205,6 +210,8 @@ export function CreateAccountPanel({
         </Text>
       </View>
       <TextInput
+        ref={nameInputRef}
+        onFocus={() => scrollToInput(nameInputRef.current)}
         value={name}
         onChangeText={(value) => {
           setName(value);
