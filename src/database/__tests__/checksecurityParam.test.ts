@@ -52,6 +52,11 @@ describe("validateWalletName", () => {
     expect(validateWalletName(" Portfel testowy ")).toBe("Portfel testowy");
   });
 
+  it("akceptuje polskie litery", () => {
+    expect(validateWalletName("Główny portfel")).toBe("Główny portfel");
+    expect(validateWalletName("ŻÓŁTE Oszczędności")).toBe("ŻÓŁTE Oszczędności");
+  });
+
   it.each([
     "",
     "a".repeat(31),

@@ -52,6 +52,7 @@
   },
   "scripts": {
     "test": "jest",
+    "test:coverage": "jest --coverage",
     "start": "expo start",
     "start:tailscale": "cross-env EXPO_PACKAGER_PROXY_URL=http://100.71.7.82:8081 expo start --lan --go",
     "reset-project": "node ./scripts/reset-project.js",
@@ -68,6 +69,11 @@
     "eslint@9.39.5": true
   },
   "jest": {
-    "preset": "jest-expo"
+    "preset": "jest-expo",
+    "collectCoverageFrom": [
+      "src/**/*.{ts,tsx}",
+      "!src/**/__tests__/**",
+      "!src/app/**"
+    ]
   }
 }
