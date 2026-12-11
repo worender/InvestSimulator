@@ -15,10 +15,12 @@ import {
   View,
   type TextInputInstance,
 } from "react-native";
-import { pickAvatar } from "../../settings/avatars";
+import { USERNAME_MAX_LENGTH } from "../../database/checkSecurityParam";
+import { NOTIFICATION_GROUPS, notify } from "../../notificationBus";
 import { useTheme } from "../../theme";
 import { AccountAvatar } from "./AccountAvatar";
 import { SettingsSheet, useSettingsSheetKeyboard } from "./SettingsSheet";
+import { useAvatarPicker } from "./useAvatarPicker";
 
 /**
  * Właściwości {@link AccountFormSheet}.
@@ -58,6 +60,7 @@ export function AccountFormSheet({
   onSaved,
 }: AccountFormSheetProps) {
   const { colors } = useTheme();
+  const { pick: pickAvatar, cropper } = useAvatarPicker();
   const { scrollToInput } = useSettingsSheetKeyboard();
   const nameInputRef = useRef<TextInputInstance | null>(null);
   const [name, setName] = useState(initialName);
@@ -65,8 +68,17 @@ export function AccountFormSheet({
   const [saving, setSaving] = useState(false);
 
   const chooseAvatar = async () => {
-    const picked = await pickAvatar();
-    if (picked) setAvatarUri(picked);
+    try {
+      const picked = await pickAvatar();
+      if (picked) setAvatarUri(picked);
+    } catch {
+      notify({
+        variant: "error",
+        title: "Nie udało się wczytać zdjęcia",
+        category: NOTIFICATION_GROUPS.account,
+        message: "Spróbuj wybrać inny plik (PNG, JPG lub WebP).",
+      });
+    }
   };
 
   const save = async () => {
@@ -90,7 +102,12 @@ export function AccountFormSheet({
       onClose={onClose}
     >
       <View style={styles.avatarBlock}>
-        <AccountAvatar uri={avatarUri} name={name || "Konto"} size={88} accentBorder />
+        <AccountAvatar
+          uri={avatarUri}
+          name={name || "Konto"}
+          size={88}
+          accentBorder
+        />
         <View style={styles.avatarActions}>
           <Pressable
             onPress={chooseAvatar}
@@ -148,7 +165,7 @@ export function AccountFormSheet({
         onChangeText={setName}
         placeholder="np. Konto inwestora"
         placeholderTextColor={colors.textMuted}
-        maxLength={32}
+        maxLength={USERNAME_MAX_LENGTH}
         autoCorrect={false}
         style={[
           styles.input,
@@ -187,6 +204,7 @@ export function AccountFormSheet({
           </>
         )}
       </Pressable>
+      {cropper}
     </SettingsSheet>
   );
 }

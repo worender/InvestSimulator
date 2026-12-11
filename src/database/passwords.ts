@@ -34,6 +34,20 @@ async function hash(password: string, salt: string): Promise<string> {
 }
 
 /**
+ * Sprawdza, czy na tej platformie działa bezpieczny magazyn haseł. Na webie
+ * hasła nie da się zapisać, więc formularze ukrywają wtedy opcję jego ustawienia.
+ *
+ * @returns `true`, gdy SecureStore jest dostępny.
+ */
+export async function isPasswordStorageAvailable(): Promise<boolean> {
+  try {
+    return await SecureStore.isAvailableAsync();
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Sprawdza, czy konto ma ustawione hasło.
  *
  * @param userId Identyfikator użytkownika.

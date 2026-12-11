@@ -6,7 +6,7 @@
 
 import Ionicons from "@expo/vector-icons/Ionicons";
 import * as LocalAuthentication from "expo-local-authentication";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -20,7 +20,10 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { hasPassword, verifyPassword } from "../../database/passwords";
+import { NOTIFICATION_GROUPS, notify } from "../../notificationBus";
 import { useTheme } from "../../theme";
+import type { CreateAccountInput } from "../account/CreateAccountPanel";
+import { CreateAccountScreen } from "../account/CreateAccountScreen";
 import { AccountAvatar } from "./AccountAvatar";
 
 /**
@@ -41,6 +44,7 @@ export function LoginScreen() {
     biometricEnabled,
     switchAccount,
     login,
+    addAccount,
   } = useTheme();
   const { top, bottom } = useSafeAreaInsets();
   const [selectedId, setSelectedId] = useState(
@@ -50,6 +54,7 @@ export function LoginScreen() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [creatingAccount, setCreatingAccount] = useState(false);
 
   const selectedAccount =
     accounts.find((account) => account.id === selectedId) ?? accounts[0];
@@ -121,6 +126,40 @@ export function LoginScreen() {
     }
   };
 
+  const closeCreateAccount = useCallback(() => setCreatingAccount(false), []);
+
+  // Nowe konto zostaje zaznaczone, ale logowanie nadal wymaga potwierdzenia
+  // przez użytkownika (automatyczne logowanie to osobne zadanie, issue #42).
+  const createAccount = useCallback(
+    async ({ name, avatarUri, password: newPassword }: CreateAccountInput) => {
+      const profile = await addAccount({
+        username: name,
+        avatarUri,
+        password: newPassword,
+      });
+      setSelectedId(profile.id);
+      setPassword("");
+      setError(null);
+      setCreatingAccount(false);
+      notify({
+        variant: "success",
+        title: "Konto utworzone",
+        category: NOTIFICATION_GROUPS.account,
+        message: `Zaloguj się na konto ${profile.username}.`,
+      });
+    },
+    [addAccount],
+  );
+
+  if (creatingAccount) {
+    return (
+      <CreateAccountScreen
+        onBack={closeCreateAccount}
+        onSubmit={createAccount}
+      />
+    );
+  }
+
   if (!selectedAccount) {
     return (
       <View style={[styles.root, { backgroundColor: colors.background }]}>
@@ -142,9 +181,7 @@ export function LoginScreen() {
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
-        <View
-          style={[styles.logo, { backgroundColor: colors.accentGlass }]}
-        >
+        <View style={[styles.logo, { backgroundColor: colors.accentGlass }]}>
           <Ionicons name="trending-up" size={28} color={colors.accent} />
         </View>
         <Text style={[styles.title, { color: colors.text }]}>
@@ -245,7 +282,9 @@ export function LoginScreen() {
         ) : null}
 
         {error ? (
-          <Text style={[styles.error, { color: colors.negative }]}>{error}</Text>
+          <Text style={[styles.error, { color: colors.negative }]}>
+            {error}
+          </Text>
         ) : null}
 
         <Pressable
@@ -263,11 +302,7 @@ export function LoginScreen() {
             <ActivityIndicator color="#ffffff" />
           ) : (
             <>
-              <Ionicons
-                name="log-in-outline"
-                size={20}
-                color="#ffffff"
-              />
+              <Ionicons name="log-in-outline" size={20} color="#ffffff" />
               <Text style={styles.primaryText}>
                 {protectedAccount ? "Zaloguj się" : "Kontynuuj"}
               </Text>
@@ -298,6 +333,21 @@ export function LoginScreen() {
             </Text>
           </Pressable>
         ) : null}
+
+        <Pressable
+          onPress={() => setCreatingAccount(true)}
+          disabled={loading}
+          accessibilityRole="button"
+          style={({ pressed }) => [
+            styles.createAccountButton,
+            { opacity: pressed ? 0.6 : 1 },
+          ]}
+        >
+          <Ionicons name="person-add-outline" size={17} color={colors.accent} />
+          <Text style={[styles.createAccountText, { color: colors.accent }]}>
+            Utwórz nowe konto
+          </Text>
+        </Pressable>
       </ScrollView>
     </KeyboardAvoidingView>
   );
@@ -383,4 +433,13 @@ const styles = StyleSheet.create({
     marginTop: 10,
   },
   biometricText: { fontSize: 14, fontWeight: "700" },
+  createAccountButton: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 7,
+    height: 44,
+    marginTop: 14,
+  },
+  createAccountText: { fontSize: 14, fontWeight: "700" },
 });

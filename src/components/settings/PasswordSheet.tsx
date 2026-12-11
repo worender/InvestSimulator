@@ -5,15 +5,13 @@
  */
 
 import Ionicons from "@expo/vector-icons/Ionicons";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import {
   ActivityIndicator,
   Pressable,
   StyleSheet,
   Text,
-  TextInput,
   View,
-  type TextInputInstance,
 } from "react-native";
 import {
   hasPassword,
@@ -22,7 +20,8 @@ import {
 } from "../../database/passwords";
 import { NOTIFICATION_GROUPS, notify } from "../../notificationBus";
 import { useTheme } from "../../theme";
-import { SettingsSheet, useSettingsSheetKeyboard } from "./SettingsSheet";
+import { PasswordField } from "./PasswordField";
+import { SettingsSheet } from "./SettingsSheet";
 
 /**
  * Właściwości {@link PasswordSheet}.
@@ -36,79 +35,6 @@ type PasswordSheetProps = {
   /** Wywoływane po zapisaniu hasła. */
   onSaved?: () => void;
 };
-
-/**
- * Właściwości pola `PasswordField`.
- */
-type PasswordFieldProps = {
-  /** Etykieta nad polem. */
-  label: string;
-  /** Wartość. */
-  value: string;
-  /** Wywoływane przy zmianie tekstu. */
-  onChangeText: (value: string) => void;
-  /** Podpowiedź w pustym polu. */
-  placeholder: string;
-};
-
-/**
- * Pole hasła z etykietą i przyciskiem pokazania hasła (bez autokorekty i wielkich liter).
- *
- * @param props Właściwości pola.
- */
-function PasswordField({
-  label,
-  value,
-  onChangeText,
-  placeholder,
-}: PasswordFieldProps) {
-  const { colors } = useTheme();
-  const { scrollToInput } = useSettingsSheetKeyboard();
-  const inputRef = useRef<TextInputInstance | null>(null);
-  const [visible, setVisible] = useState(false);
-
-  return (
-    <View style={styles.fieldBlock}>
-      <Text style={[styles.fieldLabel, { color: colors.textMuted }]}>
-        {label}
-      </Text>
-      <View
-        style={[
-          styles.inputWrap,
-          {
-            backgroundColor: colors.surfaceMutedGlass,
-            borderColor: colors.borderGlass,
-          },
-        ]}
-      >
-        <Ionicons name="lock-closed-outline" size={17} color={colors.accent} />
-        <TextInput
-          ref={inputRef}
-          onFocus={() => scrollToInput(inputRef.current)}
-          value={value}
-          onChangeText={onChangeText}
-          placeholder={placeholder}
-          placeholderTextColor={colors.textMuted}
-          secureTextEntry={!visible}
-          autoCapitalize="none"
-          autoCorrect={false}
-          style={[styles.input, { color: colors.text }]}
-        />
-        <Pressable
-          onPress={() => setVisible((current) => !current)}
-          hitSlop={8}
-          accessibilityLabel={visible ? "Ukryj hasło" : "Pokaż hasło"}
-        >
-          <Ionicons
-            name={visible ? "eye-off-outline" : "eye-outline"}
-            size={18}
-            color={colors.textMuted}
-          />
-        </Pressable>
-      </View>
-    </View>
-  );
-}
 
 /**
  * Arkusz ustawiania hasła (gdy konto go nie ma) albo zmiany hasła (wymaga
@@ -254,6 +180,7 @@ export function PasswordSheet({
             value={newPassword}
             onChangeText={setNewPassword}
             placeholder="Minimum 6 znaków"
+            isNew
           />
 
           <PasswordField
@@ -261,6 +188,7 @@ export function PasswordSheet({
             value={confirmation}
             onChangeText={setConfirmation}
             placeholder="Powtórz hasło"
+            isNew
           />
 
           <Pressable
@@ -307,24 +235,6 @@ const styles = StyleSheet.create({
     marginBottom: 18,
   },
   infoText: { flex: 1, fontSize: 12, lineHeight: 18 },
-  fieldBlock: { marginBottom: 14 },
-  fieldLabel: {
-    fontSize: 11,
-    fontWeight: "700",
-    letterSpacing: 0.4,
-    marginBottom: 7,
-    marginLeft: 2,
-  },
-  inputWrap: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 9,
-    borderWidth: 1,
-    borderRadius: 13,
-    paddingHorizontal: 12,
-    height: 48,
-  },
-  input: { flex: 1, fontSize: 14, height: 48 },
   saveButton: {
     flexDirection: "row",
     alignItems: "center",
