@@ -230,17 +230,19 @@ export interface Position {
 }
 
 /**
- * Dzienna migawka wartości portfela do wykresów historii (tabela `portfolio_snapshots`).
+ * Dzienna migawka portfela do wykresów historii (tabela `portfolio_snapshots`).
  */
 export interface PortfolioSnapshot {
   /** Portfel. */
   wallet_id: number;
   /** Numer dnia od 1970-01-01 (UTC); w bazie zapisany jako liczba całkowita. */
-  snapshot_date: string;
+  snapshot_date: number;
   /** Wolna gotówka w danym dniu. */
   cash_balance: number;
   /** Rynkowa wartość wszystkich aktywów w danym dniu. */
   assets_value: number;
+  /** Zysk/strata z aktualnie posiadanych aktywów; null dla starych snapshotów. */
+  profit: number | null;
 }
 
 /**
@@ -305,6 +307,8 @@ export interface CreateSnapshotInput {
   cash_balance: number;
   /** Wartość aktywów (≥ 0). */
   assets_value: number;
+  /** Łączny zysk/strata portfela. */
+  profit: number;
 }
 
 /**
@@ -401,6 +405,8 @@ export interface DailySnapshotValue {
   cash_balance: number;
   /** Wartość aktywów. */
   assets_value: number;
+  /** Łączny zysk/strata portfela. */
+  profit: number;
 }
 
 /**
@@ -492,6 +498,7 @@ export async function initializeDatabase(): Promise<void> {
           snapshot_date INTEGER NOT NULL,  -- numer dnia od 1970-01-01 (np. 2023-08-15 = 19600)
           cash_balance REAL NOT NULL,  -- Stan gotówki w danym dniu
           assets_value REAL NOT NULL,  -- Rynkowa wartość wszystkich aktywów w danym dniu
+          profit REAL,  -- Łączny zysk/strata; null dla snapshotów sprzed migracji
           FOREIGN KEY (wallet_id) REFERENCES wallet (id),
           UNIQUE(wallet_id, snapshot_date) -- Zapobiega dublom z tego samego dnia
         );
@@ -664,6 +671,7 @@ async function ensureColumn(
 }
 
 async function migrateDatabase(database: SQLite.SQLiteDatabase): Promise<void> {
+  await ensureColumn(database, "portfolio_snapshots", "profit", "REAL");
   await ensureColumn(database, "category_assets", "kind", "TEXT");
   await ensureColumn(database, "positions", "name", "TEXT");
   await ensureColumn(database, "positions", "exchange", "TEXT");
@@ -2351,6 +2359,7 @@ function getCurrentDayNumber(): number {
  * Zapisuje migawkę wartości portfela dla bieżącego dnia.
  *
  * Jeśli migawka z dzisiaj już istnieje, jest nadpisywana (jedna na portfel i dzień).
+ * Zapis jest pojedynczym atomowym UPSERT-em i nie otwiera własnej transakcji.
  *
  * @param input Wartości portfela.
  * @returns Zapisana migawka.
@@ -2363,6 +2372,7 @@ export async function createPortfolioSnapshot(
 
   const cashBalance = validateNumberReal(input.cash_balance);
   const assetsValue = validateNumberReal(input.assets_value);
+  const profit = validateNumberReal(input.profit);
 
   if (cashBalance < 0 || assetsValue < 0) {
     throw new Error("Wartości snapshotu nie mogą być ujemne");
@@ -2371,32 +2381,27 @@ export async function createPortfolioSnapshot(
   const snapshotDate = getCurrentDayNumber();
   const database = await getReadyDatabase();
 
-  await database.withTransactionAsync(async () => {
-    const wallet = await database.getFirstAsync<{ id: number }>(
-      `SELECT id
-       FROM wallet
-       WHERE id = ?`,
-      input.wallet_id,
-    );
+  const result = await database.runAsync(
+    `INSERT INTO portfolio_snapshots
+     (wallet_id, snapshot_date, cash_balance, assets_value, profit)
+     SELECT id, ?, ?, ?, ?
+     FROM wallet
+     WHERE id = ?
+     ON CONFLICT(wallet_id, snapshot_date)
+     DO UPDATE SET
+       cash_balance = excluded.cash_balance,
+       assets_value = excluded.assets_value,
+       profit = excluded.profit`,
+    snapshotDate,
+    cashBalance,
+    assetsValue,
+    profit,
+    input.wallet_id,
+  );
 
-    if (!wallet) {
-      throw new Error("Nie znaleziono portfela");
-    }
-
-    await database.runAsync(
-      `INSERT INTO portfolio_snapshots
-       (wallet_id, snapshot_date, cash_balance, assets_value)
-       VALUES (?, ?, ?, ?)
-       ON CONFLICT(wallet_id, snapshot_date)
-       DO UPDATE SET
-         cash_balance = excluded.cash_balance,
-         assets_value = excluded.assets_value`,
-      input.wallet_id,
-      snapshotDate,
-      cashBalance,
-      assetsValue,
-    );
-  });
+  if (result.changes === 0) {
+    throw new Error("Nie znaleziono portfela");
+  }
 
   const snapshot = await database.getFirstAsync<PortfolioSnapshot>(
     `SELECT *
@@ -2446,6 +2451,7 @@ export async function createDailySnapshots(
       wallet_id: wallet.id,
       cash_balance: value.cash_balance,
       assets_value: value.assets_value,
+      profit: value.profit,
     });
 
     snapshots.push(snapshot);

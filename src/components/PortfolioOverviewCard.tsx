@@ -1,6 +1,6 @@
 import { StyleSheet, View } from "react-native";
 import { usePortfolios } from "../portfolio/PortfolioProvider";
-import { SinglePortfolioCard } from "./SinglePortfolioCard";
+import { BalancePortfolioCard } from "./BalancePortfolioCard";
 
 export function PortfolioOverviewCard() {
   const { activePortfolio } = usePortfolios();
@@ -9,7 +9,7 @@ export function PortfolioOverviewCard() {
 
   return (
     <View style={styles.wrapper}>
-      <SinglePortfolioCard portfolio={activePortfolio} />
+      <BalancePortfolioCard portfolio={activePortfolio} />
     </View>
   );
 }

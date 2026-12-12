@@ -31,7 +31,7 @@ import {
   type PortfolioPillarKey,
 } from "../../components/PortfolioPillarSheet";
 import { Section } from "../../components/Section";
-import { SinglePortfolioCard } from "../../components/SinglePortfolioCard";
+import { BalancePortfolioCard } from "../../components/BalancePortfolioCard";
 import {
   createCategory,
   createWallet,
@@ -53,7 +53,7 @@ import { useScrollAwareNavigation } from "../../useScrollAwareNavigation";
 /**
  * Ekran „Portfolio”.
  *
- * Pokazuje wybrany portfel (`SinglePortfolioCard`; przycisk w nagłówku przełącza kolejne portfele po kolei)
+ * Pokazuje wybrany portfel (`BalancePortfolioCard`; przycisk w nagłówku przełącza kolejne portfele po kolei)
  * i kafelki kategorii aktywów (`AssetCategoryCard`). Kafelek otwiera
  * `PortfolioCategoryModal` z pozycjami kategorii, a wybrana pozycja otwiera
  * `InstrumentCard`. Przycisk „+” w nagłówku pozwala
@@ -394,7 +394,7 @@ export default function PortfolioScreen() {
         >
           {activePortfolio ? (
             <>
-              <SinglePortfolioCard portfolio={activePortfolio} />
+              <BalancePortfolioCard portfolio={activePortfolio} />
 
               <PendingOrdersSection
                 orders={activePortfolio.pendingOrders}
