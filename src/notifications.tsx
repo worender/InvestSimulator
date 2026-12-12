@@ -262,13 +262,11 @@ export function NotificationHost() {
   }
 
   return (
-    <GestureHandlerRootView style={styles.hostRoot} pointerEvents="box-none">
-      <NotificationViewport
-        notification={viewContext.notification}
-        onDismiss={viewContext.dismiss}
-        getTiming={viewContext.getTiming}
-      />
-    </GestureHandlerRootView>
+    <NotificationViewport
+      notification={viewContext.notification}
+      onDismiss={viewContext.dismiss}
+      getTiming={viewContext.getTiming}
+    />
   );
 }
 
@@ -306,28 +304,21 @@ function NotificationViewport({
       pointerEvents="box-none"
       style={[styles.viewport, { paddingTop: top + 8 }]}
     >
-      <NotificationCard
-        key={notification.id}
-        notification={notification}
-        duration={duration}
-        alreadyShown={alreadyShown}
-        onDismiss={onDismiss}
-      />
+      <GestureHandlerRootView pointerEvents="box-none" style={styles.cardHost}>
+        <NotificationCard
+          key={notification.id}
+          notification={notification}
+          duration={duration}
+          alreadyShown={alreadyShown}
+          onDismiss={onDismiss}
+        />
+      </GestureHandlerRootView>
     </View>
   );
 }
 
 /** Style warstwy powiadomień, pozycjonowanej absolutnie nad całą aplikacją. */
 const styles = StyleSheet.create({
-  hostRoot: {
-    position: "absolute",
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    zIndex: 9999,
-    elevation: 24,
-  },
   viewport: {
     position: "absolute",
     top: 0,
@@ -336,5 +327,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     zIndex: 9999,
     elevation: 24,
+  },
+  cardHost: {
+    width: "100%",
   },
 });

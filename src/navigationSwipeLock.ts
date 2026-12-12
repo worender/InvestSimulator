@@ -14,7 +14,8 @@ let blockers = 0;
 /**
  * Zakłada blokadę gestu przesuwania zakładek.
  *
- * @returns Funkcja zdejmująca tę blokadę; licznik nigdy nie spada poniżej zera.
+ * @returns Funkcja zdejmująca tę blokadę. Działa tylko za pierwszym razem —
+ *   kolejne wywołania nie zdejmują blokad założonych przez inne komponenty.
  *
  * @example
  * const release = acquireNavigationSwipeLock();
@@ -23,7 +24,10 @@ let blockers = 0;
  */
 export function acquireNavigationSwipeLock() {
   blockers += 1;
+  let released = false;
   return () => {
+    if (released) return;
+    released = true;
     blockers = Math.max(blockers - 1, 0);
   };
 }

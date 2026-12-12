@@ -101,7 +101,7 @@ export function validateNewPassword(
 }
 
 /**
- * Sprawdza nazwę portfela: 1–30 znaków, tylko litery łacińskie, cyfry,
+ * Sprawdza nazwę portfela: 1–30 znaków, litery (także polskie), cyfry,
  * spacje, `.`, `_` i `-`.
  *
  * @param value Nazwa portfela.
@@ -113,7 +113,8 @@ export function validateWalletName(value: string): string {
 
   if (userName.length === 0 || userName.length > 30) {
     throw new Error("Nieprawidłowa nazwa portfela");
-  } else if (!/^[a-zA-Z0-9._ -]+$/.test(userName)) {
+  } else if (!/^[a-zA-Z0-9ąćęłńóśźżĄĆĘŁŃÓŚŹŻ._ -]+$/.test(userName)) {
+    // Polskie litery są dozwolone — domyślny portfel to „Główny portfel”.
     throw new Error(
       "Nazwa portfela może zawierać tylko litery, cyfry, kropki, podkreślenia i myślniki",
     );

@@ -48,6 +48,9 @@ jobs:
       - name: Typecheck (TypeScript)
         run: npm run typecheck
 
+      - name: Testy jednostkowe (Jest)
+        run: npm test -- --ci
+
       - name: Build (bundle JS dla iOS, Androida i web)
         run: npx expo export --platform all
 

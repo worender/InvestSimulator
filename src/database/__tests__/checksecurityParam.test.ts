@@ -102,6 +102,11 @@ describe("validateWalletName", () => {
     expect(validateWalletName(" Portfel testowy ")).toBe("Portfel testowy");
   });
 
+  it("akceptuje polskie litery", () => {
+    expect(validateWalletName("Główny portfel")).toBe("Główny portfel");
+    expect(validateWalletName("ŻÓŁTE Oszczędności")).toBe("ŻÓŁTE Oszczędności");
+  });
+
   it.each([
     "",
     "a".repeat(31),
@@ -118,6 +123,7 @@ describe("validateAvatarUrl", () => {
     "http://example.com/avatar.png",
     "file:///avatar.png",
     "content://media/avatar",
+    "data:image/png;base64,iVBORw0KGgo=",
   ])("akceptuje poprawny URL: %s", (value) => {
     expect(validateAvatarUrl(value)).toBe(value);
   });
@@ -127,6 +133,7 @@ describe("validateAvatarUrl", () => {
     "not-a-url",
     "javascript:alert(1)",
     "data:text/html,<script>alert(1)</script>",
+    "data:image/svg+xml;base64,PHN2Zz4=",
     "https://example.com/' OR '1'='1",
   ])("odrzuca niepoprawny lub niebezpieczny URL: %s", (value) => {
     expect(() => validateAvatarUrl(value)).toThrow();

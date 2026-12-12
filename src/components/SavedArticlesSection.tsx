@@ -4,13 +4,14 @@
  * @module src/components/SavedArticlesSection
  */
 
+import { useRouter } from "expo-router";
 import { useState } from "react";
-import { StyleSheet, Text, View } from "react-native";
 import type { ReadableArticle } from "./NewsArticleModal";
 import { useSavedArticles } from "../savedArticles";
-import { useTheme } from "../theme";
 import { ArticleList } from "./ArticleList";
 import { NewsArticleModal } from "./NewsArticleModal";
+import { Section } from "./Section";
+import { ShowAllLink } from "./ShowAllLink";
 
 /**
  * Tworzy linię informacji o artykule.
@@ -31,39 +32,39 @@ const formatMeta = (item: ReadableArticle) => {
 };
 
 /**
- * Lista zapisanych artykułów aktywnego konta (pierwsze 3, z rozwijaniem).
+ * Lista zapisanych artykułów aktywnego konta (pierwsze 4).
  *
  * Dotknięcie artykułu otwiera {@link NewsArticleModal}, w którym można go
- * usunąć z zapisanych. Gdy lista jest pusta, pokazuje podpowiedź, jak dodać
- * artykuł. Wymaga `SavedArticlesProvider`.
+ * usunąć z zapisanych. Przy większej liczbie artykułów pod listą pojawia się
+ * link „Pokaż wszystkie” prowadzący do kategorii „Zapisane” na ekranie
+ * „Nauka”. Gdy lista jest pusta, sekcja nie jest renderowana. Wymaga
+ * `SavedArticlesProvider`.
  */
 export function SavedArticlesSection() {
-  const { colors } = useTheme();
   const { articles, isSaved, toggle } = useSavedArticles();
+  const router = useRouter();
   const [selected, setSelected] = useState<ReadableArticle | null>(null);
 
   if (articles.length === 0) {
-    return (
-      <View style={styles.empty}>
-        <Text style={[styles.emptyTitle, { color: colors.text }]}>
-          Brak zapisanych artykułów
-        </Text>
-        <Text style={[styles.emptyCopy, { color: colors.textMuted }]}>
-          Otwórz materiał w zakładce Nauka i dotknij ikony zakładki, aby dodać
-          go tutaj.
-        </Text>
-      </View>
-    );
+    return null;
   }
 
   return (
-    <View>
+    <Section label="Zapisane artykuły">
       <ArticleList
-        items={articles}
-        previewCount={3}
+        items={articles.slice(0, 4)}
+        previewCount={4}
         getMeta={formatMeta}
         onSelect={setSelected}
       />
+
+      {articles.length > 4 && (
+        <ShowAllLink
+          onPress={() =>
+            router.push({ pathname: "/about", params: { category: "saved" } })
+          }
+        />
+      )}
 
       {selected && (
         <NewsArticleModal
@@ -74,24 +75,6 @@ export function SavedArticlesSection() {
           onClose={() => setSelected(null)}
         />
       )}
-    </View>
+    </Section>
   );
 }
-
-const styles = StyleSheet.create({
-  empty: {
-    alignItems: "center",
-    paddingVertical: 26,
-    paddingHorizontal: 16,
-    gap: 6,
-  },
-  emptyTitle: {
-    fontSize: 14,
-    fontWeight: "700",
-  },
-  emptyCopy: {
-    fontSize: 12,
-    lineHeight: 18,
-    textAlign: "center",
-  },
-});

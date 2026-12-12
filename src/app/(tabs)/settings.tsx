@@ -49,7 +49,6 @@ import {
 import { hasPassword } from "../../database/passwords";
 import { FALLBACK_RATES } from "../../displayCurrency";
 import { NOTIFICATION_GROUPS, notify } from "../../notificationBus";
-import { MAX_CUSTOM_ACCENTS } from "../../settings/color";
 import { NOTIFICATION_CATEGORY_OPTIONS } from "../../settings/notificationSettings";
 import {
   useTheme,
@@ -285,8 +284,22 @@ export default function SettingsScreen() {
   };
 
   const toggleBiometrics = async (enabled: boolean) => {
+    if (Platform.OS === "web") return;
     if (!enabled) {
       await setBiometricEnabled(false);
+      return;
+    }
+
+    if (!activeAccount) return;
+    const configured = await hasPassword(activeAccount.id);
+    if (!configured) {
+      notify({
+        variant: "warning",
+        title: "Najpierw ustaw hasło",
+        category: NOTIFICATION_GROUPS.account,
+        message: "Logowanie biometryczne wymaga ustawionego hasła do konta.",
+      });
+      setPasswordOpen(true);
       return;
     }
 
@@ -513,11 +526,6 @@ export default function SettingsScreen() {
                   setColorPickerTarget({ mode: "edit", custom })
                 }
               />
-              <Text style={[styles.swatchHint, { color: colors.textMuted }]}>
-                {customAccents.length >= MAX_CUSTOM_ACCENTS
-                  ? `Zapisano ${MAX_CUSTOM_ACCENTS} własne kolory. Możesz je edytować, wybierając ołówek.`
-                  : `Własne kolory: ${customAccents.length}/${MAX_CUSTOM_ACCENTS}. Zapisane kolory pojawiają się na końcu listy.`}
-              </Text>
             </View>
           </SettingsCategory>
 
@@ -575,27 +583,32 @@ export default function SettingsScreen() {
                 onPress={() => {
                   void changeAvatar();
                 }}
+                last={Platform.OS === "web"}
               />
 
-              <SettingsRow
-                icon="finger-print-outline"
-                title="Logowanie biometrią"
-                subtitle={
-                  biometricEnabled
-                    ? "Odcisk palca lub rozpoznawanie twarzy"
-                    : "Włącz szybsze logowanie bez hasła"
-                }
-                right={
-                  <SettingsToggle
-                    value={biometricEnabled}
-                    onChange={(value) => {
-                      void toggleBiometrics(value);
-                    }}
-                    accessibilityLabel="Logowanie biometrią"
-                  />
-                }
-                last
-              />
+              {Platform.OS !== "web" ? (
+                <SettingsRow
+                  icon="finger-print-outline"
+                  title="Logowanie biometrią"
+                  subtitle={
+                    !passwordConfigured
+                      ? "Wymaga ustawienia hasła do konta"
+                      : biometricEnabled
+                        ? "Odcisk palca lub rozpoznawanie twarzy"
+                        : "Włącz szybsze logowanie"
+                  }
+                  right={
+                    <SettingsToggle
+                      value={biometricEnabled}
+                      onChange={(value) => {
+                        void toggleBiometrics(value);
+                      }}
+                      accessibilityLabel="Logowanie biometrią"
+                    />
+                  }
+                  last
+                />
+              ) : null}
             </SettingsCategory>
           </View>
 
@@ -977,6 +990,7 @@ export default function SettingsScreen() {
           userId={activeAccount.id}
           onClose={() => setPasswordOpen(false)}
           onSaved={() => setPasswordConfigured(true)}
+          onRemoved={() => setPasswordConfigured(false)}
         />
       ) : null}
 
@@ -1059,6 +1073,7 @@ export default function SettingsScreen() {
           onClose={() => setResetDatabaseOpen(false)}
         />
       ) : null}
+
     </View>
   );
 }
@@ -1076,7 +1091,6 @@ const styles = StyleSheet.create({
   },
   swatchArea: {
     paddingTop: 12,
-    paddingBottom: 14,
     borderTopWidth: StyleSheet.hairlineWidth,
   },
   swatchHint: {

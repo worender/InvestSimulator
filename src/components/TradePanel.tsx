@@ -956,6 +956,12 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
             },
           ]}
         >
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            onPress={() => setTradeModal(null)}
+            disabled={busy}
+            accessibilityLabel="Zamknij okno zlecenia"
+          />
           <View
             style={[
               styles.modalCard,
