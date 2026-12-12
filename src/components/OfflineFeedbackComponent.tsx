@@ -12,10 +12,21 @@ import * as Linking from 'expo-linking';
 import * as IntentLauncher from 'expo-intent-launcher';
 import { useNetworkState } from 'expo-network';
 import { useTheme } from '../theme';
+import { useWebDialog } from './web/webDialogBase';
+import {
+  useWebDialogBackdropColor,
+  useWebDialogCardColors,
+  webDialogStyles,
+} from './web/webDialogStyles';
 
 export default function OfflineFeedbackComponent() {
   const networkState = useNetworkState();
   const { colors } = useTheme();
+  // Na szerokim ekranie w przeglądarce: przyciemniona strona i okno dialogowe
+  // (jak pozostałe okna webowe) zamiast pełnoekranowej karty z telefonu.
+  const isWeb = useWebDialog();
+  const webCard = useWebDialogCardColors();
+  const webBackdrop = useWebDialogBackdropColor();
   const [continueOffline, setContinueOffline] = useState(false);
   const [settingsError, setSettingsError] = useState<string | null>(null);
   const isOffline =
@@ -42,33 +53,65 @@ export default function OfflineFeedbackComponent() {
   };
 
   return (
-    <View style={[styles.overlay, { backgroundColor: colors.background }]}>
+    <View
+      style={[
+        styles.overlay,
+        { backgroundColor: colors.background },
+        isWeb && [webDialogStyles.backdrop, webBackdrop],
+      ]}
+    >
       <View
+        accessibilityViewIsModal
         style={[
           styles.card,
           {
             backgroundColor: colors.surface,
             borderColor: colors.surfaceGlass,
           },
+          isWeb && [webDialogStyles.card, webCard, styles.cardWeb],
         ]}
       >
-        <View
+        {isWeb ? (
+          <View style={styles.titleRowWeb}>
+            <Ionicons
+              name="cloud-offline-outline"
+              size={20}
+              color={colors.warning}
+            />
+            <Text
+              accessibilityRole="header"
+              style={[styles.titleWeb, { color: colors.text }]}
+            >
+              Brak dostępu do internetu
+            </Text>
+          </View>
+        ) : (
+          <>
+            <View
+              style={[
+                styles.iconContainer,
+                { backgroundColor: colors.surfaceGlass },
+              ]}
+            >
+              <Ionicons
+                name="cloud-offline-outline"
+                size={32}
+                color={colors.accent}
+              />
+            </View>
+
+            <Text style={[styles.title, { color: colors.text }]}>
+              Brak dostępu do internetu
+            </Text>
+          </>
+        )}
+        <Text
           style={[
-            styles.iconContainer,
-            { backgroundColor: colors.surfaceGlass },
+            styles.message,
+            { color: colors.textMuted },
+            isWeb && webDialogStyles.text,
           ]}
         >
-          <Ionicons
-            name="cloud-offline-outline"
-            size={32}
-            color={colors.accent}
-          />
-        </View>
-
-        <Text style={[styles.title, { color: colors.text }]}>
-          Brak dostępu do internetu
-        </Text>
-        <Text style={[styles.message, { color: colors.textMuted }]}>
           Aplikacja może korzystać z ostatnio zapisanych danych. Mogą być
           historyczne i nieaktualne.
         </Text>
@@ -98,26 +141,40 @@ export default function OfflineFeedbackComponent() {
           </>
         )}
         {settingsError && (
-          <Text style={[styles.settingsError, { color: colors.negative }]}>
+          <Text
+            style={[
+              styles.settingsError,
+              { color: colors.negative },
+              isWeb && webDialogStyles.text,
+            ]}
+          >
             {settingsError}
           </Text>
         )}
 
-        <Pressable
-          accessibilityRole="button"
-          onPress={() => setContinueOffline(true)}
-          style={({ pressed }) => [
-            styles.continueButton,
-            {
-              backgroundColor: colors.accent,
-              opacity: pressed ? 0.8 : 1,
-            },
-          ]}
-        >
-          <Text style={styles.continueButtonText}>
-            Korzystaj z danych historycznych
-          </Text>
-        </Pressable>
+        <View style={[styles.continueWrap, isWeb && webDialogStyles.actions]}>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => setContinueOffline(true)}
+            style={({ pressed }) => [
+              styles.continueButton,
+              isWeb && [webDialogStyles.button, styles.continueButtonWeb],
+              {
+                backgroundColor: colors.accent,
+                opacity: pressed ? 0.8 : 1,
+              },
+            ]}
+          >
+            <Text
+              style={[
+                styles.continueButtonText,
+                isWeb && webDialogStyles.buttonText,
+              ]}
+            >
+              Korzystaj z danych historycznych
+            </Text>
+          </Pressable>
+        </View>
 
         {Platform.OS === 'android' && (
           <Pressable
@@ -159,6 +216,18 @@ const styles = StyleSheet.create({
     padding: 24,
     width: '100%',
   },
+  cardWeb: {
+    gap: 8,
+  },
+  titleRowWeb: {
+    alignItems: 'center',
+    flexDirection: 'row',
+    gap: 8,
+  },
+  titleWeb: {
+    fontSize: 16,
+    fontWeight: '600',
+  },
   iconContainer: {
     alignItems: 'center',
     borderRadius: 32,
@@ -199,6 +268,10 @@ const styles = StyleSheet.create({
     fontSize: 12,
     textAlign: 'center',
   },
+  // Opakowanie przycisku — na telefonie przycisk nadal ma pełną szerokość karty.
+  continueWrap: {
+    alignSelf: 'stretch',
+  },
   continueButton: {
     alignItems: 'center',
     borderRadius: 12,
@@ -206,6 +279,11 @@ const styles = StyleSheet.create({
     minHeight: 48,
     paddingHorizontal: 16,
     width: '100%',
+  },
+  // Na webie przycisk dopasowany do etykiety (bez mobilnych 100% i 48 px).
+  continueButtonWeb: {
+    minHeight: 0,
+    width: 'auto',
   },
   continueButtonText: {
     color: '#ffffff',
