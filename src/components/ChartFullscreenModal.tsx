@@ -591,6 +591,8 @@ export function ChartFullscreenModal({
                         },
                       ]}
                       tooltipTextProps={{
+                        // Cena zamknięcia świecy wskazanej kursorem (nie poziom palca/myszy).
+                        type: "close",
                         precision: 2,
                         style: {
                           color: colors.text,
