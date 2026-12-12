@@ -8,7 +8,7 @@ import Ionicons from "@expo/vector-icons/Ionicons";
 import { BlurTargetView } from "expo-blur";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useRef, useState, type ComponentRef } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   NEWS_TOPICS,
@@ -24,7 +24,6 @@ import {
 import { PANEL_HEADER_HEIGHT, PanelHeader } from "../../components/PanelHeader";
 import { Skeleton } from "../../components/Skeleton";
 import type { EducationalArticle } from "../../database/educationalArticles";
-import { notify } from "../../notificationBus";
 import { useSavedArticles } from "../../savedArticles";
 import { useTheme } from "../../theme";
 import { useLayoutMode } from "../../useLayoutMode";
@@ -134,7 +133,10 @@ export default function AboutScreen() {
     toggle: toggleSaved,
   } = useSavedArticles();
   const router = useRouter();
-  const { articleId } = useLocalSearchParams<{ articleId?: string }>();
+  const { articleId, category } = useLocalSearchParams<{
+    articleId?: string;
+    category?: string;
+  }>();
 
   useEffect(() => {
     // Czeka na artykuły z bazy, aby nie zgubić parametru podczas ładowania
@@ -158,6 +160,15 @@ export default function AboutScreen() {
     return () => clearTimeout(timeout);
   }, [articleId, educationalArticles, router, savedArticles]);
 
+  useEffect(() => {
+    if (category !== "saved") return;
+    const timeout = setTimeout(() => {
+      setExpandedCategory("saved");
+      router.setParams({ category: undefined });
+    }, 0);
+    return () => clearTimeout(timeout);
+  }, [category, router]);
+
   const toggleCategory = (category: string) => {
     setExpandedCategory((current) => (current === category ? null : category));
   };
@@ -167,44 +178,6 @@ export default function AboutScreen() {
       <PanelHeader
         blurTarget={blurTargetRef}
         title="O inwestowaniu"
-        left={
-          <Pressable
-            onPress={() =>
-              notify({
-                variant: "info",
-                title: "Zapisane artykuły",
-                message:
-                  "Otwórz artykuł edukacyjny i dotknij ikony zakładki, aby dodać go do kategorii „Zapisane”.",
-              })
-            }
-            accessibilityLabel="Zapisane artykuły"
-            hitSlop={8}
-            style={({ pressed }) => [{ opacity: pressed ? 0.7 : 1 }]}
-          >
-            <Ionicons name="bookmark-outline" size={22} color={colors.accent} />
-          </Pressable>
-        }
-        right={
-          <Pressable
-            onPress={() =>
-              notify({
-                variant: "info",
-                title: "Kategorie artykułów",
-                message:
-                  "Rozwiń kategorię, aby zobaczyć artykuły i najnowsze newsy rynkowe.",
-              })
-            }
-            accessibilityLabel="Pomoc"
-            hitSlop={8}
-            style={({ pressed }) => [{ opacity: pressed ? 0.7 : 1 }]}
-          >
-            <Ionicons
-              name="help-circle-outline"
-              size={24}
-              color={colors.textMuted}
-            />
-          </Pressable>
-        }
       />
 
       <BlurTargetView ref={blurTargetRef} style={styles.body}>

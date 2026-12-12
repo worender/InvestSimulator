@@ -2,7 +2,7 @@
  * Główny układ aplikacji (Expo Router): dostawcy kontekstów i stos ekranów.
  *
  * Kolejność dostawców (od zewnątrz): `GestureHandlerRootView` → `ThemeProvider`
- * → `WatchlistProvider` → `SavedArticlesProvider` → `InteractionLockProvider`
+ * → `PortfolioProvider` → `SavedArticlesProvider` → `InteractionLockProvider`
  * → `NavigationVisibilityProvider` → `NotificationProvider`. Import
  * `webIsolation` wymusza izolację strony na webie (wymaganą przez `expo-sqlite`).
  *
@@ -22,7 +22,6 @@ import { NavigationVisibilityProvider } from "../navigationVisibility";
 import { NotificationProvider } from "../notifications";
 import { SavedArticlesProvider } from "../savedArticles";
 import { ThemeProvider, useTheme } from "../theme";
-import { WatchlistProvider } from "../watchlist";
 import { WebGlobalStyles } from "../WebGlobalStyles";
 import { PortfolioProvider } from "../portfolio/PortfolioProvider";
 import "../webIsolation";
@@ -104,17 +103,15 @@ export default function RootLayout() {
     <GestureHandlerRootView style={{ flex: 1 }}>
       <ThemeProvider>
         <PortfolioProvider>
-          <WatchlistProvider>
-            <SavedArticlesProvider>
-              <InteractionLockProvider>
-                <NavigationVisibilityProvider>
-                  <NotificationProvider>
-                    <AppStack />
-                  </NotificationProvider>
-                </NavigationVisibilityProvider>
-              </InteractionLockProvider>
-            </SavedArticlesProvider>
-          </WatchlistProvider>
+          <SavedArticlesProvider>
+            <InteractionLockProvider>
+              <NavigationVisibilityProvider>
+                <NotificationProvider>
+                  <AppStack />
+                </NotificationProvider>
+              </NavigationVisibilityProvider>
+            </InteractionLockProvider>
+          </SavedArticlesProvider>
         </PortfolioProvider>
       </ThemeProvider>
     </GestureHandlerRootView>

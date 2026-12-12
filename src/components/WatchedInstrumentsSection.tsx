@@ -5,8 +5,8 @@
  */
 
 import { useEffect, useMemo, useState } from "react";
-import { StyleSheet, Text, View } from "react-native";
-import { useIsFocused } from "expo-router";
+import { StyleSheet, Text } from "react-native";
+import { useIsFocused, useRouter } from "expo-router";
 import {
   getCachedQuoteDetails,
   getStockQuoteDetails,
@@ -18,9 +18,11 @@ import { useDisplayCurrency } from "../displayCurrency";
 import { usePortfolios } from "../portfolio/PortfolioProvider";
 import { useQuoteDetailsVersion } from "../quotes";
 import { useTheme } from "../theme";
-import { DEFAULT_WATCHLIST, type WatchlistInstrument } from "../watchlist";
+import type { WatchlistInstrument } from "../watchlist";
 import { InstrumentCard } from "./InstrumentCard";
 import { InstrumentRow } from "./InstrumentRow";
+import { Section } from "./Section";
+import { ShowAllLink } from "./ShowAllLink";
 
 /** Posiadana pozycja w instrumencie. */
 type Holding = {
@@ -52,9 +54,11 @@ const formatPercent = (value: number) =>
  * instrument jest w portfelu — wynikiem pozycji (kwotowym i procentowym).
  *
  * Instrumenty to 4 najczęściej odwiedzane ulubione aktywa aktywnego konta
- * (`getTopFavoriteAssets`), uzupełnione o nazwę i giełdę z wyszukiwarki. Gdy
- * konto nie ma ulubionych, pokazywane są `DEFAULT_WATCHLIST` z podpowiedzią,
- * jak dodać własne. Notowania z pamięci podręcznej są pokazywane od razu, a potem odświeżane.
+ * (`getTopFavoriteAssets`), uzupełnione o nazwę i giełdę z wyszukiwarki. Przy
+ * większej liczbie ulubionych pod listą pojawia się link „Pokaż wszystkie”
+ * prowadzący do zakładki „Obserwowane” na ekranie „Rynek”. Gdy konto nie ma
+ * ulubionych, sekcja nie jest renderowana. Notowania z pamięci podręcznej są
+ * pokazywane od razu, a potem odświeżane.
  * Pozycje są brane z aktywnego portfela (`usePortfolios`). Gdy waluta notowania
  * różni się od waluty zakupu, cena jest przeliczana po bieżących kursach.
  * Dotknięcie wiersza otwiera {@link InstrumentCard}.
@@ -62,13 +66,14 @@ const formatPercent = (value: number) =>
 export function WatchedInstrumentsSection() {
   const { colors, rates, activeAccount } = useTheme();
   const isFocused = useIsFocused();
-  const [usingDefaults, setUsingDefaults] = useState(false);
+  const router = useRouter();
   const [refreshKey, setRefreshKey] = useState(0);
   const display = useDisplayCurrency();
   const { activePortfolio } = usePortfolios();
   useQuoteDetailsVersion();
 
   const [instruments, setInstruments] = useState<WatchlistInstrument[]>([]);
+  const [hasMore, setHasMore] = useState(false);
 
   const holdings = useMemo(() => {
     const map: Record<string, Holding> = {};
@@ -109,23 +114,24 @@ export function WatchedInstrumentsSection() {
 
     const loadFavoriteInstruments = async () => {
       if (!activeAccount) {
-        setUsingDefaults(true);
-        setInstruments([...DEFAULT_WATCHLIST]);
+        setInstruments([]);
+        setHasMore(false);
         return;
       }
 
-      const assets = await getTopFavoriteAssets(activeAccount.id, 4);
+      const assets = await getTopFavoriteAssets(activeAccount.id, 5);
+
+      if (!active) return;
+
+      setHasMore(assets.length > 4);
 
       if (assets.length === 0) {
-        setUsingDefaults(true);
-        setInstruments([...DEFAULT_WATCHLIST]);
+        setInstruments([]);
         return;
       }
 
-      setUsingDefaults(false);
-
       const resolved = await Promise.all(
-        assets.map(async (asset) => {
+        assets.slice(0, 4).map(async (asset) => {
           const results = await searchInstruments(asset.symbol);
           const match = results.find(
             (item) =>
@@ -190,21 +196,11 @@ export function WatchedInstrumentsSection() {
   };
 
   if (instruments.length === 0) {
-    return (
-      <View style={styles.empty}>
-        <Text style={[styles.emptyTitle, { color: colors.text }]}>
-          Brak obserwowanych instrumentów
-        </Text>
-        <Text style={[styles.emptyCopy, { color: colors.textMuted }]}>
-          Otwórz szczegóły instrumentu i dotknij serca, aby dodać go do
-          obserwowanych.
-        </Text>
-      </View>
-    );
+    return null;
   }
 
   return (
-    <View>
+    <Section label="Obserwowane">
       {instruments.map((instrument, index) => {
         const quote =
           getCachedQuoteDetails(instrument.symbol, instrument.exchange) ??
@@ -257,10 +253,12 @@ export function WatchedInstrumentsSection() {
         );
       })}
 
-      {usingDefaults && (
-        <Text style={[styles.defaultNotice, { color: colors.textMuted }]}>
-          Tutaj pojawią się aktywa oznaczone serduszkiem
-        </Text>
+      {hasMore && (
+        <ShowAllLink
+          onPress={() =>
+            router.push({ pathname: "/market", params: { tab: "watchlist" } })
+          }
+        />
       )}
 
       {selected && (
@@ -278,7 +276,7 @@ export function WatchedInstrumentsSection() {
           }}
         />
       )}
-    </View>
+    </Section>
   );
 }
 
@@ -287,27 +285,5 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: "600",
     marginTop: 3,
-  },
-  empty: {
-    alignItems: "center",
-    paddingVertical: 26,
-    paddingHorizontal: 16,
-    gap: 6,
-  },
-  emptyTitle: {
-    fontSize: 14,
-    fontWeight: "700",
-    marginTop: 2,
-  },
-  emptyCopy: {
-    fontSize: 12,
-    lineHeight: 18,
-    textAlign: "center",
-  },
-  defaultNotice: {
-    fontSize: 12,
-    lineHeight: 18,
-    textAlign: "center",
-    padding: 16,
   },
 });
