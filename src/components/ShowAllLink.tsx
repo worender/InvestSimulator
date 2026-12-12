@@ -1,11 +1,23 @@
+/**
+ * Link „Pokaż wszystkie” używany w nagłówkach sekcji.
+ *
+ * @module src/components/ShowAllLink
+ */
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { Pressable, StyleSheet, Text } from "react-native";
 import { useTheme } from "../theme";
 
+/** Właściwości {@link ShowAllLink}. */
 type ShowAllLinkProps = {
+  /** Otwiera pełną listę. */
   onPress: () => void;
 };
 
+/**
+ * Link „Pokaż wszystkie” ze strzałką, w kolorze akcentu motywu.
+ *
+ * @param props Właściwości linku.
+ */
 export function ShowAllLink({ onPress }: ShowAllLinkProps) {
   const { colors } = useTheme();
 

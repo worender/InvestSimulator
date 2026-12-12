@@ -233,14 +233,30 @@ export function currencySymbol(value?: string): string {
   return CURRENCY_SYMBOLS[key] ?? value;
 }
 
+/** Opłata za przewalutowanie (%) przy transakcji w walucie innej niż waluta portfela. */
 export const FX_FEE_PERCENT = 1.44;
 
+/**
+ * Zaokrągla kwotę do groszy (z poprawką na błędy zmiennoprzecinkowe, bez `-0`).
+ *
+ * @param value Kwota.
+ * @returns Kwota z 2 miejscami po przecinku; dla wartości nieskończonych lub NaN — 0.
+ */
 export function roundMoney(value: number): number {
   if (!Number.isFinite(value)) return 0;
   const rounded = Math.round((value + 1e-9) * 100) / 100;
   return Object.is(rounded, -0) ? 0 : rounded;
 }
 
+/**
+ * Przelicza kwotę między walutami przez kursy względem wspólnej waluty bazowej.
+ *
+ * @param value Kwota w walucie źródłowej.
+ * @param fromCurrency Waluta źródłowa.
+ * @param toCurrency Waluta docelowa.
+ * @param rates Kursy: ile waluty bazowej za 1 jednostkę danej waluty; brakujący kurs = 1.
+ * @returns Kwota w walucie docelowej; przy zerowym kursie — bez zmian.
+ */
 export function convertCurrency(
   value: number,
   fromCurrency: string,
@@ -256,6 +272,13 @@ export function convertCurrency(
   return (value * fromRate) / toRate;
 }
 
+/**
+ * Formatuje tekst wpisywany w pole kwoty: spacje co 3 cyfry, przecinek
+ * dziesiętny, najwyżej 2 miejsca po przecinku, bez zer wiodących.
+ *
+ * @param value Surowy tekst z pola.
+ * @returns Sformatowany tekst, np. `"1234.5"` → `"1 234,5"`.
+ */
 export function formatAmountInput(value: string): string {
   const normalized = value.replace(/\s/g, "").replace(",", ".");
   const [rawInteger, rawDecimal] = normalized.split(".");
@@ -271,6 +294,12 @@ export function formatAmountInput(value: string): string {
   return formattedInteger;
 }
 
+/**
+ * Odczytuje liczbę z tekstu pola kwoty (spacje pomijane, przecinek jako kropka).
+ *
+ * @param value Tekst z pola.
+ * @returns Liczba; dla niepoprawnego tekstu — 0.
+ */
 export function parseAmountInput(value: string): number {
   const normalized = value.replace(/\s/g, "").replace(",", ".");
   return Number(normalized) || 0;

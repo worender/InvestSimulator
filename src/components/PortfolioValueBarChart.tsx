@@ -1,3 +1,9 @@
+/**
+ * Wykres słupkowy dziennego wyniku portfela z podglądem wartości po
+ * przytrzymaniu słupka (telefon) lub najechaniu kursorem (web).
+ *
+ * @module src/components/PortfolioValueBarChart
+ */
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Platform,

@@ -1,3 +1,22 @@
+/**
+ * Zlecenia kupna i sprzedaży (tabela `orders`): tworzenie, anulowanie i realizacja.
+ *
+ * Zlecenie powstaje ze statusem `PENDING`. Zlecenie kupna od razu rezerwuje
+ * środki w portfelu: depozyt (wartość / dźwignia) z opłatami, a gdy zlecenie
+ * czeka na otwarcie rynku — dodatkowo bufor widełek cenowych. Realizacja
+ * ({@link executeOrder}) pobiera cenę:
+ * - zlecenie natychmiastowe — bieżące notowanie albo cenę podaną przez wywołującego,
+ * - zlecenie na otwarcie sesji — cenę otwarcia pierwszej świecy po `scheduled_at`
+ * (dla kontraktów notowanych prawie całą dobę — świecy 5-minutowej),
+ * - obligacje skarbowe — wartość nominalną.
+ *
+ * Gdy cena realizacji wychodzi poza widełki `tolerance_percent`, zlecenie jest
+ * anulowane, a rezerwacja wraca do portfela. Po realizacji nadwyżka rezerwacji
+ * nad faktycznym kosztem również wraca do portfela. O każdym wyniku użytkownik
+ * dostaje powiadomienie.
+ *
+ * @module src/database/orders
+ */
 import { getStockCandles, getStockQuoteDetails } from "../api/marketService";
 import { BOND_NOMINAL_VALUE, isTreasuryBond } from "../bonds";
 import { NOTIFICATION_GROUPS, notify } from "../notificationBus";
@@ -28,73 +47,121 @@ import {
   type Wallet,
 } from "./database";
 
+/** Kierunek zlecenia: `BUY` (kupno) albo `SELL` (sprzedaż). */
 export type OrderType = TransactionType;
+/** Stan zlecenia zapisany w bazie. */
 export type OrderStatus = "PENDING" | "EXECUTED" | "CANCELLED";
 
+/** Zlecenie zapisane w tabeli `orders`. */
 export interface Order {
   id: number;
+  /** Portfel, z którego zlecenie jest realizowane. */
   id_wallet: number;
+  /** Kategoria aktywów, do której trafi kupiona pozycja (`null` przy sprzedaży). */
   category_id: number | null;
+  /** Symbol instrumentu (np. `PKO`, `AAPL`). */
   symbol: string;
+  /** Nazwa instrumentu do wyświetlenia. */
   name: string | null;
+  /** Kod giełdy instrumentu. */
   exchange: string | null;
+  /** Waluta notowań instrumentu. */
   currency: string | null;
   type: OrderType;
+  /** Liczba sztuk. */
   quantity: number;
+  /** Cena z chwili złożenia zlecenia — punkt odniesienia dla widełek. */
   reference_price: number;
+  /** Dopuszczalne odchylenie ceny realizacji od `reference_price` (%, 0–50). */
   tolerance_percent: number;
+  /** Kurs waluty instrumentu względem waluty portfela z chwili złożenia zlecenia. */
   fx_rate: number | null;
+  /** Kwota zarezerwowana w portfelu (tylko kupno); po realizacji lub anulowaniu 0. */
   reserved_amount: number;
+  /** Dźwignia (1 = bez dźwigni). */
   leverage: number;
   status: OrderStatus;
+  /** Czas (ms), od którego zlecenie może zostać zrealizowane. */
   scheduled_at: number;
+  /** Czas złożenia zlecenia (ms). */
   created_at: number;
+  /** Czas realizacji albo anulowania (ms). */
   executed_at: number | null;
+  /** Cena, po której zlecenie zrealizowano. */
   execution_price: number | null;
+  /** Powód anulowania (np. cena poza widełkami). */
   failure_reason: string | null;
 }
 
+/**
+ * Dane nowego zlecenia dla {@link createOrder}. Pola mają to samo znaczenie
+ * co w {@link Order}.
+ */
 export interface CreateOrderInput {
   id_wallet: number;
+  /** Wymagane przy kupnie — kategoria, do której trafi pozycja. */
   category_id?: number;
   symbol: string;
   type: OrderType;
   quantity: number;
   reference_price: number;
   tolerance_percent: number;
+  /** Czas realizacji; do minuty od `created_at` = zlecenie natychmiastowe (bez bufora widełek). */
   scheduled_at: number;
+  /** Domyślnie teraz. */
   created_at?: number;
   fx_rate?: number;
   name?: string;
   exchange?: string;
   currency?: string;
+  /** Domyślnie {@link DEFAULT_LEVERAGE}; maksimum zależy od filaru kategorii. */
   leverage?: number;
 }
 
+/** Stan zlecenia po próbie realizacji (`PENDING` — nadal czeka, np. brak danych cenowych). */
 export type OrderExecutionStatus = "EXECUTED" | "CANCELLED" | "PENDING";
 
+/** Wynik próby realizacji zlecenia ({@link executeOrder}). */
 export interface OrderExecutionResult {
   status: OrderExecutionStatus;
+  /** Zlecenie po próbie realizacji (aktualny stan z bazy). */
   order: Order;
+  /** Powód anulowania albo pozostawienia zlecenia jako oczekującego. */
   reason?: string;
 }
 
+/** Opcje {@link executeOrder}. */
 export interface ExecuteOrderOptions {
+  /** Realizuj od razu po bieżącej cenie, bez czekania na `scheduled_at`. */
   immediate?: boolean;
+  /** Cena realizacji dla `immediate` (np. już pobrana przez ekran); bez niej — bieżące notowanie. */
   price?: number;
+  /** Bieżący czas (ms) — pozwala testować realizację w zadanym momencie. */
   now?: number;
 }
 
+/** Zlecenia w trakcie realizacji — chroni przed podwójną realizacją tego samego zlecenia. */
 const executingOrderIds = new Set<number>();
+/**
+ * Trwające przetwarzanie zleceń danego użytkownika — kolejne wywołania dostają ten sam wynik.
+ */
 const processingByUser = new Map<number, Promise<OrderExecutionResult[]>>();
 const MINUTE_MS = 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
+/** Baza po inicjalizacji (schemat i migracje). */
 async function getReadyDatabase() {
   await initializeDatabase();
   return getDatabase();
 }
 
+/**
+ * Formatuje cenę po polsku (2–4 miejsca po przecinku), opcjonalnie z kodem waluty.
+ *
+ * @param value Cena.
+ * @param currency Kod waluty dopisywany po kwocie.
+ * @returns Np. `106,9 PLN`.
+ */
 function formatPrice(value: number, currency?: string | null): string {
   const formatted = value.toLocaleString("pl-PL", {
     minimumFractionDigits: 2,
@@ -103,10 +170,25 @@ function formatPrice(value: number, currency?: string | null): string {
   return currency ? `${formatted} ${currency}` : formatted;
 }
 
+/**
+ * Data złożenia zlecenia w formacie polskim (do powiadomień).
+ *
+ * @param timestamp Czas w ms.
+ * @returns Np. `12.12.2026`.
+ */
 function formatOrderDate(timestamp: number): string {
   return new Date(timestamp).toLocaleDateString("pl-PL");
 }
 
+/**
+ * Czy realizacja pomija sprawdzanie widełek cenowych: obligacje skarbowe
+ * (stała cena nominalna) oraz instrumenty notowane całą dobę lub prawie całą
+ * dobę (krypto, kontrakty), dla których nie ma luki między sesjami.
+ *
+ * @param symbol Symbol instrumentu.
+ * @param exchange Kod giełdy.
+ * @returns `true`, gdy widełki nie obowiązują.
+ */
 function skipsPriceTolerance(
   symbol: string,
   exchange?: string | null,
@@ -116,6 +198,15 @@ function skipsPriceTolerance(
   return kind === "always" || kind === "futures";
 }
 
+/**
+ * Powiadamia o zrealizowanym zleceniu (z kwotą zwrotu nadwyżki i podatku przy sprzedaży).
+ *
+ * @param order Zrealizowane zlecenie.
+ * @param price Cena realizacji.
+ * @param refund Nadwyżka rezerwacji zwrócona do portfela.
+ * @param walletCurrency Waluta portfela.
+ * @param tax Podatek od zysku (sprzedaż).
+ */
 function notifyExecuted(
   order: Order,
   price: number,
@@ -142,6 +233,14 @@ function notifyExecuted(
   });
 }
 
+/**
+ * Powiadamia o zleceniu anulowanym automatycznie (np. cena poza widełkami).
+ *
+ * @param order Anulowane zlecenie.
+ * @param reason Powód anulowania.
+ * @param refund Zwrócona rezerwacja.
+ * @param walletCurrency Waluta portfela.
+ */
 function notifyCancelled(
   order: Order,
   reason: string,
@@ -163,6 +262,13 @@ function notifyCancelled(
   });
 }
 
+/**
+ * Powiadamia o zleceniu anulowanym przez użytkownika.
+ *
+ * @param order Anulowane zlecenie.
+ * @param refund Zwrócona rezerwacja.
+ * @param walletCurrency Waluta portfela.
+ */
 function notifyUserCancelled(
   order: Order,
   refund: number,
@@ -183,6 +289,12 @@ function notifyUserCancelled(
   });
 }
 
+/**
+ * Waluta portfela.
+ *
+ * @param walletId Identyfikator portfela.
+ * @returns Kod waluty albo `null`, gdy portfela nie ma.
+ */
 async function getWalletCurrency(walletId: number): Promise<string | null> {
   const database = await getReadyDatabase();
   const wallet = await database.getFirstAsync<{ currency: string | null }>(
@@ -192,6 +304,17 @@ async function getWalletCurrency(walletId: number): Promise<string | null> {
   return wallet?.currency ?? null;
 }
 
+/**
+ * Tworzy zlecenie oczekujące i przy kupnie rezerwuje środki (w jednej transakcji SQL).
+ *
+ * Rezerwacja przy kupnie = wartość (ilość × cena × kurs) z opłatami / dźwignia,
+ * a dla zlecenia czekającego na otwarcie rynku dodatkowo × (1 + widełki).
+ *
+ * @param input Dane zlecenia.
+ * @returns Zapisane zlecenie.
+ * @throws Gdy dane są niepoprawne (ilość, cena, widełki 0–50%, data z przeszłości,
+ * dźwignia poza zakresem filaru), kategoria nie należy do portfela albo brakuje środków.
+ */
 export async function createOrder(input: CreateOrderInput): Promise<Order> {
   validateWalletId(input.id_wallet);
 
@@ -361,6 +484,13 @@ export async function createOrder(input: CreateOrderInput): Promise<Order> {
   return getOrder(orderId);
 }
 
+/**
+ * Pobiera zlecenie.
+ *
+ * @param orderId Identyfikator zlecenia.
+ * @returns Zlecenie.
+ * @throws Gdy zlecenia nie ma.
+ */
 export async function getOrder(orderId: number): Promise<Order> {
   validateId(orderId, "identyfikator zlecenia");
   const database = await getReadyDatabase();
@@ -372,6 +502,12 @@ export async function getOrder(orderId: number): Promise<Order> {
   return order;
 }
 
+/**
+ * Wszystkie zlecenia portfela, od najnowszych.
+ *
+ * @param walletId Identyfikator portfela.
+ * @returns Lista zleceń.
+ */
 export async function getOrders(walletId: number): Promise<Order[]> {
   validateWalletId(walletId);
   const database = await getReadyDatabase();
@@ -381,6 +517,12 @@ export async function getOrders(walletId: number): Promise<Order[]> {
   );
 }
 
+/**
+ * Oczekujące zlecenia portfela, w kolejności realizacji.
+ *
+ * @param walletId Identyfikator portfela.
+ * @returns Lista zleceń `PENDING`.
+ */
 export async function getPendingOrders(walletId: number): Promise<Order[]> {
   validateWalletId(walletId);
   const database = await getReadyDatabase();
@@ -392,6 +534,12 @@ export async function getPendingOrders(walletId: number): Promise<Order[]> {
   );
 }
 
+/**
+ * Oczekujące zlecenia ze wszystkich portfeli użytkownika, w kolejności realizacji.
+ *
+ * @param userId Identyfikator użytkownika.
+ * @returns Lista zleceń `PENDING`.
+ */
 export async function getPendingOrdersForUser(
   userId: number,
 ): Promise<Order[]> {
@@ -406,6 +554,14 @@ export async function getPendingOrdersForUser(
   );
 }
 
+/**
+ * Oznacza zlecenie jako zrealizowane (tylko jeśli nadal czeka).
+ *
+ * @param orderId Identyfikator zlecenia.
+ * @param executionPrice Cena realizacji.
+ * @param executedAt Czas realizacji (ms).
+ * @returns Zlecenie po zmianie.
+ */
 async function markOrderExecuted(
   orderId: number,
   executionPrice: number,
@@ -424,12 +580,25 @@ async function markOrderExecuted(
   return getOrder(orderId);
 }
 
+/** Wynik {@link cancelPendingOrder}. */
 interface CancelledOrderResult {
+  /** Zlecenie po anulowaniu. */
   order: Order;
+  /** Kwota zwrócona do portfela. */
   refund: number;
+  /** Waluta portfela (do treści powiadomienia). */
   walletCurrency: string | null;
 }
 
+/**
+ * Anuluje oczekujące zlecenie i zwraca rezerwację do portfela (w jednej transakcji SQL).
+ *
+ * @param order Zlecenie do anulowania.
+ * @param reason Powód zapisany w `failure_reason`.
+ * @param cancelledAt Czas anulowania (ms).
+ * @returns Zlecenie po anulowaniu i kwota zwrotu.
+ * @throws Gdy zlecenie nie jest już oczekujące.
+ */
 async function cancelPendingOrder(
   order: Order,
   reason: string,
@@ -479,6 +648,14 @@ async function cancelPendingOrder(
   return { order: await getOrder(order.id), refund, walletCurrency };
 }
 
+/**
+ * Anuluje oczekujące zlecenie na prośbę użytkownika, zwraca rezerwację i wysyła powiadomienie.
+ *
+ * @param orderId Identyfikator zlecenia.
+ * @param reason Powód zapisany przy zleceniu.
+ * @returns Zlecenie po anulowaniu.
+ * @throws Gdy zlecenia nie ma albo nie jest już oczekujące.
+ */
 export async function cancelOrder(
   orderId: number,
   reason = "Anulowane przez użytkownika",
@@ -495,6 +672,14 @@ export async function cancelOrder(
   return result.order;
 }
 
+/**
+ * Cena otwarcia pierwszej dziennej świecy od `scheduled_at` (zlecenie na otwarcie sesji).
+ * Gdy świeca nie ma ceny otwarcia, używa ceny zamknięcia.
+ *
+ * @param order Zlecenie.
+ * @param now Bieżący czas (ms) — wyznacza, ile dni świec pobrać.
+ * @returns Cena i czas świecy albo `null`, gdy danych jeszcze nie ma.
+ */
 async function fetchHistoricalOpen(
   order: Order,
   now: number,
@@ -553,6 +738,12 @@ async function fetchFuturesOpen(
   return { price, timestamp: candle.timestamp };
 }
 
+/**
+ * Bieżąca cena instrumentu (zlecenie natychmiastowe).
+ *
+ * @param order Zlecenie.
+ * @returns Cena i czas teraz albo `null`, gdy notowania nie ma.
+ */
 async function fetchCurrentPrice(
   order: Order,
 ): Promise<{ price: number; timestamp: number } | null> {
@@ -565,6 +756,21 @@ async function fetchCurrentPrice(
   return { price: quote.price, timestamp: Date.now() };
 }
 
+/**
+ * Próbuje zrealizować zlecenie.
+ *
+ * Kolejno: pobiera cenę realizacji (patrz opis modułu), sprawdza widełki,
+ * zapisuje transakcję (`createTransaction` — pozycja, saldo, podatek), oznacza
+ * zlecenie jako zrealizowane i zwraca nadwyżkę rezerwacji. Cena poza widełkami
+ * albo błąd zapisu transakcji anuluje zlecenie ze zwrotem rezerwacji.
+ *
+ * Zlecenie już nieoczekujące, realizowane równolegle, zaplanowane na później
+ * albo bez danych cenowych zostaje bez zmian (`PENDING`).
+ *
+ * @param order Zlecenie oczekujące.
+ * @param options Realizacja natychmiastowa, cena i bieżący czas.
+ * @returns Wynik realizacji.
+ */
 export async function executeOrder(
   order: Order,
   options: ExecuteOrderOptions = {},
@@ -684,6 +890,15 @@ export async function executeOrder(
   }
 }
 
+/**
+ * Realizuje wszystkie zlecenia użytkownika, których czas już nadszedł.
+ * Równoległe wywołania dla tego samego użytkownika dostają ten sam wynik.
+ * Błąd jednego zlecenia nie przerywa pozostałych.
+ *
+ * @param userId Identyfikator użytkownika.
+ * @param now Bieżący czas (ms).
+ * @returns Wyniki dla zleceń, których realizację podjęto.
+ */
 export async function processPendingOrders(
   userId: number,
   now = Date.now(),

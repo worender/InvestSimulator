@@ -1,8 +1,18 @@
+/**
+ * Koszty transakcji: spread zależny od waluty instrumentu i opłata za
+ * przewalutowanie ({@link FX_FEE_PERCENT}), gdy waluta instrumentu różni się od
+ * waluty portfela. Kupno płaci połowę spreadu więcej, sprzedaż dostaje połowę
+ * spreadu mniej. Obligacje skarbowe są wolne od opłat.
+ *
+ * @module src/pricing
+ */
 import { isTreasuryBond } from "./bonds";
 import { convertCurrency, FX_FEE_PERCENT } from "./currency";
 
+/** Strona transakcji: kupno albo sprzedaż. */
 export type TradeSide = "BUY" | "SELL";
 
+/** Spread (pełny, w %) dla instrumentów notowanych w danej walucie. */
 export const ASSET_SPREAD_PERCENT_BY_CURRENCY: Record<string, number> = {
   USD: 0.15,
   EUR: 0.2,
@@ -26,14 +36,28 @@ export const ASSET_SPREAD_PERCENT_BY_CURRENCY: Record<string, number> = {
   ZAR: 0.4,
 };
 
+/** Spread (%) dla walut spoza {@link ASSET_SPREAD_PERCENT_BY_CURRENCY}. */
 export const DEFAULT_ASSET_SPREAD_PERCENT = 0.3;
 
+/**
+ * Spread dla waluty instrumentu.
+ *
+ * @param currency Kod waluty.
+ * @returns Spread w %; bez waluty lub dla nieznanej — {@link DEFAULT_ASSET_SPREAD_PERCENT}.
+ */
 export function getAssetSpreadPercent(currency?: string | null): number {
   if (!currency) return DEFAULT_ASSET_SPREAD_PERCENT;
   const key = currency.trim().toUpperCase();
   return ASSET_SPREAD_PERCENT_BY_CURRENCY[key] ?? DEFAULT_ASSET_SPREAD_PERCENT;
 }
 
+/**
+ * Czy waluty są różne (bez rozróżniania wielkości liter i spacji) — wtedy obowiązuje opłata za przewalutowanie.
+ *
+ * @param fromCurrency Waluta instrumentu.
+ * @param toCurrency Waluta portfela.
+ * @returns `true`, gdy trzeba przewalutować.
+ */
 export function isFxMismatch(
   fromCurrency: string,
   toCurrency: string,
@@ -43,8 +67,19 @@ export function isFxMismatch(
 
 /**
  * Oblicza ostateczną kwotę lub cenę z uwzględnieniem:
- * 1. Spreadu aktywa dla danej waluty (BUY: +halfSpread, SELL: -halfSpread)
- * 2. Dodatkowego kosztu przewalutowania (stała FX_FEE_PERCENT), gdy waluta instrumentu różni się od waluty portfela.
+ * 1. spreadu aktywa dla waluty instrumentu (kupno: +½ spreadu, sprzedaż: −½ spreadu),
+ * 2. kosztu przewalutowania ({@link FX_FEE_PERCENT}), gdy waluta instrumentu
+ *    różni się od waluty portfela.
+ *
+ * Obligacje skarbowe zwracają kwotę bez zmian.
+ *
+ * @param amount Kwota lub cena przed opłatami.
+ * @param side Kupno albo sprzedaż.
+ * @param instrumentCurrency Waluta instrumentu (wyznacza spread).
+ * @param walletCurrency Waluta portfela.
+ * @param symbol Symbol (rozpoznanie obligacji).
+ * @param exchange Giełda (rozpoznanie obligacji).
+ * @returns Kwota po opłatach: przy kupnie wyższa, przy sprzedaży niższa.
  */
 export function applyTradePricing(
   amount: number,
@@ -75,6 +110,17 @@ export function applyTradePricing(
   return withSpread;
 }
 
+/**
+ * Alias {@link applyTradePricing} (spread + przewalutowanie).
+ *
+ * @param amount Kwota przed opłatami.
+ * @param side Kupno albo sprzedaż.
+ * @param instrumentCurrency Waluta instrumentu.
+ * @param walletCurrency Waluta portfela.
+ * @param symbol Symbol.
+ * @param exchange Giełda.
+ * @returns Kwota po opłatach.
+ */
 export function applyTradeFee(
   amount: number,
   side: TradeSide,
@@ -93,6 +139,14 @@ export function applyTradeFee(
   );
 }
 
+/**
+ * Dolicza (kupno) albo odlicza (sprzedaż) samą opłatę za przewalutowanie.
+ *
+ * @param amount Kwota.
+ * @param side Kupno albo sprzedaż.
+ * @param mismatched Czy waluty są różne; `false` zwraca kwotę bez zmian.
+ * @returns Kwota po opłacie.
+ */
 export function applyFxFeeToAmount(
   amount: number,
   side: TradeSide,
@@ -103,6 +157,19 @@ export function applyFxFeeToAmount(
   return side === "BUY" ? amount + fee : amount - fee;
 }
 
+/**
+ * Cena jednostkowa w walucie portfela, którą faktycznie zapłaci (kupno) lub
+ * dostanie (sprzedaż) użytkownik: przeliczenie kursem + spread + przewalutowanie.
+ *
+ * @param price Cena w walucie instrumentu.
+ * @param fromCurrency Waluta instrumentu.
+ * @param toCurrency Waluta portfela.
+ * @param rates Kursy walut względem PLN.
+ * @param side Kupno albo sprzedaż.
+ * @param symbol Symbol.
+ * @param exchange Giełda.
+ * @returns Cena w walucie portfela po opłatach.
+ */
 export function getEffectiveUnitPrice(
   price: number,
   fromCurrency: string,
