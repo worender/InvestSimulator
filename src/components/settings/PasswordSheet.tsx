@@ -22,6 +22,8 @@ import {
 } from "../../database/passwords";
 import { NOTIFICATION_GROUPS, notify } from "../../notificationBus";
 import { useTheme } from "../../theme";
+import { useWebDialog } from "../web/webDialogBase";
+import { webDialogStyles } from "../web/webDialogStyles";
 import { SettingsSheet, useSettingsSheetKeyboard } from "./SettingsSheet";
 
 /**
@@ -126,6 +128,7 @@ export function PasswordSheet({
   onSaved,
 }: PasswordSheetProps) {
   const { colors } = useTheme();
+  const isWeb = useWebDialog();
   const [checking, setChecking] = useState(true);
   const [configured, setConfigured] = useState(false);
   const [currentPassword, setCurrentPassword] = useState("");
@@ -268,6 +271,7 @@ export function PasswordSheet({
             disabled={saving}
             style={({ pressed }) => [
               styles.saveButton,
+              isWeb && webDialogStyles.submit,
               {
                 backgroundColor: colors.accent,
                 opacity: saving ? 0.6 : pressed ? 0.8 : 1,
@@ -280,10 +284,12 @@ export function PasswordSheet({
               <>
                 <Ionicons
                   name="checkmark-circle-outline"
-                  size={19}
+                  size={isWeb ? 16 : 19}
                   color="#ffffff"
                 />
-                <Text style={styles.saveText}>
+                <Text
+                  style={[styles.saveText, isWeb && webDialogStyles.submitText]}
+                >
                   {configured ? "Zmień hasło" : "Ustaw hasło"}
                 </Text>
               </>

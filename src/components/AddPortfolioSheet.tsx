@@ -15,6 +15,8 @@ import {
   type PortfolioPillarKey,
 } from "../portfolio/pillars";
 import { SettingsSheet } from "./settings/SettingsSheet";
+import { useWebDialog } from "./web/webDialogBase";
+import { webDialogStyles } from "./web/webDialogStyles";
 
 export interface AddPortfolioInput {
   name: string;
@@ -36,6 +38,7 @@ export function AddPortfolioSheet({
   submitting = false,
 }: AddPortfolioSheetProps) {
   const { colors } = useTheme();
+  const isWeb = useWebDialog();
   const [name, setName] = useState("");
   const [currency, setCurrency] = useState<Currency>("PLN");
   const [pillars, setPillars] = useState<PortfolioPillarKey[]>([]);
@@ -171,6 +174,7 @@ export function AddPortfolioSheet({
         accessibilityRole="button"
         style={({ pressed }) => [
           styles.submit,
+          isWeb && webDialogStyles.submit,
           {
             backgroundColor: colors.accent,
             opacity: !canSubmit ? 0.45 : pressed ? 0.8 : 1,
@@ -180,7 +184,11 @@ export function AddPortfolioSheet({
         {submitting ? (
           <ActivityIndicator color="#ffffff" />
         ) : (
-          <Text style={styles.submitText}>Dodaj portfel</Text>
+          <Text
+            style={[styles.submitText, isWeb && webDialogStyles.submitText]}
+          >
+            Dodaj portfel
+          </Text>
         )}
       </Pressable>
     </SettingsSheet>

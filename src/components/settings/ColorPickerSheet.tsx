@@ -15,6 +15,8 @@ import {
 } from "react-native";
 import { hexToHsv, hsvToHex, readableTextColor } from "../../settings/color";
 import { useTheme } from "../../theme";
+import { useWebDialog } from "../web/webDialogBase";
+import { webDialogStyles } from "../web/webDialogStyles";
 import { SettingsSheet } from "./SettingsSheet";
 
 /**
@@ -146,6 +148,7 @@ export function ColorPickerSheet({
   onSelect,
 }: ColorPickerSheetProps) {
   const { colors } = useTheme();
+  const isWeb = useWebDialog();
   const [hsv, setHsv] = useState(() => hexToHsv(initialColor));
   const color = hsvToHex(hsv.h, hsv.s, hsv.v);
   const fullHue = hsvToHex(hsv.h, 1, 1);
@@ -213,6 +216,7 @@ export function ColorPickerSheet({
         <View
           style={[
             styles.smallPreview,
+            isWeb && styles.smallPreviewWeb,
             {
               backgroundColor: fullHue,
               borderColor: colors.borderGlass,
@@ -224,10 +228,17 @@ export function ColorPickerSheet({
           accessibilityRole="button"
           style={({ pressed }) => [
             styles.addButton,
+            isWeb && [webDialogStyles.submit, styles.addButtonWeb],
             { backgroundColor: color, opacity: pressed ? 0.78 : 1 },
           ]}
         >
-          <Text style={[styles.addText, { color: readableTextColor(color) }]}>
+          <Text
+            style={[
+              styles.addText,
+              isWeb && webDialogStyles.submitText,
+              { color: readableTextColor(color) },
+            ]}
+          >
             {submitLabel}
           </Text>
         </Pressable>
@@ -303,6 +314,8 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     borderWidth: 1,
   },
+  smallPreviewWeb: { width: 36, height: 36, borderRadius: 6 },
+  addButtonWeb: { marginLeft: "auto" },
   addButton: {
     flex: 1,
     height: 48,

@@ -11,6 +11,13 @@ import type { TradeInstrument } from "../portfolio/types";
 import { useDisplayCurrency } from "../displayCurrency";
 import { NotificationHost } from "../notifications";
 import { useTheme } from "../theme";
+import { useWebDialog } from "./web/WebDialog";
+import {
+  useWebDialogBackdropColor,
+  useWebDialogCardColors,
+  useWebSecondaryButtonColors,
+  webDialogStyles,
+} from "./web/webDialogStyles";
 
 /**
  * Właściwości {@link MarketClosedNoticeModal}.
@@ -55,6 +62,10 @@ export function MarketClosedNoticeModal({
   const { colors, mode } = useTheme();
   const display = useDisplayCurrency();
   const isDark = mode === "dark";
+  const isWeb = useWebDialog();
+  const webCard = useWebDialogCardColors();
+  const webBackdrop = useWebDialogBackdropColor();
+  const webSecondary = useWebSecondaryButtonColors();
 
   if (!instrument) return null;
 
@@ -69,13 +80,27 @@ export function MarketClosedNoticeModal({
       onRequestClose={onClose}
     >
       <NotificationHost />
-      <View style={styles.backdrop}>
-        <BlurView
-          intensity={isDark ? 50 : 35}
-          tint={isDark ? "dark" : "light"}
-          style={StyleSheet.absoluteFill}
+      <View
+        style={[
+          styles.backdrop,
+          isWeb && [webDialogStyles.backdrop, webBackdrop],
+        ]}
+      >
+        {!isWeb && (
+          <BlurView
+            intensity={isDark ? 50 : 35}
+            tint={isDark ? "dark" : "light"}
+            style={StyleSheet.absoluteFill}
+          />
+        )}
+        <Pressable
+          style={[
+            StyleSheet.absoluteFill,
+            isWeb && webDialogStyles.backdropPress,
+          ]}
+          tabIndex={isWeb ? -1 : undefined}
+          onPress={onClose}
         />
-        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
 
         <View
           style={[
@@ -88,18 +113,31 @@ export function MarketClosedNoticeModal({
                 ? "rgba(255, 255, 255, 0.12)"
                 : "rgba(0, 0, 0, 0.08)",
             },
+            isWeb && [webDialogStyles.card, webCard],
           ]}
         >
           {/* Ikona ostrzeżenia o zamkniętym rynku */}
-          <View style={styles.iconCircle}>
+          <View style={[styles.iconCircle, isWeb && webDialogStyles.hidden]}>
             <Ionicons name="time-outline" size={32} color="#f59e0b" />
           </View>
 
-          <Text style={[styles.title, { color: colors.text }]}>
+          <Text
+            style={[
+              styles.title,
+              { color: colors.text },
+              isWeb && webDialogStyles.title,
+            ]}
+          >
             Rynek jest obecnie zamknięty
           </Text>
 
-          <Text style={[styles.description, { color: colors.textMuted }]}>
+          <Text
+            style={[
+              styles.description,
+              { color: colors.textMuted },
+              isWeb && webDialogStyles.text,
+            ]}
+          >
             Giełda dla instrumentu{" "}
             <Text style={{ fontWeight: "700", color: colors.text }}>
               {instrument.symbol} ({instrument.exchange})
@@ -117,6 +155,7 @@ export function MarketClosedNoticeModal({
                   : "rgba(245, 158, 11, 0.10)",
                 borderColor: "#f59e0b44",
               },
+              isWeb && webDialogStyles.box,
             ]}
           >
             <Ionicons
@@ -140,6 +179,7 @@ export function MarketClosedNoticeModal({
                   : "rgba(0, 0, 0, 0.03)",
                 borderColor: colors.border,
               },
+              isWeb && webDialogStyles.box,
             ]}
           >
             <View style={styles.summaryRow}>
@@ -173,7 +213,13 @@ export function MarketClosedNoticeModal({
             </View>
           </View>
 
-          <Text style={[styles.noticeFootnote, { color: colors.textMuted }]}>
+          <Text
+            style={[
+              styles.noticeFootnote,
+              { color: colors.textMuted },
+              isWeb && styles.noticeFootnoteWeb,
+            ]}
+          >
             Zostanie utworzone{" "}
             <Text style={{ fontWeight: "600", color: colors.text }}>
               zlecenie oczekujące
@@ -182,20 +228,34 @@ export function MarketClosedNoticeModal({
           </Text>
 
           {/* Przyciski akcji */}
-          <View style={styles.actionsCol}>
+          <View
+            style={[
+              styles.actionsCol,
+              isWeb && [
+                webDialogStyles.actions,
+                webDialogStyles.actionsPrimaryLast,
+              ],
+            ]}
+          >
             <Pressable
               onPress={onConfirmPendingOrder}
               style={({ pressed }) => [
                 styles.confirmBtn,
                 { backgroundColor: colors.accent, opacity: pressed ? 0.8 : 1 },
+                isWeb && webDialogStyles.button,
               ]}
             >
               <Ionicons
                 name="checkmark-circle-outline"
-                size={20}
+                size={isWeb ? 16 : 20}
                 color="#ffffff"
               />
-              <Text style={styles.confirmBtnText}>
+              <Text
+                style={[
+                  styles.confirmBtnText,
+                  isWeb && webDialogStyles.buttonText,
+                ]}
+              >
                 Złóż zlecenie oczekujące
               </Text>
             </Pressable>
@@ -210,9 +270,16 @@ export function MarketClosedNoticeModal({
                     : "rgba(0,0,0,0.05)",
                   opacity: pressed ? 0.7 : 1,
                 },
+                isWeb && [webDialogStyles.button, webSecondary],
               ]}
             >
-              <Text style={[styles.cancelBtnText, { color: colors.text }]}>
+              <Text
+                style={[
+                  styles.cancelBtnText,
+                  { color: colors.text },
+                  isWeb && webDialogStyles.buttonText,
+                ]}
+              >
                 Anuluj
               </Text>
             </Pressable>
@@ -306,6 +373,12 @@ const styles = StyleSheet.create({
     textAlign: "center",
     lineHeight: 16,
     marginBottom: 18,
+  },
+  noticeFootnoteWeb: {
+    fontSize: 13,
+    lineHeight: 18,
+    textAlign: "left",
+    marginBottom: 0,
   },
   actionsCol: {
     width: "100%",

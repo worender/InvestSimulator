@@ -51,6 +51,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useLockScreenWhileActive } from "../../interactionLock";
 import { NotificationHost } from "../../notifications";
 import { useTheme } from "../../theme";
+import { toSentenceCase, useWebDialog, WebDialog } from "../web/WebDialog";
 
 /**
  * Właściwości {@link SettingsSheet}.
@@ -85,6 +86,41 @@ export function useSettingsSheetKeyboard() {
 }
 
 /**
+ * Okno formularza: na telefonie (i w wąskiej przeglądarce) arkusz wysuwany
+ * od dołu, na szerokim ekranie w przeglądarce — wyśrodkowane okno
+ * dialogowe ({@link WebDialog}).
+ *
+ * @param props Właściwości komponentu.
+ */
+export function SettingsSheet(props: SettingsSheetProps) {
+  const isWebDialog = useWebDialog();
+
+  if (isWebDialog) {
+    // Arkusze prawie na cały ekran (np. lista kategorii) dostają szersze okno.
+    // Wysokość zawsze dopasowuje się do treści (z limitem ekranu).
+    const isTall =
+      typeof props.height === "string" &&
+      props.height !== "auto" &&
+      parseFloat(props.height) >= 85;
+
+    return (
+      <WebDialog
+        title={props.title}
+        subtitle={props.subtitle && toSentenceCase(props.subtitle)}
+        onClose={props.onClose}
+        size={isTall ? "lg" : "md"}
+        contentPaddingX={props.contentHorizontalPadding}
+        contentPaddingBottom={props.contentBottomPadding}
+      >
+        {props.children}
+      </WebDialog>
+    );
+  }
+
+  return <MobileSettingsSheet {...props} />;
+}
+
+/**
  * Arkusz wysuwany od dołu w natywnym `Modal`, z przyciskiem zamknięcia.
  *
  * Zamyka się przyciskiem, dotknięciem tła, przeciągnięciem w dół lub przyciskiem
@@ -93,7 +129,7 @@ export function useSettingsSheetKeyboard() {
  *
  * @param props Właściwości komponentu.
  */
-export function SettingsSheet({
+function MobileSettingsSheet({
   title,
   subtitle,
   onClose,
@@ -171,10 +207,7 @@ export function SettingsSheet({
       ? Math.max(windowHeight - keyboardHeight - top, 0)
       : "100%"
     : height === "auto"
-      ? Math.min(
-          windowHeight - top,
-          82 + contentHeight + 12,
-        )
+      ? Math.min(windowHeight - top, 82 + contentHeight + 12)
       : height;
 
   useEffect(() => {
@@ -339,8 +372,7 @@ export function SettingsSheet({
             style={[
               styles.modalRoot,
               {
-                paddingTop:
-                  isKeyboardOpen && Platform.OS !== "ios" ? top : 0,
+                paddingTop: isKeyboardOpen && Platform.OS !== "ios" ? top : 0,
               },
             ]}
           >
@@ -366,7 +398,10 @@ export function SettingsSheet({
               ]}
             >
               <View
-                style={[styles.header, { borderBottomColor: colors.borderGlass }]}
+                style={[
+                  styles.header,
+                  { borderBottomColor: colors.borderGlass },
+                ]}
               >
                 <GestureDetector gesture={dragGesture}>
                   <View

@@ -49,6 +49,7 @@ import { usePortfolios } from "../portfolio/PortfolioProvider";
 import { useInstrumentQuote } from "../quotes";
 import type { TradeInstrument } from "../portfolio/types";
 import { useTheme } from "../theme";
+import { useWebDialog, WebDialog, WebDialogIconButton } from "./web/WebDialog";
 import { CategorySelector } from "./CategorySelector";
 import type { ChartInterval } from "./ChartFullscreenModal";
 import {
@@ -123,6 +124,7 @@ export function InstrumentCard({
 }: InstrumentCardProps) {
   const theme = useTheme();
   const { bottom } = useSafeAreaInsets();
+  const isWebDialog = useWebDialog();
   const { height: windowHeight } = useWindowDimensions();
   const { activePortfolio } = usePortfolios();
   const { activeAccount } = theme;
@@ -187,7 +189,9 @@ export function InstrumentCard({
   }, [activeExchange, activeSymbol]);
 
   const currentPrice =
-    liveQuote && liveQuote.price > 0 ? liveQuote.price : (financialData?.price ?? 0);
+    liveQuote && liveQuote.price > 0
+      ? liveQuote.price
+      : (financialData?.price ?? 0);
   const currentCurrency = liveQuote?.currency ?? activeCurrency;
   const currentChangePercent =
     liveQuote?.changePercent ?? financialData?.changePercent ?? 0;
@@ -251,7 +255,10 @@ export function InstrumentCard({
         if (active) setIsFavoriteState(asset?.favorite === 1);
       })
       .catch((error) => {
-        console.error("Nie udało się odczytać statusu ulubionego aktywa:", error);
+        console.error(
+          "Nie udało się odczytać statusu ulubionego aktywa:",
+          error,
+        );
         if (active) setIsFavoriteState(false);
       });
 
@@ -419,6 +426,244 @@ export function InstrumentCard({
 
   const contentBottom = 40 + bottom;
 
+  const cardBody = (
+    <>
+      <View
+        style={[
+          styles.tabsBar,
+          { borderBottomColor: theme.colors.borderGlass },
+        ]}
+      >
+        <CategorySelector
+          options={CARD_TABS}
+          value={activeTab}
+          onChange={(tab) => {
+            if (tab === "market" && activeTab !== "market") {
+              setFinancialRefreshKey((key) => key + 1);
+            }
+            setActiveTab(tab);
+          }}
+          accessibilityLabel="Sekcja instrumentu"
+        />
+      </View>
+
+      {activeTab === "instrument" ? (
+        <ScrollView
+          key="instrument"
+          style={styles.content}
+          contentContainerStyle={[
+            styles.contentContainer,
+            { paddingBottom: contentBottom },
+          ]}
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+        >
+          {hasInstrument ? (
+            <>
+              {!activeBond && (
+                <View style={styles.chartContainer}>
+                  <StockCandleChart
+                    key={`${activeSymbol}-${initialRangeIndex ?? "default"}-${initialInterval ?? "default"}`}
+                    stock={activeSymbol}
+                    title={activeName}
+                    currency={activeCurrency}
+                    exchange={activeExchange}
+                    variant="embedded"
+                    initialRangeIndex={initialRangeIndex}
+                    initialInterval={initialInterval}
+                  />
+                </View>
+              )}
+
+              <TradePanel
+                key={activeSymbol}
+                instrument={tradeInstrument}
+                ownedQuantity={ownedQuantity}
+              />
+
+              {/* Informacje o instrumencie */}
+              <View style={styles.assetInfoSection}>
+                <Text
+                  style={[styles.assetInfoTitle, { color: theme.colors.text }]}
+                >
+                  {instrumentInfo.name}
+                </Text>
+                <Text
+                  style={[
+                    styles.assetInfoMeta,
+                    { color: theme.colors.textMuted },
+                  ]}
+                >
+                  {instrumentInfo.symbol} · {instrumentInfo.exchange} ·{" "}
+                  {instrumentInfo.categoryLabel}
+                </Text>
+
+                <Text
+                  style={[
+                    styles.assetInfoDescription,
+                    { color: theme.colors.textMuted },
+                  ]}
+                >
+                  {instrumentInfo.description}
+                </Text>
+
+                {/* Wskaźnik ryzyka: termometr z trójkątem na skali */}
+                <View
+                  style={[
+                    styles.riskCard,
+                    {
+                      borderColor: theme.colors.border,
+                      backgroundColor:
+                        theme.mode === "dark"
+                          ? "rgba(255,255,255,0.04)"
+                          : "rgba(0,0,0,0.03)",
+                    },
+                  ]}
+                >
+                  <View style={styles.riskHeader}>
+                    <Text
+                      style={[
+                        styles.riskLabel,
+                        { color: theme.colors.textMuted },
+                      ]}
+                    >
+                      POZIOM RYZYKA
+                    </Text>
+                    <Text style={[styles.riskValue, { color: riskColor }]}>
+                      {instrumentInfo.riskLevel}
+                    </Text>
+                  </View>
+
+                  <View style={styles.riskMeter}>
+                    <View
+                      style={[styles.riskMarker, { left: `${riskPercent}%` }]}
+                    >
+                      <Ionicons name="caret-down" size={16} color={riskColor} />
+                    </View>
+                    <View style={styles.riskBar}>
+                      {RISK_COLORS.map((color) => (
+                        <View
+                          key={color}
+                          style={[
+                            styles.riskSegment,
+                            { backgroundColor: color },
+                          ]}
+                        />
+                      ))}
+                    </View>
+                  </View>
+
+                  <View style={styles.riskScale}>
+                    {RISK_LEVELS.map((level, index) => (
+                      <Text
+                        key={level}
+                        style={[
+                          styles.riskScaleLabel,
+                          {
+                            color:
+                              index === riskIndex
+                                ? riskColor
+                                : theme.colors.textMuted,
+                            fontWeight: index === riskIndex ? "700" : "400",
+                          },
+                        ]}
+                      >
+                        {level}
+                      </Text>
+                    ))}
+                  </View>
+                </View>
+
+                <Text
+                  style={[
+                    styles.assetInfoFootnote,
+                    { color: theme.colors.textMuted },
+                  ]}
+                >
+                  {instrumentInfo.assetClassInfo}
+                </Text>
+              </View>
+            </>
+          ) : (
+            <View style={styles.emptyState}>
+              <Ionicons
+                name="albums-outline"
+                size={28}
+                color={theme.colors.textMuted}
+              />
+              <Text
+                style={[
+                  styles.emptyStateText,
+                  { color: theme.colors.textMuted },
+                ]}
+              >
+                Brak instrumentów w tej kategorii.
+              </Text>
+            </View>
+          )}
+        </ScrollView>
+      ) : (
+        <ScrollView
+          key="market"
+          style={styles.content}
+          contentContainerStyle={[
+            styles.contentContainer,
+            { paddingBottom: contentBottom },
+          ]}
+          showsVerticalScrollIndicator={false}
+        >
+          {hasInstrument ? (
+            <InstrumentDetails
+              financialData={financialData}
+              loading={loading}
+              category={marketCategory}
+            />
+          ) : (
+            <View style={styles.emptyState}>
+              <Ionicons
+                name="albums-outline"
+                size={28}
+                color={theme.colors.textMuted}
+              />
+              <Text
+                style={[
+                  styles.emptyStateText,
+                  { color: theme.colors.textMuted },
+                ]}
+              >
+                Brak instrumentów w tej kategorii.
+              </Text>
+            </View>
+          )}
+        </ScrollView>
+      )}
+    </>
+  );
+
+  if (isWebDialog) {
+    return (
+      <WebDialog
+        title={activeName}
+        subtitle={`${activeSymbol} · ${activeExchange}`}
+        onClose={onClose}
+        size="lg"
+        fullHeight
+        scrollable={false}
+        headerActions={
+          <WebDialogIconButton
+            icon={isFavorite ? "heart" : "heart-outline"}
+            label={isFavorite ? "Usuń z polubionych" : "Dodaj do polubionych"}
+            active={isFavorite}
+            activeColor="#FF3B30"
+            onPress={toggleFavorite}
+          />
+        }
+      >
+        {cardBody}
+      </WebDialog>
+    );
+  }
+
   return (
     <>
       <Modal
@@ -528,233 +773,11 @@ export function InstrumentCard({
                 </View>
               </View>
 
-              <View
-                style={[
-                  styles.tabsBar,
-                  { borderBottomColor: theme.colors.borderGlass },
-                ]}
-              >
-                <CategorySelector
-                  options={CARD_TABS}
-                  value={activeTab}
-                  onChange={(tab) => {
-                    if (tab === "market" && activeTab !== "market") {
-                      setFinancialRefreshKey((key) => key + 1);
-                    }
-                    setActiveTab(tab);
-                  }}
-                  accessibilityLabel="Sekcja instrumentu"
-                />
-              </View>
-
-              {activeTab === "instrument" ? (
-                <ScrollView
-                  key="instrument"
-                  style={styles.content}
-                  contentContainerStyle={[
-                    styles.contentContainer,
-                    { paddingBottom: contentBottom },
-                  ]}
-                  showsVerticalScrollIndicator={false}
-                  keyboardShouldPersistTaps="handled"
-                >
-                  {hasInstrument ? (
-                    <>
-                      {!activeBond && (
-                        <View style={styles.chartContainer}>
-                          <StockCandleChart
-                            key={`${activeSymbol}-${initialRangeIndex ?? "default"}-${initialInterval ?? "default"}`}
-                            stock={activeSymbol}
-                            title={activeName}
-                            currency={activeCurrency}
-                            exchange={activeExchange}
-                            variant="embedded"
-                            initialRangeIndex={initialRangeIndex}
-                            initialInterval={initialInterval}
-                          />
-                        </View>
-                      )}
-
-                      <TradePanel
-                        key={activeSymbol}
-                        instrument={tradeInstrument}
-                        ownedQuantity={ownedQuantity}
-                      />
-
-                      {/* Informacje o instrumencie */}
-                      <View style={styles.assetInfoSection}>
-                        <Text
-                          style={[
-                            styles.assetInfoTitle,
-                            { color: theme.colors.text },
-                          ]}
-                        >
-                          {instrumentInfo.name}
-                        </Text>
-                        <Text
-                          style={[
-                            styles.assetInfoMeta,
-                            { color: theme.colors.textMuted },
-                          ]}
-                        >
-                          {instrumentInfo.symbol} · {instrumentInfo.exchange} ·{" "}
-                          {instrumentInfo.categoryLabel}
-                        </Text>
-
-                        <Text
-                          style={[
-                            styles.assetInfoDescription,
-                            { color: theme.colors.textMuted },
-                          ]}
-                        >
-                          {instrumentInfo.description}
-                        </Text>
-
-                        {/* Wskaźnik ryzyka: termometr z trójkątem na skali */}
-                        <View
-                          style={[
-                            styles.riskCard,
-                            {
-                              borderColor: theme.colors.border,
-                              backgroundColor:
-                                theme.mode === "dark"
-                                  ? "rgba(255,255,255,0.04)"
-                                  : "rgba(0,0,0,0.03)",
-                            },
-                          ]}
-                        >
-                          <View style={styles.riskHeader}>
-                            <Text
-                              style={[
-                                styles.riskLabel,
-                                { color: theme.colors.textMuted },
-                              ]}
-                            >
-                              POZIOM RYZYKA
-                            </Text>
-                            <Text
-                              style={[styles.riskValue, { color: riskColor }]}
-                            >
-                              {instrumentInfo.riskLevel}
-                            </Text>
-                          </View>
-
-                          <View style={styles.riskMeter}>
-                            <View
-                              style={[
-                                styles.riskMarker,
-                                { left: `${riskPercent}%` },
-                              ]}
-                            >
-                              <Ionicons
-                                name="caret-down"
-                                size={16}
-                                color={riskColor}
-                              />
-                            </View>
-                            <View style={styles.riskBar}>
-                              {RISK_COLORS.map((color) => (
-                                <View
-                                  key={color}
-                                  style={[
-                                    styles.riskSegment,
-                                    { backgroundColor: color },
-                                  ]}
-                                />
-                              ))}
-                            </View>
-                          </View>
-
-                          <View style={styles.riskScale}>
-                            {RISK_LEVELS.map((level, index) => (
-                              <Text
-                                key={level}
-                                style={[
-                                  styles.riskScaleLabel,
-                                  {
-                                    color:
-                                      index === riskIndex
-                                        ? riskColor
-                                        : theme.colors.textMuted,
-                                    fontWeight:
-                                      index === riskIndex ? "700" : "400",
-                                  },
-                                ]}
-                              >
-                                {level}
-                              </Text>
-                            ))}
-                          </View>
-                        </View>
-
-                        <Text
-                          style={[
-                            styles.assetInfoFootnote,
-                            { color: theme.colors.textMuted },
-                          ]}
-                        >
-                          {instrumentInfo.assetClassInfo}
-                        </Text>
-                      </View>
-                    </>
-                  ) : (
-                    <View style={styles.emptyState}>
-                      <Ionicons
-                        name="albums-outline"
-                        size={28}
-                        color={theme.colors.textMuted}
-                      />
-                      <Text
-                        style={[
-                          styles.emptyStateText,
-                          { color: theme.colors.textMuted },
-                        ]}
-                      >
-                        Brak instrumentów w tej kategorii.
-                      </Text>
-                    </View>
-                  )}
-                </ScrollView>
-              ) : (
-                <ScrollView
-                  key="market"
-                  style={styles.content}
-                  contentContainerStyle={[
-                    styles.contentContainer,
-                    { paddingBottom: contentBottom },
-                  ]}
-                  showsVerticalScrollIndicator={false}
-                >
-                  {hasInstrument ? (
-                    <InstrumentDetails
-                      financialData={financialData}
-                      loading={loading}
-                      category={marketCategory}
-                    />
-                  ) : (
-                    <View style={styles.emptyState}>
-                      <Ionicons
-                        name="albums-outline"
-                        size={28}
-                        color={theme.colors.textMuted}
-                      />
-                      <Text
-                        style={[
-                          styles.emptyStateText,
-                          { color: theme.colors.textMuted },
-                        ]}
-                      >
-                        Brak instrumentów w tej kategorii.
-                      </Text>
-                    </View>
-                  )}
-                </ScrollView>
-              )}
+              {cardBody}
             </Reanimated.View>
           </View>
         </GestureHandlerRootView>
       </Modal>
-
     </>
   );
 }

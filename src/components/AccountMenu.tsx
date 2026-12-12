@@ -20,6 +20,8 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTheme } from "../theme";
 import { PANEL_HEADER_HEIGHT } from "./PanelHeader";
 import { AccountAvatar } from "./settings/AccountAvatar";
+import { useWebDialog, WEB_DIALOG } from "./web/WebDialog";
+import { useWebDialogCardColors } from "./web/webDialogStyles";
 
 /**
  * Właściwości {@link AccountMenu}.
@@ -59,11 +61,15 @@ function MenuRow({
 }: MenuRowProps) {
   const { colors } = useTheme();
   const tint = tone === "negative" ? colors.negative : colors.accent;
+  const isWeb = useWebDialog();
+  const [hovered, setHovered] = useState(false);
 
   return (
     <Pressable
       onPress={onPress}
       accessibilityRole="button"
+      onHoverIn={() => setHovered(true)}
+      onHoverOut={() => setHovered(false)}
       style={({ pressed }) => [
         styles.row,
         {
@@ -71,6 +77,7 @@ function MenuRow({
           borderBottomWidth: last ? 0 : StyleSheet.hairlineWidth,
           opacity: pressed ? 0.65 : 1,
         },
+        isWeb && hovered && { backgroundColor: colors.surfaceMuted },
       ]}
     >
       <Ionicons name={icon} size={19} color={tint} />
@@ -106,6 +113,9 @@ export function AccountMenu({ onClose }: AccountMenuProps) {
   const { width } = useWindowDimensions();
   const router = useRouter();
   const progress = useState(() => new Animated.Value(0))[0];
+  const isWeb = useWebDialog();
+  const webCard = useWebDialogCardColors();
+  const [hoveredAccountId, setHoveredAccountId] = useState<number | null>(null);
 
   useEffect(() => {
     Animated.timing(progress, {
@@ -143,11 +153,13 @@ export function AccountMenu({ onClose }: AccountMenuProps) {
         style={[
           StyleSheet.absoluteFill,
           styles.backdrop,
+          isWeb && styles.backdropWeb,
           { opacity: progress },
         ]}
       >
         <Pressable
-          style={StyleSheet.absoluteFill}
+          style={[StyleSheet.absoluteFill, isWeb && styles.backdropPressWeb]}
+          tabIndex={isWeb ? -1 : undefined}
           onPress={close}
           accessibilityLabel="Zamknij menu konta"
         />
@@ -181,6 +193,7 @@ export function AccountMenu({ onClose }: AccountMenuProps) {
               },
             ],
           },
+          isWeb && [styles.cardWeb, webCard],
         ]}
       >
         <View style={styles.profile}>
@@ -221,6 +234,8 @@ export function AccountMenu({ onClose }: AccountMenuProps) {
               }}
               accessibilityRole="button"
               accessibilityState={{ selected: isActive }}
+              onHoverIn={() => setHoveredAccountId(account.id)}
+              onHoverOut={() => setHoveredAccountId(null)}
               style={({ pressed }) => [
                 styles.accountRow,
                 {
@@ -228,6 +243,10 @@ export function AccountMenu({ onClose }: AccountMenuProps) {
                   borderBottomWidth: StyleSheet.hairlineWidth,
                   opacity: pressed ? 0.65 : 1,
                 },
+                isWeb &&
+                  hoveredAccountId === account.id && {
+                    backgroundColor: colors.surfaceMuted,
+                  },
               ]}
             >
               <AccountAvatar
@@ -279,6 +298,17 @@ export function AccountMenu({ onClose }: AccountMenuProps) {
 const styles = StyleSheet.create({
   backdrop: {
     backgroundColor: "rgba(0, 0, 0, 0.16)",
+  },
+  // Na webie menu rozwijane nie przyciemnia strony.
+  backdropPressWeb: { cursor: "auto" },
+  backdropWeb: {
+    backgroundColor: "transparent",
+  },
+  cardWeb: {
+    borderRadius: WEB_DIALOG.radius,
+    borderWidth: 1,
+    shadowOpacity: 0,
+    elevation: 0,
   },
   card: {
     position: "absolute",
