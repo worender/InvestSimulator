@@ -29,10 +29,11 @@ import {
   setActiveAccountId,
   setLoggedIn,
 } from "./database/activeAccount";
-import { hasPassword } from "./database/passwords";
+import { clearPassword, hasPassword } from "./database/passwords";
 import {
   addCustomAccentColor,
   createUserProfile,
+  deleteUserProfile,
   getCustomAccentColors,
   getNotificationSettings,
   getSettings,
@@ -295,6 +296,8 @@ type ThemeContextValue = {
   updateAccount: (
     changes: Parameters<typeof updateUserProfile>[0],
   ) => Promise<boolean | undefined>;
+  /** Usuwa aktywne konto wraz z jego danymi i przełącza na pozostałe konto, jeśli istnieje. */
+  deleteAccount: () => Promise<boolean>;
   /** Wczytuje ponownie listę kont z bazy. */
   reloadAccounts: () => Promise<void>;
   /** Główny przełącznik powiadomień. */
@@ -588,9 +591,7 @@ export function ThemeProvider({ children }: PropsWithChildren) {
         });
         const profiles = await getUserProfiles();
         setAccounts(profiles);
-        setActiveAccountId(profile.id);
-        applyProfile(profile);
-        setCustomAccents([]);
+        await switchAccount(profile.id);
         return profile;
       } catch (error) {
         notify({
@@ -606,7 +607,7 @@ export function ThemeProvider({ children }: PropsWithChildren) {
         return null;
       }
     },
-    [applyProfile],
+    [switchAccount],
   );
 
   const updateAccount = useCallback(
@@ -634,6 +635,39 @@ export function ThemeProvider({ children }: PropsWithChildren) {
     },
     [activeAccount, applyProfile],
   );
+
+  const deleteAccount = useCallback(async () => {
+    if (!activeAccount) return false;
+
+    try {
+      await deleteUserProfile(activeAccount.id);
+      await clearPassword(activeAccount.id);
+      const profiles = await getUserProfiles();
+      setAccounts(profiles);
+
+      if (profiles.length > 0) {
+        await switchAccount(profiles[0].id);
+      } else {
+        setActiveAccount(null);
+        setCustomAccents([]);
+        setLoggedInState(false);
+        await setLoggedIn(false);
+      }
+
+      return true;
+    } catch (error) {
+      notify({
+        variant: "error",
+        title: "Nie udało się usunąć konta",
+        category: NOTIFICATION_GROUPS.account,
+        message:
+          error instanceof Error
+            ? error.message
+            : "Spróbuj ponownie za chwilę.",
+      });
+      return false;
+    }
+  }, [activeAccount, switchAccount]);
 
   const requireAccount = () => {
     if (!activeAccount) throw new Error("Brak aktywnego konta");
@@ -855,6 +889,7 @@ export function ThemeProvider({ children }: PropsWithChildren) {
       clearAccountLoadingPromises,
       addAccount,
       updateAccount,
+      deleteAccount,
       reloadAccounts,
       notificationsEnabled,
       setNotificationsEnabled: changeNotificationsEnabled,
@@ -893,6 +928,7 @@ export function ThemeProvider({ children }: PropsWithChildren) {
       clearAccountLoadingPromises,
       colors,
       customAccents,
+      deleteAccount,
       defaultCurrency,
       fontSizePreference,
       fontSizeScale,

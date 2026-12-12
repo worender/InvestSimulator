@@ -25,6 +25,7 @@ import { getSettings } from "../../database/database";
 import { hasPassword, verifyPassword } from "../../database/passwords";
 import { useTheme } from "../../theme";
 import { AccountAvatar } from "./AccountAvatar";
+import { AccountFormSheet } from "./AccountFormSheet";
 
 /**
  * Ekran logowania pokazywany po wylogowaniu.
@@ -42,6 +43,7 @@ export function LoginScreen() {
     accounts,
     activeAccount,
     switchAccount,
+    addAccount,
     login,
   } = useTheme();
   const { top, bottom } = useSafeAreaInsets();
@@ -54,6 +56,7 @@ export function LoginScreen() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [createAccountOpen, setCreateAccountOpen] = useState(false);
   const passwordInputRef = useRef<TextInputInstance | null>(null);
   const autoPromptedAccountRef = useRef<number | null>(null);
   const biometricInFlightRef = useRef(false);
@@ -211,7 +214,43 @@ export function LoginScreen() {
   if (!selectedAccount) {
     return (
       <View style={[styles.root, { backgroundColor: colors.background }]}>
-        <ActivityIndicator color={colors.accent} />
+        <View style={styles.content}>
+          <View style={[styles.logo, { backgroundColor: colors.accentGlass }]}>
+            <Ionicons name="person-add-outline" size={28} color={colors.accent} />
+          </View>
+          <Text style={[styles.title, { color: colors.text }]}>
+            Brak kont
+          </Text>
+          <Text style={[styles.subtitle, { color: colors.textMuted }]}>
+            Utwórz nowe konto, aby zacząć korzystać z InvestSimulator.
+          </Text>
+          <Pressable
+            onPress={() => setCreateAccountOpen(true)}
+            accessibilityRole="button"
+            style={({ pressed }) => [
+              styles.primaryButton,
+              {
+                backgroundColor: colors.accent,
+                opacity: pressed ? 0.8 : 1,
+              },
+            ]}
+          >
+            <Ionicons name="person-add-outline" size={20} color="#ffffff" />
+            <Text style={styles.primaryText}>Utwórz konto</Text>
+          </Pressable>
+        </View>
+        {createAccountOpen ? (
+          <AccountFormSheet
+            title="Nowe konto"
+            subtitle="Utwórz profil"
+            submitLabel="Utwórz konto"
+            onClose={() => setCreateAccountOpen(false)}
+            onSaved={async ({ name, avatarUri }) => {
+              const profile = await addAccount({ username: name, avatarUri });
+              if (profile) await login();
+            }}
+          />
+        ) : null}
       </View>
     );
   }

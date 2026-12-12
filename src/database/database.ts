@@ -746,42 +746,47 @@ async function ensureWalletNameUniqueIndex(
 }
 
 /**
- * Tworzy konto domyślne (`id = 1`, „Investor”) z portfelem „Główny portfel”
- * (10 000 PLN), domyślnymi ustawieniami i ustawieniami powiadomień.
- * Używa `INSERT OR IGNORE`, więc istniejące dane nie są nadpisywane.
+ * Tworzy konto domyślne (`id = 1`, „Investor”) dla nowej lub wyczyszczonej
+ * bazy. Jeśli użytkownik usunął wszystkie konta, nie odtwarza ich ponownie
+ * przy kolejnym uruchomieniu; artykuły edukacyjne wskazują, że baza już działała.
  *
  * @param database Otwarta baza danych.
  */
 async function seedDefaultData(database: SQLite.SQLiteDatabase): Promise<void> {
-  await database.runAsync(
-    `INSERT OR IGNORE INTO users
-      (id, username, pass_hash, avatar_uri, active, created_at)
-     VALUES (1, 'Investor', NULL, NULL, 1, ?)`,
-    Date.now(),
+  const users = await database.getAllAsync<{ id: number }>("SELECT id FROM users");
+  const hasExistingArticles = await database.getFirstAsync<{ id: number }>(
+    "SELECT id FROM article LIMIT 1",
   );
 
-  await ensureDefaultWallet(database, 1);
+  if (users.length === 0 && !hasExistingArticles) {
+    await database.runAsync(
+      `INSERT INTO users
+        (id, username, pass_hash, avatar_uri, active, created_at)
+       VALUES (1, 'Investor', NULL, NULL, 1, ?)`,
+      Date.now(),
+    );
+    users.push({ id: 1 });
+  }
 
-  const users = await database.getAllAsync<{ id: number }>(
-    `SELECT id FROM users`,
-  );
   for (const user of users) {
     await ensureDefaultWallet(database, user.id);
   }
 
-  await database.runAsync(
-    `INSERT OR IGNORE INTO settings
-      (user_id, dark_mode, color_mode, multi_currency, font_size,
-       biometric_enabled, currency)
-     VALUES (1, 1, 'default', 0, 'medium', 0, 'PLN')`,
-  );
+  if (users.some((user) => user.id === 1)) {
+    await database.runAsync(
+      `INSERT OR IGNORE INTO settings
+        (user_id, dark_mode, color_mode, multi_currency, font_size,
+         biometric_enabled, currency)
+       VALUES (1, 1, 'default', 0, 'medium', 0, 'PLN')`,
+    );
 
-  await database.runAsync(
-    `INSERT OR IGNORE INTO notification_settings
-      (user_id, notifications_enabled,
-       portfolio, market, news, transactions, reminders)
-     VALUES (1, 1, 1, 1, 1, 1, 1)`,
-  );
+    await database.runAsync(
+      `INSERT OR IGNORE INTO notification_settings
+        (user_id, notifications_enabled,
+         portfolio, market, news, transactions, reminders)
+       VALUES (1, 1, 1, 1, 1, 1, 1)`,
+    );
+  }
 }
 
 /**
@@ -973,6 +978,63 @@ export async function getUserProfiles(): Promise<UserProfile[]> {
      FROM users
      ORDER BY id ASC`,
   );
+}
+
+/**
+ * Usuwa konto oraz wszystkie dane należące do niego i jego portfeli.
+ *
+ * @param userId Identyfikator konta do usunięcia.
+ * @throws Gdy identyfikator jest niepoprawny lub konto nie istnieje.
+ */
+export async function deleteUserProfile(userId: number): Promise<void> {
+  validateUserId(userId);
+  const database = await getReadyDatabase();
+
+  await database.withTransactionAsync(async () => {
+    const profile = await database.getFirstAsync<{ id: number }>(
+      "SELECT id FROM users WHERE id = ?",
+      userId,
+    );
+    if (!profile) throw new Error("Nie znaleziono konta");
+
+    await database.runAsync("DELETE FROM saved_article WHERE user_id = ?", userId);
+    await database.runAsync("DELETE FROM favorite_assets WHERE user_id = ?", userId);
+    await database.runAsync(
+      "DELETE FROM portfolio_snapshots WHERE wallet_id IN (SELECT id FROM wallet WHERE id_user = ?)",
+      userId,
+    );
+    await database.runAsync(
+      `DELETE FROM positions
+       WHERE category_id IN (
+         SELECT id FROM category_assets
+         WHERE wallet_id IN (SELECT id FROM wallet WHERE id_user = ?)
+       )`,
+      userId,
+    );
+    await database.runAsync(
+      "DELETE FROM orders WHERE id_wallet IN (SELECT id FROM wallet WHERE id_user = ?)",
+      userId,
+    );
+    await database.runAsync(
+      "DELETE FROM transactions WHERE id_wallet IN (SELECT id FROM wallet WHERE id_user = ?)",
+      userId,
+    );
+    await database.runAsync(
+      "DELETE FROM category_assets WHERE wallet_id IN (SELECT id FROM wallet WHERE id_user = ?)",
+      userId,
+    );
+    await database.runAsync("DELETE FROM wallet WHERE id_user = ?", userId);
+    await database.runAsync(
+      "DELETE FROM notification_settings WHERE user_id = ?",
+      userId,
+    );
+    await database.runAsync("DELETE FROM settings WHERE user_id = ?", userId);
+    await database.runAsync(
+      "DELETE FROM custom_accent_colors WHERE user_id = ?",
+      userId,
+    );
+    await database.runAsync("DELETE FROM users WHERE id = ?", userId);
+  });
 }
 
 /**

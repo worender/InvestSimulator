@@ -12,7 +12,6 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useRef, useState, type ComponentRef } from "react";
 import {
   ActivityIndicator,
-  BackHandler,
   Platform,
   Pressable,
   ScrollView,
@@ -94,9 +93,9 @@ const RATE_CURRENCIES = [
  * - **Powiadomienia** — główny przełącznik i kategorie powiadomień.
  * - **Rynek** — tryb „Wiele walut”, waluta rozliczeniowa i bieżące kursy EUR/USD.
  *
- * Na dole: wylogowanie, opuszczenie aplikacji (na Androidzie zamyka aplikację,
- * gdzie indziej pokazuje komunikat) i usunięcie lokalnej bazy danych (po
- * potwierdzeniu; baza powstaje od nowa przy następnym uruchomieniu).
+ * Na dole: wylogowanie, usunięcie aktywnego konta (po potwierdzeniu) i
+ * usunięcie lokalnej bazy danych (po potwierdzeniu; baza powstaje od nowa przy
+ * następnym uruchomieniu).
  *
  * Parametry trasy: `section=account` przewija do sekcji konta, a
  * `openAccounts=1` otwiera listę kont (używane przez `AccountMenu`).
@@ -123,6 +122,7 @@ export default function SettingsScreen() {
     switchAccount,
     addAccount,
     updateAccount,
+    deleteAccount,
     notificationsEnabled,
     setNotificationsEnabled,
     notificationCategories,
@@ -168,7 +168,7 @@ export default function SettingsScreen() {
     { mode: "add" } | { mode: "edit"; custom: CustomAccentColor } | null
   >(null);
   const [logoutOpen, setLogoutOpen] = useState(false);
-  const [leaveOpen, setLeaveOpen] = useState(false);
+  const [deleteAccountOpen, setDeleteAccountOpen] = useState(false);
   const [resetDatabaseOpen, setResetDatabaseOpen] = useState(false);
 
   // Po opuszczeniu zakładki listy w panelu wracają do stanu początkowego.
@@ -310,16 +310,18 @@ export default function SettingsScreen() {
     });
   };
 
-  const confirmLeave = () => {
-    setLeaveOpen(false);
-    if (Platform.OS === "android") {
-      BackHandler.exitApp();
-      return;
-    }
+  const confirmDeleteAccount = async () => {
+    setDeleteAccountOpen(false);
+    if (!(await deleteAccount())) return;
+
     notify({
-      variant: "info",
-      title: "Do zobaczenia!",
-      message: `Możesz teraz zamknąć ${appName}.`,
+      variant: "success",
+      title: "Konto usunięte",
+      category: NOTIFICATION_GROUPS.account,
+      message:
+        accounts.length > 1
+          ? "Pozostałe konto jest teraz aktywne."
+          : "Utwórz nowe konto, aby ponownie korzystać z aplikacji.",
     });
   };
 
@@ -785,9 +787,9 @@ export default function SettingsScreen() {
             </Pressable>
 
             <Pressable
-              onPress={() => setLeaveOpen(true)}
+              onPress={() => setDeleteAccountOpen(true)}
               accessibilityRole="button"
-              accessibilityLabel={`Opuść ${appName}`}
+              accessibilityLabel="Usuń konto"
               style={({ pressed }) => [
                 styles.leaveButton,
                 {
@@ -796,8 +798,8 @@ export default function SettingsScreen() {
                 },
               ]}
             >
-              <Ionicons name="exit-outline" size={20} color="#ffffff" />
-              <Text style={styles.leaveText}>Opuść {appName}</Text>
+              <Ionicons name="trash-outline" size={20} color="#ffffff" />
+              <Text style={styles.leaveText}>Usuń konto</Text>
             </Pressable>
 
             <Pressable
@@ -979,15 +981,15 @@ export default function SettingsScreen() {
         />
       ) : null}
 
-      {leaveOpen ? (
+      {deleteAccountOpen ? (
         <ConfirmDialog
-          title={`Opuścić ${appName}?`}
-          message="Niedokończone zmiany w ustawieniach są już zapisane. Do zobaczenia!"
-          confirmLabel="Opuść aplikację"
-          icon="exit-outline"
+          title="Usunąć konto?"
+          message={`Konto ${activeAccount?.username ?? ""} oraz wszystkie jego portfele i dane zostaną trwale usunięte.`}
+          confirmLabel="Usuń konto"
+          icon="trash-outline"
           destructive
-          onConfirm={confirmLeave}
-          onClose={() => setLeaveOpen(false)}
+          onConfirm={() => void confirmDeleteAccount()}
+          onClose={() => setDeleteAccountOpen(false)}
         />
       ) : null}
 

@@ -124,6 +124,39 @@ describe("initializeDatabase", () => {
   });
 });
 
+describe("usuwanie konta", () => {
+  it("usuwa dane konta i portfeli, nie naruszając innych kont", async () => {
+    const deletedProfile = await db.createUserProfile({
+      username: "Do-usuniecia",
+    });
+    const remainingProfile = await db.createUserProfile({
+      username: "Pozostaje",
+    });
+    const wallet = (await db.getWallets(deletedProfile.id))[0];
+    const category = await db.createCategory(wallet.id, {
+      name: "Akcje",
+      kind: "stocks",
+    });
+
+    await db.createTransaction({
+      id_wallet: wallet.id,
+      category_id: category.id,
+      symbol: "AAPL",
+      type: "BUY",
+      quantity: 1,
+      price: 100,
+    });
+
+    await db.deleteUserProfile(deletedProfile.id);
+
+    expect(await db.getUserProfile(deletedProfile.id)).toBeNull();
+    expect(await db.getWallets(deletedProfile.id)).toHaveLength(0);
+    expect(await db.getWallets(remainingProfile.id)).toHaveLength(1);
+    expect(await db.getTransactions(wallet.id)).toHaveLength(0);
+    expect(await db.getCategories(wallet.id)).toHaveLength(0);
+  });
+});
+
 /* ------------------------------------------------------------------ */
 /* Portfele                                                            */
 /* ------------------------------------------------------------------ */
