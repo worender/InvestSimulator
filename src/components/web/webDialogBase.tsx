@@ -24,6 +24,7 @@ export const WEB_DIALOG_WIDTHS = {
   xl: 1040,
 } as const;
 
+/** Rozmiar okna — klucz {@link WEB_DIALOG_WIDTHS}. */
 export type WebDialogSize = keyof typeof WEB_DIALOG_WIDTHS;
 
 /** Wspólne wartości stylu okien na webie. */

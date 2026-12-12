@@ -72,15 +72,23 @@ type SettingsSheetProps = PropsWithChildren<{
   contentHorizontalPadding?: number;
 }>;
 
+/** Wartość kontekstu klawiatury arkusza. */
 type SettingsSheetKeyboardContextValue = {
+  /** Przewija treść arkusza tak, by pole było widoczne nad klawiaturą. */
   scrollToInput: (input: TextInputInstance | null) => void;
 };
 
+/** Kontekst klawiatury arkusza; poza arkuszem `scrollToInput` nic nie robi. */
 const SettingsSheetKeyboardContext =
   createContext<SettingsSheetKeyboardContextValue>({
     scrollToInput: () => undefined,
   });
 
+/**
+ * Dostęp do przewijania arkusza do pola z fokusem.
+ *
+ * @returns Wartość kontekstu klawiatury.
+ */
 export function useSettingsSheetKeyboard() {
   return useContext(SettingsSheetKeyboardContext);
 }

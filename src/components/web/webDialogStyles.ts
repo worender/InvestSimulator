@@ -14,6 +14,7 @@ import { StyleSheet, type ViewStyle } from "react-native";
 import { useTheme } from "../../theme";
 import { WEB_DIALOG, webDialogShadow } from "./webDialogBase";
 
+/** Style nakładane na mobilne okna na szerokim ekranie w przeglądarce. */
 export const webDialogStyles = StyleSheet.create({
   /** Tło pod oknem — bez rozmycia, tylko przyciemnienie z motywu. */
   backdrop: {

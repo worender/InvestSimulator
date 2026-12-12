@@ -141,6 +141,7 @@ export function WebDialogHeader({
   );
 }
 
+/** Właściwości {@link WebDialog}. */
 type WebDialogProps = PropsWithChildren<{
   /** Tytuł w nagłówku. */
   title: string;

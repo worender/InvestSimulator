@@ -1,3 +1,8 @@
+/**
+ * Arkusz tworzenia nowego portfela: nazwa, waluta i filary.
+ *
+ * @module src/components/AddPortfolioSheet
+ */
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { useState } from "react";
 import {
@@ -18,20 +23,34 @@ import { SettingsSheet } from "./settings/SettingsSheet";
 import { useWebDialog } from "./web/webDialogBase";
 import { webDialogStyles } from "./web/webDialogStyles";
 
+/** Dane nowego portfela przekazywane do {@link AddPortfolioSheet}.onAdd. */
 export interface AddPortfolioInput {
+  /** Nazwa portfela (bez spacji na końcach). */
   name: string;
+  /** Waluta portfela. */
   currency: Currency;
+  /** Filary, dla których od razu powstaną kategorie. */
   pillars: PortfolioPillarKey[];
 }
 
+/** Właściwości {@link AddPortfolioSheet}. */
 interface AddPortfolioSheetProps {
+  /** Zamyka arkusz. */
   onClose: () => void;
+  /** Tworzy portfel z podanych danych. */
   onAdd: (input: AddPortfolioInput) => void;
+  /** Czy trwa zapisywanie — blokuje przycisk. */
   submitting?: boolean;
 }
 
+/** Waluty, w których można założyć portfel. */
 const CURRENCIES: Currency[] = ["PLN", "EUR", "USD"];
 
+/**
+ * Arkusz tworzenia portfela (na szerokim ekranie w przeglądarce — okno dialogowe).
+ *
+ * @param props Właściwości arkusza.
+ */
 export function AddPortfolioSheet({
   onClose,
   onAdd,

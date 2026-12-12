@@ -1,3 +1,10 @@
+/**
+ * Komunikat o braku internetu. Na telefonie — pełnoekranowa karta, na
+ * szerokim ekranie w przeglądarce — okno dialogowe. Użytkownik może
+ * kontynuować offline.
+ *
+ * @module src/components/OfflineFeedbackComponent
+ */
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useState } from 'react';
 import {
@@ -19,6 +26,7 @@ import {
   webDialogStyles,
 } from './web/webDialogStyles';
 
+/** Pokazuje komunikat, gdy urządzenie jest offline, dopóki użytkownik go nie zamknie. */
 export default function OfflineFeedbackComponent() {
   const networkState = useNetworkState();
   const { colors } = useTheme();

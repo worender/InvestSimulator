@@ -1,3 +1,8 @@
+/**
+ * Karta instrumentu: wykres, panel transakcji i informacje o instrumencie.
+ *
+ * @module src/components/InstrumentCard
+ */
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
@@ -77,12 +82,14 @@ const CARD_TABS = [
 /**
  * Skala ryzyka instrumentu: od niskiego (zielony) do bardzo wysokiego (czerwony).
  */
+/** Poziomy ryzyka w kolejności rosnącej. */
 const RISK_LEVELS = [
   "Niski",
   "Umiarkowany",
   "Wysoki",
   "Bardzo wysoki",
 ] as const;
+/** Kolory poziomów ryzyka (indeksy jak w {@link RISK_LEVELS}). */
 const RISK_COLORS = ["#10b981", "#f59e0b", "#f97316", "#ef4444"] as const;
 
 /**
@@ -99,21 +106,23 @@ interface InstrumentCardInstrument {
   quoteType?: string;
 }
 
+/** Właściwości {@link InstrumentCard}. */
 interface InstrumentCardProps {
+  /** Instrument do wyświetlenia. */
   instrument: InstrumentCardInstrument;
+  /** Dane finansowe, jeśli już są wczytane. */
   financialData?: StockFinancialData;
+  /** Zamyka kartę. */
   onClose: () => void;
+  /** Początkowy zakres wykresu (indeks w `CHART_RANGES`). */
   initialRangeIndex?: number;
+  /** Początkowy interwał świec. */
   initialInterval?: ChartInterval;
 }
 
 /**
  * Komponent karty instrumentu: wyświetla wykres, moduł kupna/sprzedaży i informacje o instrumencie.
- * @param instrument Instrument do wyświetlenia
- * @param financialData Dane finansowe instrumentu (opcjonalne)
- * @param onClose Funkcja wywoływana przy zamknięciu karty
- * @param initialRangeIndex Początkowy indeks zakresu wykresu (opcjonalny)
- * @param initialInterval Początkowy interwał wykresu (opcjonalny)
+ * @param props Właściwości karty.
  */
 export function InstrumentCard({
   instrument,

@@ -1,3 +1,8 @@
+/**
+ * Arkusz operacji gotówkowych portfela: wpłata, wypłata i przelew między portfelami.
+ *
+ * @module src/components/PortfolioCashSheet
+ */
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { useMemo, useState } from "react";
 import {
@@ -27,8 +32,10 @@ import {
   webDialogStyles,
 } from "./web/webDialogStyles";
 
+/** Rodzaj operacji gotówkowej. */
 type CashOperation = "deposit" | "withdraw" | "transfer";
 
+/** Portfel widoczny jako cel przelewu. */
 interface CashPortfolio {
   id: string;
   name: string;
@@ -37,14 +44,17 @@ interface CashPortfolio {
   totalValue: number;
 }
 
+/** Właściwości {@link PortfolioCashSheet}. */
 interface PortfolioCashSheetProps {
   portfolioId: string;
   portfolioName: string;
   portfolioCurrency: string;
   cashBalance: number;
   portfolioTotalValue: number;
+  /** Wszystkie portfele konta (cele przelewu). */
   portfolios: CashPortfolio[];
   onClose: () => void;
+  /** Wykonuje operację; zwraca `true`, gdy się udała (arkusz się zamyka). */
   onConfirm: (input: {
     operation: CashOperation;
     amount: number;
@@ -54,8 +64,14 @@ interface PortfolioCashSheetProps {
   }) => Promise<boolean>;
 }
 
+/** Waluty wpłat i wypłat. */
 const CURRENCIES: Currency[] = ["PLN", "EUR", "USD"];
 
+/**
+ * Arkusz wpłat, wypłat i przelewów.
+ *
+ * @param props Właściwości arkusza.
+ */
 export function PortfolioCashSheet({
   portfolioId,
   portfolioName,

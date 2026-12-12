@@ -1,3 +1,9 @@
+/**
+ * Panel kupna i sprzedaży instrumentu: ilość lub kwota, dźwignia, podgląd
+ * kosztów, potwierdzenie i złożenie zlecenia (od razu lub na otwarcie sesji).
+ *
+ * @module src/components/TradePanel
+ */
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { useEffect, useState } from "react";
 import {
@@ -71,27 +77,44 @@ import {
   webDialogStyles,
 } from "./web/webDialogStyles";
 
+/** Właściwości {@link TradePanel}. */
 interface TradePanelProps {
+  /** Instrument, którym handlujemy. */
   instrument: TradeInstrument;
+  /** Posiadana ilość (limit sprzedaży). */
   ownedQuantity: number;
 }
 
+/** Czy użytkownik wpisuje liczbę jednostek, czy kwotę. */
 type InputMode = "quantity" | "amount";
+/** Strona zlecenia. */
 type OrderType = "BUY" | "SELL";
 
+/** Zlecenie przygotowane do potwierdzenia. */
 interface OrderDraft {
   type: OrderType;
   quantity: number;
+  /** Cena w walucie instrumentu. */
   nativePrice: number;
+  /** Cena jednostkowa w walucie portfela po spreadzie i opłacie za przewalutowanie. */
   unitPrice: number;
+  /** Wartość zlecenia w walucie portfela. */
   total: number;
+  /** Kurs przeliczenia waluty instrumentu na walutę portfela. */
   fxRate: number;
   pillarKey: PortfolioPillarKey;
   leverage: number;
+  /** Kategoria portfela, do której trafi pozycja. */
   categoryId?: number;
+  /** Szacowany podatek od zysku (tylko sprzedaż). */
   tax?: number;
 }
 
+/**
+ * Panel transakcji instrumentu.
+ *
+ * @param props Właściwości panelu.
+ */
 export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
   const { colors, mode, rates } = useTheme();
   const display = useDisplayCurrency();
