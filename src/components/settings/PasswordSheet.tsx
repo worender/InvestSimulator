@@ -16,6 +16,7 @@ import {
   type TextInputInstance,
 } from "react-native";
 import {
+  clearPassword,
   hasPassword,
   setPassword,
   verifyPassword,
@@ -37,6 +38,7 @@ type PasswordSheetProps = {
   onClose: () => void;
   /** Wywoływane po zapisaniu hasła. */
   onSaved?: () => void;
+  onRemoved?: () => void;
 };
 
 /**
@@ -126,8 +128,9 @@ export function PasswordSheet({
   userId,
   onClose,
   onSaved,
+  onRemoved,
 }: PasswordSheetProps) {
-  const { colors } = useTheme();
+  const { colors, biometricEnabled, setBiometricEnabled } = useTheme();
   const isWeb = useWebDialog();
   const [checking, setChecking] = useState(true);
   const [configured, setConfigured] = useState(false);
@@ -209,6 +212,48 @@ export function PasswordSheet({
     }
   };
 
+  const remove = async () => {
+    setSaving(true);
+    try {
+      const valid = await verifyPassword(userId, currentPassword);
+      if (!valid) {
+        notify({
+          variant: "error",
+          title: "Nieprawidłowe hasło",
+          category: NOTIFICATION_GROUPS.account,
+          message: "Obecne hasło nie jest poprawne. Spróbuj ponownie.",
+        });
+        return;
+      }
+
+      const hadBiometrics = biometricEnabled;
+      await clearPassword(userId);
+      if (hadBiometrics) {
+        await setBiometricEnabled(false);
+      }
+
+      notify({
+        variant: "success",
+        title: "Hasło usunięte",
+        category: NOTIFICATION_GROUPS.account,
+        message: hadBiometrics
+          ? "Usunięto hasło i wyłączono logowanie biometryczne."
+          : "Od teraz logowanie na to konto nie wymaga hasła.",
+      });
+      onRemoved?.();
+      onClose();
+    } catch {
+      notify({
+        variant: "error",
+        title: "Nie udało się usunąć hasła",
+        category: NOTIFICATION_GROUPS.account,
+        message: "Spróbuj ponownie za chwilę.",
+      });
+    } finally {
+      setSaving(false);
+    }
+  };
+
   return (
     <SettingsSheet
       title={configured ? "Zmiana hasła" : "Ustaw hasło"}
@@ -222,26 +267,26 @@ export function PasswordSheet({
         </View>
       ) : (
         <>
-          <View
-            style={[
-              styles.infoBox,
-              {
-                backgroundColor: colors.accentGlass,
-                borderColor: colors.borderGlass,
-              },
-            ]}
-          >
-            <Ionicons
-              name="shield-checkmark-outline"
-              size={20}
-              color={colors.accent}
-            />
-            <Text style={[styles.infoText, { color: colors.text }]}>
-              {configured
-                ? "Aby ustawić nowe hasło, potwierdź najpierw obecne."
-                : "Hasło zabezpieczy dostęp do Twojego konta i ustawień."}
-            </Text>
-          </View>
+          {!configured ? (
+            <View
+              style={[
+                styles.infoBox,
+                {
+                  backgroundColor: colors.accentGlass,
+                  borderColor: colors.borderGlass,
+                },
+              ]}
+            >
+              <Ionicons
+                name="shield-checkmark-outline"
+                size={20}
+                color={colors.accent}
+              />
+              <Text style={[styles.infoText, { color: colors.text }]}>
+                Hasło zabezpieczy dostęp do Twojego konta i ustawień.
+              </Text>
+            </View>
+          ) : null}
 
           {configured ? (
             <PasswordField
@@ -295,6 +340,36 @@ export function PasswordSheet({
               </>
             )}
           </Pressable>
+
+          {configured ? (
+            <Pressable
+              onPress={remove}
+              disabled={saving}
+              style={({ pressed }) => [
+                styles.removeButton,
+                isWeb && webDialogStyles.submit,
+                {
+                  borderColor: colors.negative,
+                  opacity: saving ? 0.6 : pressed ? 0.75 : 1,
+                },
+              ]}
+            >
+              <Ionicons
+                name="trash-outline"
+                size={isWeb ? 16 : 18}
+                color={colors.negative}
+              />
+              <Text
+                style={[
+                  styles.removeText,
+                  isWeb && webDialogStyles.submitText,
+                  { color: colors.negative },
+                ]}
+              >
+                Usuń hasło
+              </Text>
+            </Pressable>
+          ) : null}
         </>
       )}
     </SettingsSheet>
@@ -341,4 +416,15 @@ const styles = StyleSheet.create({
     marginTop: 8,
   },
   saveText: { color: "#ffffff", fontSize: 14, fontWeight: "800" },
+  removeButton: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    height: 46,
+    borderRadius: 14,
+    borderWidth: 1,
+    marginTop: 10,
+  },
+  removeText: { fontSize: 14, fontWeight: "700" },
 });

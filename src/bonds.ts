@@ -431,12 +431,35 @@ export function getBondRateLabel(bond: TreasuryBond): string {
   return `${formatBondDecimal(bond.ratePercent)}% w pierwszym okresie, następnie inflacja + ${formatBondDecimal(bond.marginPercent ?? 0)}%`;
 }
 
+/**
+ * Wybiera polską formę liczebnika: 1 → `one`, 2–4 (bez 12–14) → `few`, reszta → `many`.
+ */
+function polishPlural(
+  count: number,
+  one: string,
+  few: string,
+  many: string,
+): string {
+  if (count === 1) return one;
+  const lastDigit = count % 10;
+  const lastTwoDigits = count % 100;
+  if (
+    lastDigit >= 2 &&
+    lastDigit <= 4 &&
+    (lastTwoDigits < 12 || lastTwoDigits > 14)
+  ) {
+    return few;
+  }
+  return many;
+}
+
 export function getBondMaturityLabel(bond: TreasuryBond): string {
   if (bond.maturityMonths % 12 === 0) {
     const years = bond.maturityMonths / 12;
-    return years === 1 ? "1 rok" : `${years} lata`;
+    return `${years} ${polishPlural(years, "rok", "lata", "lat")}`;
   }
-  return `${bond.maturityMonths} miesiące`;
+  const months = bond.maturityMonths;
+  return `${months} ${polishPlural(months, "miesiąc", "miesiące", "miesięcy")}`;
 }
 
 export function getBondEarlyRedemptionFeeLabel(bond: TreasuryBond): string {

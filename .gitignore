@@ -48,3 +48,6 @@ example
 
 # TypeDoc (generowana dokumentacja: npm run docs)
 /docs
+
+# Raport pokrycia testów (npm run test:coverage)
+/coverage

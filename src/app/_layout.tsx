@@ -2,7 +2,7 @@
  * Główny układ aplikacji (Expo Router): dostawcy kontekstów i stos ekranów.
  *
  * Kolejność dostawców (od zewnątrz): `GestureHandlerRootView` → `ThemeProvider`
- * → `WatchlistProvider` → `SavedArticlesProvider` → `InteractionLockProvider`
+ * → `PortfolioProvider` → `SavedArticlesProvider` → `InteractionLockProvider`
  * → `NavigationVisibilityProvider` → `NotificationProvider`. Import
  * `webIsolation` wymusza izolację strony na webie (wymaganą przez `expo-sqlite`).
  *
@@ -11,18 +11,18 @@
 
 import { Stack } from "expo-router";
 import { StatusBar } from "expo-status-bar";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { preloadMarketData } from "../api/marketService";
 import { LoadingScreen } from "../components/LoadingScreen";
+import OfflineFeedbackComponent from "../components/OfflineFeedbackComponent";
 import { LoginScreen } from "../components/settings/LoginScreen";
 import { InteractionLockProvider } from "../interactionLock";
 import { NavigationVisibilityProvider } from "../navigationVisibility";
 import { NotificationProvider } from "../notifications";
 import { SavedArticlesProvider } from "../savedArticles";
 import { ThemeProvider, useTheme } from "../theme";
-import { WatchlistProvider } from "../watchlist";
 import { WebGlobalStyles } from "../WebGlobalStyles";
 import { PortfolioProvider } from "../portfolio/PortfolioProvider";
 import "../webIsolation";
@@ -38,7 +38,9 @@ import "../webIsolation";
 function AppStack() {
   const {
     mode,
+    colors,
     loggedIn,
+    authReady,
     fontSizePreference,
     activeAccount,
     accountLoadingPromises,
@@ -46,11 +48,29 @@ function AppStack() {
   } = useTheme();
   const [loadingPromises, setLoadingPromises] = useState<
     readonly Promise<unknown>[]
-  >(() => (loggedIn ? [preloadMarketData()] : []));
+  >([]);
+  const hasPreloadedRef = useRef(false);
+
+  useEffect(() => {
+    if (authReady && loggedIn && !hasPreloadedRef.current) {
+      hasPreloadedRef.current = true;
+      setLoadingPromises([preloadMarketData()]);
+    }
+  }, [authReady, loggedIn]);
 
   const finishLoading = useCallback(() => {
     setLoadingPromises([]);
   }, []);
+
+  if (!authReady) {
+    return (
+      <>
+        <StatusBar style={mode === "dark" ? "light" : "dark"} />
+        <WebGlobalStyles />
+        <View style={{ flex: 1, backgroundColor: colors.background }} />
+      </>
+    );
+  }
 
   return (
     <>
@@ -91,6 +111,7 @@ function AppStack() {
           />
         </View>
       )}
+      <OfflineFeedbackComponent />
     </>
   );
 }
@@ -104,17 +125,15 @@ export default function RootLayout() {
     <GestureHandlerRootView style={{ flex: 1 }}>
       <ThemeProvider>
         <PortfolioProvider>
-          <WatchlistProvider>
-            <SavedArticlesProvider>
-              <InteractionLockProvider>
-                <NavigationVisibilityProvider>
-                  <NotificationProvider>
-                    <AppStack />
-                  </NotificationProvider>
-                </NavigationVisibilityProvider>
-              </InteractionLockProvider>
-            </SavedArticlesProvider>
-          </WatchlistProvider>
+          <SavedArticlesProvider>
+            <InteractionLockProvider>
+              <NavigationVisibilityProvider>
+                <NotificationProvider>
+                  <AppStack />
+                </NotificationProvider>
+              </NavigationVisibilityProvider>
+            </InteractionLockProvider>
+          </SavedArticlesProvider>
         </PortfolioProvider>
       </ThemeProvider>
     </GestureHandlerRootView>

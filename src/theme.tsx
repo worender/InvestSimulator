@@ -26,10 +26,10 @@ import {
 } from "react";
 import {
   getActiveAccountId,
-  getLoggedIn,
   setActiveAccountId,
   setLoggedIn,
 } from "./database/activeAccount";
+import { hasPassword } from "./database/passwords";
 import {
   addCustomAccentColor,
   createUserProfile,
@@ -314,6 +314,7 @@ type ThemeContextValue = {
   setBiometricEnabled: (enabled: boolean) => Promise<void>;
   /** Czy użytkownik jest zalogowany (do czasu wczytania stanu — `true`). */
   loggedIn: boolean;
+  authReady: boolean;
   /** Oznacza użytkownika jako zalogowanego (zapamiętywane między uruchomieniami). */
   login: () => Promise<void>;
   /** Wylogowuje użytkownika (zapamiętywane między uruchomieniami). */
@@ -366,7 +367,8 @@ export function ThemeProvider({ children }: PropsWithChildren) {
   const [notificationCategories, setNotificationCategories] =
     useState<NotificationCategories>({ ...DEFAULT_NOTIFICATION_CATEGORIES });
   const [biometricEnabled, setBiometricEnabledState] = useState(false);
-  const [loggedIn, setLoggedInState] = useState(true);
+  const [loggedIn, setLoggedInState] = useState(false);
+  const [authReady, setAuthReady] = useState(false);
   const [rates, setRates] = useState<ExchangeRates>({ ...FALLBACK_RATES });
   const [ratesUpdatedAt, setRatesUpdatedAt] = useState<number | null>(null);
   const [ratesLoading, setRatesLoading] = useState(false);
@@ -453,20 +455,20 @@ export function ThemeProvider({ children }: PropsWithChildren) {
       try {
         const profiles = await getUserProfiles();
         const activeId = await getActiveAccountId();
-        const logged = await getLoggedIn();
         const profile =
           profiles.find((item) => item.id === activeId) ?? profiles[0] ?? null;
 
         if (!active) return;
         setAccounts(profiles);
-        setLoggedInState(logged);
         if (profile) {
           applyProfile(profile);
 
-          const settings = await getSettings(profile.id);
-          const notificationSettings = await getNotificationSettings(
-            profile.id,
-          );
+          const [passwordConfigured, settings, notificationSettings] =
+            await Promise.all([
+              hasPassword(profile.id),
+              getSettings(profile.id),
+              getNotificationSettings(profile.id),
+            ]);
           let savedCustomAccents = await getCustomAccentColors(profile.id);
 
           // Kolory wybrane przed wprowadzeniem listy własnych kolorów nie
@@ -486,13 +488,31 @@ export function ThemeProvider({ children }: PropsWithChildren) {
           }
 
           if (!active) return;
-          if (settings) applySettings(settings);
+          if (settings) {
+            if (!passwordConfigured && settings.biometric_enabled === 1) {
+              await updateSettings({
+                biometric_enabled: 0,
+                user_id: profile.id,
+              });
+              applySettings({ ...settings, biometric_enabled: 0 });
+            } else {
+              applySettings(settings);
+            }
+          }
           if (notificationSettings)
             applyNotificationSettings(notificationSettings);
           setCustomAccents(savedCustomAccents);
+
+          const initialLoggedIn = !passwordConfigured;
+          setLoggedInState(initialLoggedIn);
+          await setLoggedIn(initialLoggedIn);
+        } else {
+          setLoggedInState(false);
         }
       } catch (error) {
         console.error("Nie udało się wczytać profilu z SQLite:", error);
+      } finally {
+        if (active) setAuthReady(true);
       }
     };
 
@@ -767,10 +787,14 @@ export function ThemeProvider({ children }: PropsWithChildren) {
 
   const changeBiometricEnabled = useCallback(
     async (enabled: boolean) => {
+      const accountId = requireAccount();
+      if (enabled && !(await hasPassword(accountId))) {
+        return;
+      }
       setBiometricEnabledState(enabled);
       await updateSettings({
         biometric_enabled: enabled ? 1 : 0,
-        user_id: requireAccount(),
+        user_id: accountId,
       });
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -839,6 +863,7 @@ export function ThemeProvider({ children }: PropsWithChildren) {
       biometricEnabled,
       setBiometricEnabled: changeBiometricEnabled,
       loggedIn,
+      authReady,
       login,
       logout,
       rates,
@@ -855,6 +880,7 @@ export function ThemeProvider({ children }: PropsWithChildren) {
       addCustomAccent,
       accounts,
       activeAccount,
+      authReady,
       biometricEnabled,
       changeAccent,
       changeBiometricEnabled,
