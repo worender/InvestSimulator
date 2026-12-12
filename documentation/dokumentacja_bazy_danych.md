@@ -18,7 +18,7 @@ tworzy tabele oraz włącza kontrolę kluczy obcych. Operacje na danych wykonuje
 
 
 ## Diagram
-![alt text](database.svg)
+![alt text](<baza danych svg.svg>)
 
 ## Opis tabel
 
@@ -87,7 +87,7 @@ Tabela przechowuje dzienne migawki portfela, wykorzystywane do odtworzenia zmian
 | `snapshot_date` | `integer` | `NOT NULL` | Dzień, na który zapisano stan portfela |
 | `cash_balance` | `real` | `NOT NULL` | Saldo gotówkowe portfela w danym dniu |
 | `assets_value` | `real` | `NOT NULL` | Łączna wartość rynkowa aktywów w danym dniu |
-
+| `profit` | `real` |  | Łączny zysk aktywów w danym dniu |
 ### `transactions`
 Tabela przechowuje historię transakcji instrumentami oraz powiązane z nimi koszty i przeliczenia walutowe.
 
@@ -296,5 +296,5 @@ portfela, cache oraz usuwanie danych. Wyniki są wyświetlane jako `PASS` lub
 `FAIL`.
 
 > **Uwaga:** testy na ekranie `/database-test` usuwają i ponownie tworzą lokalną
-> bazę danych. Należy uruchamiać je wyłącznie w środowisku odizolowanym środowisku testowym, ponieważ
+> bazę danych. Należy uruchamiać je wyłącznie w odizolowanym środowisku testowym, ponieważ
 > mogą skasować zapisane dane użytkownika.
