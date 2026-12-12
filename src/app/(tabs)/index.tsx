@@ -52,7 +52,8 @@ import { addCounterToFavoriteAsset } from "@/database/database";
  * Ekran „Start”.
  *
  * Sekcje: „Portfel” (`PortfolioOverviewCard`), „Obserwowane”, „Zapisane artykuły”
- * i „Warte uwagi” (`TrendCards`). W nagłówku: menu konta (`AccountMenu`)
+ * i „Warte uwagi” (`TrendCards`); puste „Obserwowane” i „Zapisane artykuły” są
+ * ukrywane. W nagłówku: menu konta (`AccountMenu`)
  * i wyszukiwarka instrumentów (od 2 znaków, 300 ms po ostatnim znaku) — podczas
  * wyszukiwania wyniki zastępują sekcje. Wybór wyniku zwiększa licznik odwiedzin
  * aktywa (`addCounterToFavoriteAsset`) i otwiera `InstrumentCard`,
@@ -357,13 +358,9 @@ export default function Index() {
                 />
               </Section>
 
-              <Section label="Obserwowane">
-                <WatchedInstrumentsSection />
-              </Section>
+              <WatchedInstrumentsSection />
 
-              <Section label="Zapisane artykuły">
-                <SavedArticlesSection />
-              </Section>
+              <SavedArticlesSection />
 
               <Section label="Warte uwagi">
                 <TrendCards />

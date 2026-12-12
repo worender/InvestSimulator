@@ -81,12 +81,22 @@ export function validateWalletName(value: string): string {
 }
 
 /**
+ * Maksymalna długość zakodowanego zdjęcia profilowego (`data:image/...;base64,...`).
+ * Około 5 MB tekstu base64 (~3,7 MB pliku binarnego).
+ */
+const MAX_DATA_AVATAR_LENGTH = 5_000_000;
+
+/** Dozwolone typy MIME dla zdjęć zapisanych jako `data:` URI (np. na webie). */
+const SAFE_DATA_IMAGE_PATTERN =
+  /^data:image\/(?:png|jpeg|jpg|webp|gif|heic|heif);base64,[A-Za-z0-9+/=]+$/i;
+
+/**
  * Sprawdza adres zdjęcia profilowego.
  *
- * Adres musi mieć 1–500 znaków, nie może zawierać znaków `<`, `>`, `"`, `'`
- * ani grawisu (ochrona przed wstrzyknięciem HTML) i musi być
- * poprawnym URL z protokołem `http:`, `https:`, `file:` lub `content:`
- * (`content:` to zdjęcia z galerii Androida).
+ * Adres musi mieć 1–500 znaków (lub do 5 MB dla bezpiecznych obrazów `data:image/...;base64,...`),
+ * nie może zawierać znaków `<`, `>`, `"`, `'` ani grawisu (ochrona przed wstrzyknięciem HTML)
+ * i musi być poprawnym URL z protokołem `http:`, `https:`, `file:`, `content:`, `blob:`
+ * lub bezpiecznym obrazem `data:image/...;base64,...`.
  *
  * @param value Adres zdjęcia.
  * @returns Przycięty adres.
@@ -94,13 +104,28 @@ export function validateWalletName(value: string): string {
  */
 export function validateAvatarUrl(value: string): string {
   const avatarUrl = value.trim();
-  const allowedProtocols = ["http:", "https:", "file:", "content:"];
 
-  if (avatarUrl.length === 0 || avatarUrl.length > 500) {
+  if (avatarUrl.length === 0) {
     throw new Error("Nieprawidłowy URL avatara");
   }
 
   if (/[<>"'`]/.test(avatarUrl)) {
+    throw new Error("Nieprawidłowy URL avatara");
+  }
+
+  if (avatarUrl.startsWith("data:")) {
+    if (
+      avatarUrl.length > MAX_DATA_AVATAR_LENGTH ||
+      !SAFE_DATA_IMAGE_PATTERN.test(avatarUrl)
+    ) {
+      throw new Error("Nieobsługiwany typ adresu zdjęcia");
+    }
+    return avatarUrl;
+  }
+
+  const allowedProtocols = ["http:", "https:", "file:", "content:", "blob:"];
+
+  if (avatarUrl.length > 500) {
     throw new Error("Nieprawidłowy URL avatara");
   }
 
