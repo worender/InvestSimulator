@@ -7,6 +7,7 @@
 import { useEffect, useState } from "react";
 import { Animated, StyleSheet, View } from "react-native";
 import Svg, { Circle, Path } from "react-native-svg";
+import { useTheme } from "../theme";
 
 /**
  * Właściwości komponentu {@link LoadingScreen}.
@@ -58,6 +59,7 @@ export function LoadingScreen({
   timeoutMs = 60_000,
   finishDurationMs = 400,
 }: LoadingScreenProps) {
+  const { colors } = useTheme();
   const [progress] = useState(() => new Animated.Value(0));
 
   useEffect(() => {
@@ -134,12 +136,12 @@ export function LoadingScreen({
   const chartPath = "M12 100 L72 72 L130 88 L188 42 L248 64";
 
   return (
-    <View style={styles.container}>
+    <View style={[styles.container, { backgroundColor: colors.background }]}>
       <Svg width={260} height={130}>
         <Path
           d={chartPath}
           fill="none"
-          stroke="#59636f"
+          stroke={colors.border}
           strokeWidth={4}
           strokeLinecap="round"
           strokeLinejoin="round"
@@ -148,7 +150,7 @@ export function LoadingScreen({
         <AnimatedPath
           d={chartPath}
           fill="none"
-          stroke="#58a6ff"
+          stroke={colors.accent}
           strokeWidth={4}
           strokeLinecap="round"
           strokeLinejoin="round"
@@ -164,7 +166,7 @@ export function LoadingScreen({
           cx={dotX}
           cy={dotY}
           r={9}
-          fill="#58a6ff"
+          fill={colors.accent}
           opacity={glowOpacity}
         />
 
@@ -172,7 +174,7 @@ export function LoadingScreen({
           cx={dotX}
           cy={dotY}
           r={5}
-          fill="#58a6ff"
+          fill={colors.accent}
           opacity={innerGlowOpacity}
         />
 
@@ -180,7 +182,7 @@ export function LoadingScreen({
           cx={dotX}
           cy={dotY}
           r={2}
-          fill="#58a6ff"
+          fill={colors.accent}
           opacity={opacity}
         />
       </Svg>
@@ -193,6 +195,5 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: "#0d1117",
   },
 });
