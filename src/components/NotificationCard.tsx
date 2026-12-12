@@ -21,6 +21,8 @@ import Reanimated, {
 } from 'react-native-reanimated';
 import type { AppNotification, NotificationVariant } from '../notificationBus';
 import { useTheme } from '../theme';
+import { PANEL_HEADER_HEIGHT } from './PanelHeader';
+import { useWebDialog, WEB_DIALOG, WebDialogCloseButton, webDialogShadow } from './web/webDialogBase';
 
 /**
  * Właściwości {@link NotificationCard}.
@@ -75,7 +77,10 @@ export function NotificationCard({
   duration,
   alreadyShown = false,
 }: NotificationCardProps) {
-  const { colors } = useTheme();
+  const { colors, mode } = useTheme();
+  // Na szerokim ekranie w przeglądarce: okienko w prawym górnym rogu,
+  // wjeżdżające z prawej, zamykane „×” (bez gestu przeciągania).
+  const isWeb = useWebDialog();
   const [paused, setPaused] = useState(false);
 
   const translateY = useSharedValue(alreadyShown ? 0 : -EXIT_DISTANCE);
@@ -135,6 +140,7 @@ export function NotificationCard({
   const createGesture = useCallback(
     () =>
       Gesture.Pan()
+        .enabled(!isWeb)
         .activeOffsetY([-12, 12])
         .onStart(() => {
           cancelAnimation(translateY);
@@ -175,7 +181,7 @@ export function NotificationCard({
           opacity.value = withTiming(1, { duration: 140 });
           runOnJS(setPaused)(false);
         }),
-    [finishDismiss, isClosing, opacity, translateY],
+    [finishDismiss, isClosing, isWeb, opacity, translateY],
   );
 
   const gesture = useMemo(
@@ -184,8 +190,11 @@ export function NotificationCard({
     [createGesture],
   );
 
+  // Ta sama wartość animacji przesuwa kartę w górę (telefon) albo w prawo (web).
   const animatedStyle = useAnimatedStyle(() => ({
-    transform: [{ translateY: translateY.value }],
+    transform: isWeb
+      ? [{ translateX: -translateY.value }]
+      : [{ translateY: translateY.value }],
     opacity: opacity.value,
   }));
 
@@ -194,29 +203,55 @@ export function NotificationCard({
       <Reanimated.View
         accessibilityRole="alert"
         accessibilityLiveRegion="polite"
+        onPointerEnter={isWeb ? () => setPaused(true) : undefined}
+        onPointerLeave={isWeb ? () => setPaused(false) : undefined}
         style={[
           styles.card,
           {
             backgroundColor: colors.surface,
             borderColor: colors.borderGlass,
           },
+          isWeb && [
+            styles.cardWeb,
+            { backgroundColor: colors.background, borderColor: colors.border },
+            webDialogShadow(mode),
+          ],
           animatedStyle,
         ]}
       >
-        <View style={[styles.iconWrap, { backgroundColor: `${variantColor}1f` }]}>
-          <Ionicons name={VARIANT_ICONS[notification.variant]} size={20} color={variantColor} />
+        <View
+          style={[
+            styles.iconWrap,
+            { backgroundColor: `${variantColor}1f` },
+            isWeb && styles.iconWrapWeb,
+          ]}
+        >
+          <Ionicons
+            name={VARIANT_ICONS[notification.variant]}
+            size={isWeb ? 18 : 20}
+            color={variantColor}
+          />
         </View>
 
         <View style={styles.copy}>
-          <Text numberOfLines={2} style={[styles.title, { color: colors.text }]}>
+          <Text
+            numberOfLines={2}
+            style={[styles.title, { color: colors.text }, isWeb && styles.titleWeb]}
+          >
             {notification.title}
           </Text>
           {notification.message ? (
-            <Text numberOfLines={3} style={[styles.message, { color: colors.textMuted }]}>
+            <Text
+              numberOfLines={3}
+              style={[styles.message, { color: colors.textMuted }, isWeb && styles.messageWeb]}
+            >
               {notification.message}
             </Text>
           ) : null}
         </View>
+        {isWeb ? (
+          <WebDialogCloseButton onPress={closeUp} label="Zamknij powiadomienie" />
+        ) : null}
       </Reanimated.View>
     </GestureDetector>
   );
@@ -233,6 +268,32 @@ const styles = StyleSheet.create({
     paddingVertical: 14,
     paddingHorizontal: 14,
     elevation: 10,
+  },
+  cardWeb: {
+    // Pod paskiem nagłówka, przy prawej krawędzi.
+    width: 360,
+    alignSelf: 'flex-end',
+    marginTop: PANEL_HEADER_HEIGHT,
+    borderRadius: WEB_DIALOG.radius,
+    paddingVertical: 12,
+    paddingLeft: 14,
+    paddingRight: 8,
+    alignItems: 'flex-start',
+    elevation: 0,
+  },
+  iconWrapWeb: {
+    width: 20,
+    height: 20,
+    marginTop: 1,
+    backgroundColor: 'transparent',
+  },
+  titleWeb: {
+    fontWeight: '600',
+    letterSpacing: 0,
+  },
+  messageWeb: {
+    fontSize: 13,
+    lineHeight: 18,
   },
   iconWrap: {
     width: 34,

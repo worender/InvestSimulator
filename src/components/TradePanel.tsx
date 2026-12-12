@@ -63,6 +63,13 @@ import {
   resolveNextMarketOpen,
 } from "../trading/marketHours";
 import { useLayoutMode } from "../useLayoutMode";
+import { useWebDialog } from "./web/WebDialog";
+import {
+  useWebDialogBackdropColor,
+  useWebDialogCardColors,
+  useWebSecondaryButtonColors,
+  webDialogStyles,
+} from "./web/webDialogStyles";
 
 interface TradePanelProps {
   instrument: TradeInstrument;
@@ -89,6 +96,10 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
   const { colors, mode, rates } = useTheme();
   const display = useDisplayCurrency();
   const sideBySide = useLayoutMode().isDesktop;
+  const isWeb = useWebDialog();
+  const webCard = useWebDialogCardColors();
+  const webBackdrop = useWebDialogBackdropColor();
+  const webSecondary = useWebSecondaryButtonColors();
   const { activePortfolio, reload } = usePortfolios();
 
   const isCrypto = instrument.pillarKey === "crypto";
@@ -954,10 +965,15 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
                   ? "rgba(13, 17, 23, 0.82)"
                   : "rgba(31, 35, 40, 0.58)",
             },
+            isWeb && [webDialogStyles.backdrop, webBackdrop],
           ]}
         >
           <Pressable
-            style={StyleSheet.absoluteFill}
+            style={[
+              StyleSheet.absoluteFill,
+              isWeb && webDialogStyles.backdropPress,
+            ]}
+            tabIndex={isWeb ? -1 : undefined}
             onPress={() => setTradeModal(null)}
             disabled={busy}
             accessibilityLabel="Zamknij okno zlecenia"
@@ -968,11 +984,15 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
               {
                 backgroundColor: colors.surface,
               },
+              isWeb && [webDialogStyles.card, webCard],
             ]}
           >
             <ScrollView
               style={styles.modalScroll}
-              contentContainerStyle={styles.modalScrollContent}
+              contentContainerStyle={[
+                styles.modalScrollContent,
+                isWeb && styles.modalScrollContentWeb,
+              ]}
               showsVerticalScrollIndicator={false}
             >
               {tradeModal === "missing-pillar" ? (
@@ -980,6 +1000,7 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
                   <View
                     style={[
                       styles.modalIcon,
+                      isWeb && webDialogStyles.hidden,
                       { backgroundColor: pillar.color + "22" },
                     ]}
                   >
@@ -989,34 +1010,63 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
                       color={pillar.color}
                     />
                   </View>
-                  <Text style={[styles.modalTitle, { color: colors.text }]}>
+                  <Text
+                    style={[
+                      styles.modalTitle,
+                      { color: colors.text },
+                      isWeb && webDialogStyles.title,
+                    ]}
+                  >
                     Brak filaru {pillar.title}
                   </Text>
-                  <Text style={[styles.modalText, { color: colors.textMuted }]}>
+                  <Text
+                    style={[
+                      styles.modalText,
+                      { color: colors.textMuted },
+                      isWeb && webDialogStyles.text,
+                    ]}
+                  >
                     Instrument {instrument.symbol} trafia automatycznie do
                     filaru {pillar.title}, którego nie ma jeszcze w portfelu{" "}
                     {activePortfolio?.name ?? ""}.
                   </Text>
-                  <Text style={[styles.modalText, { color: colors.textMuted }]}>
+                  <Text
+                    style={[
+                      styles.modalText,
+                      { color: colors.textMuted },
+                      isWeb && webDialogStyles.text,
+                    ]}
+                  >
                     Czy chcesz dodać ten filar i kontynuować zakup?
                   </Text>
-                  <View style={styles.modalActions}>
+                  <View
+                    style={[
+                      styles.modalActions,
+                      isWeb && webDialogStyles.actions,
+                    ]}
+                  >
                     <Pressable
                       onPress={() => setTradeModal(null)}
                       disabled={busy}
                       style={[
                         styles.modalAction,
+                        isWeb && webDialogStyles.button,
                         {
                           backgroundColor: "transparent",
                           borderColor: colors.textMuted + "55",
                           borderWidth: StyleSheet.hairlineWidth,
                         },
+                        isWeb && webSecondary,
                       ]}
                     >
                       <Text
                         style={[
                           styles.modalActionText,
                           { color: colors.textMuted },
+                          isWeb && [
+                            webDialogStyles.buttonText,
+                            { color: colors.text },
+                          ],
                         ]}
                       >
                         Anuluj
@@ -1027,13 +1077,19 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
                       disabled={busy}
                       style={[
                         styles.modalAction,
+                        isWeb && webDialogStyles.button,
                         { backgroundColor: colors.accent },
                       ]}
                     >
                       {busy ? (
                         <ActivityIndicator color="#ffffff" />
                       ) : (
-                        <Text style={styles.modalActionTextWhite}>
+                        <Text
+                          style={[
+                            styles.modalActionTextWhite,
+                            isWeb && webDialogStyles.buttonText,
+                          ]}
+                        >
                           Dodaj i kontynuuj
                         </Text>
                       )}
@@ -1045,6 +1101,7 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
                   <View
                     style={[
                       styles.modalIcon,
+                      isWeb && webDialogStyles.hidden,
                       {
                         backgroundColor:
                           orderDraft?.type === "BUY"
@@ -1067,7 +1124,13 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
                       }
                     />
                   </View>
-                  <Text style={[styles.modalTitle, { color: colors.text }]}>
+                  <Text
+                    style={[
+                      styles.modalTitle,
+                      { color: colors.text },
+                      isWeb && webDialogStyles.title,
+                    ]}
+                  >
                     Zlecenie{" "}
                     {orderDraft?.type === "BUY" ? "kupna" : "sprzedaży"}
                   </Text>
@@ -1517,23 +1580,34 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
                     </View>
                   )}
 
-                  <View style={styles.modalActions}>
+                  <View
+                    style={[
+                      styles.modalActions,
+                      isWeb && webDialogStyles.actions,
+                    ]}
+                  >
                     <Pressable
                       onPress={() => setTradeModal(null)}
                       disabled={busy}
                       style={[
                         styles.modalAction,
+                        isWeb && webDialogStyles.button,
                         {
                           backgroundColor: "transparent",
                           borderColor: colors.textMuted + "55",
                           borderWidth: StyleSheet.hairlineWidth,
                         },
+                        isWeb && webSecondary,
                       ]}
                     >
                       <Text
                         style={[
                           styles.modalActionText,
                           { color: colors.textMuted },
+                          isWeb && [
+                            webDialogStyles.buttonText,
+                            { color: colors.text },
+                          ],
                         ]}
                       >
                         Odrzuć
@@ -1544,6 +1618,7 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
                       disabled={busy}
                       style={[
                         styles.modalAction,
+                        isWeb && webDialogStyles.button,
                         {
                           backgroundColor:
                             orderDraft?.type === "BUY"
@@ -1555,7 +1630,12 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
                       {busy ? (
                         <ActivityIndicator color="#ffffff" />
                       ) : (
-                        <Text style={styles.modalActionTextWhite}>
+                        <Text
+                          style={[
+                            styles.modalActionTextWhite,
+                            isWeb && webDialogStyles.buttonText,
+                          ]}
+                        >
                           Złóż zlecenie
                         </Text>
                       )}
@@ -1805,6 +1885,9 @@ const styles = StyleSheet.create({
   },
   modalScrollContent: {
     alignItems: "center",
+  },
+  modalScrollContentWeb: {
+    alignItems: "stretch",
   },
   modalIcon: {
     width: 58,

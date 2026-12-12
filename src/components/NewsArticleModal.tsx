@@ -40,6 +40,7 @@ import { useLockScreenWhileActive } from "../interactionLock";
 import { NOTIFICATION_GROUPS, notify } from "../notificationBus";
 import { NotificationHost } from "../notifications";
 import { useTheme } from "../theme";
+import { useWebDialog, WebDialog, WebDialogIconButton } from "./web/WebDialog";
 
 /** Artykuł, który można otworzyć w modalu: news z Yahoo Finance albo artykuł edukacyjny. */
 export type ReadableArticle = YahooNewsItem | EducationalArticle;
@@ -148,6 +149,7 @@ export function NewsArticleModal({
   useLockScreenWhileActive(true);
 
   const isSaved = saved;
+  const isWebDialog = useWebDialog();
   const { height: windowHeight } = useWindowDimensions();
   const translateY = useSharedValue(windowHeight);
   const dragStart = useSharedValue(0);
@@ -314,6 +316,167 @@ export function NewsArticleModal({
     }
   };
 
+  const articleBody = (
+    <>
+      <View style={styles.metaRow}>
+        <Text style={[styles.eyebrow, { color: colors.accent }]}>
+          {eyebrowLabel.toUpperCase()}
+        </Text>
+        <View style={[styles.languageBadge, { borderColor: colors.accent }]}>
+          <Text style={[styles.languageText, { color: colors.accent }]}>
+            {article.language.toUpperCase()}
+          </Text>
+        </View>
+      </View>
+
+      <Text style={[styles.articleTitle, { color: colors.text }]}>
+        {article.title}
+      </Text>
+
+      <Text style={[styles.byline, { color: colors.textMuted }]}>
+        {metaLine}
+      </Text>
+
+      <View style={[styles.divider, { backgroundColor: colors.borderGlass }]} />
+
+      {paragraphs.length > 0 ? (
+        paragraphs.map((paragraph, index) => {
+          const key = `${article.id}-paragraph-${index}`;
+
+          if (paragraph.startsWith("## ")) {
+            return (
+              <Text
+                key={key}
+                accessibilityRole="header"
+                style={[styles.subheading, { color: colors.text }]}
+              >
+                {paragraph.slice(3)}
+              </Text>
+            );
+          }
+
+          if (paragraph.startsWith("• ")) {
+            return (
+              <View key={key} style={styles.bulletRow}>
+                <Text style={[styles.bullet, { color: colors.accent }]}>•</Text>
+                <Text
+                  style={[
+                    styles.paragraph,
+                    styles.bulletText,
+                    { color: colors.text },
+                  ]}
+                >
+                  {paragraph.slice(2)}
+                </Text>
+              </View>
+            );
+          }
+
+          return (
+            <Text key={key} style={[styles.paragraph, { color: colors.text }]}>
+              {paragraph}
+            </Text>
+          );
+        })
+      ) : (
+        <Text style={[styles.paragraph, { color: colors.textMuted }]}>
+          Ten materiał nie zawiera jeszcze pełnej treści. Wróć do niego później.
+        </Text>
+      )}
+
+      {sources.length > 0 && (
+        <View style={[styles.sources, { borderTopColor: colors.borderGlass }]}>
+          <Text
+            accessibilityRole="header"
+            style={[styles.sourcesTitle, { color: colors.accent }]}
+          >
+            ŹRÓDŁA I LITERATURA
+          </Text>
+          {sources.map((source, index) => {
+            const { url } = source;
+            const label = (
+              <Text style={[styles.sourceText, { color: colors.textMuted }]}>
+                <Text style={{ color: colors.text }}>{source.author}</Text>
+                {`, „${source.title}”, ${source.publisher}, ${source.year}`}
+                {url ? (
+                  <Text style={{ color: colors.accent }}>
+                    {"  "}
+                    <Ionicons name="open-outline" size={12} />
+                  </Text>
+                ) : null}
+              </Text>
+            );
+
+            return url ? (
+              <Pressable
+                key={`${article.id}-source-${index}`}
+                onPress={() => openLink(url)}
+                accessibilityRole="link"
+                accessibilityLabel={`Otwórz źródło: ${source.title}`}
+                style={({ pressed }) => [
+                  styles.sourceRow,
+                  { opacity: pressed ? 0.6 : 1 },
+                ]}
+              >
+                {label}
+              </Pressable>
+            ) : (
+              <View
+                key={`${article.id}-source-${index}`}
+                style={styles.sourceRow}
+              >
+                {label}
+              </View>
+            );
+          })}
+        </View>
+      )}
+
+      <Text style={[styles.footerNote, { color: colors.textMuted }]}>
+        {newsArticle
+          ? "Źródło: Yahoo Finance · materiał edukacyjny"
+          : "Materiał edukacyjny przygotowany przez twórców InvestSimulator"}
+      </Text>
+    </>
+  );
+
+  if (isWebDialog) {
+    return (
+      <WebDialog
+        title={headerTitle}
+        subtitle={`${topicLabel} · ${languageLabel}`}
+        onClose={onClose}
+        size="lg"
+        fullHeight
+        contentPaddingX={32}
+        contentPaddingBottom={32}
+        closeLabel="Zamknij artykuł"
+        headerActions={
+          <>
+            {onToggleSaved && (
+              <WebDialogIconButton
+                icon={isSaved ? "bookmark" : "bookmark-outline"}
+                label={isSaved ? "Usuń z zapisanych" : "Zapisz artykuł"}
+                active={isSaved}
+                onPress={() => onToggleSaved(article)}
+              />
+            )}
+            {newsArticle && (
+              <WebDialogIconButton
+                icon="open-outline"
+                label="Otwórz pełny artykuł w Yahoo Finance"
+                role="link"
+                onPress={openFullArticle}
+              />
+            )}
+          </>
+        }
+      >
+        {articleBody}
+      </WebDialog>
+    );
+  }
+
   return (
     <Modal
       visible
@@ -436,147 +599,7 @@ export function NewsArticleModal({
               ]}
               showsVerticalScrollIndicator={false}
             >
-              <View style={styles.metaRow}>
-                <Text style={[styles.eyebrow, { color: colors.accent }]}>
-                  {eyebrowLabel.toUpperCase()}
-                </Text>
-                <View
-                  style={[styles.languageBadge, { borderColor: colors.accent }]}
-                >
-                  <Text style={[styles.languageText, { color: colors.accent }]}>
-                    {article.language.toUpperCase()}
-                  </Text>
-                </View>
-              </View>
-
-              <Text style={[styles.articleTitle, { color: colors.text }]}>
-                {article.title}
-              </Text>
-
-              <Text style={[styles.byline, { color: colors.textMuted }]}>
-                {metaLine}
-              </Text>
-
-              <View
-                style={[
-                  styles.divider,
-                  { backgroundColor: colors.borderGlass },
-                ]}
-              />
-
-              {paragraphs.length > 0 ? (
-                paragraphs.map((paragraph, index) => {
-                  const key = `${article.id}-paragraph-${index}`;
-
-                  if (paragraph.startsWith("## ")) {
-                    return (
-                      <Text
-                        key={key}
-                        accessibilityRole="header"
-                        style={[styles.subheading, { color: colors.text }]}
-                      >
-                        {paragraph.slice(3)}
-                      </Text>
-                    );
-                  }
-
-                  if (paragraph.startsWith("• ")) {
-                    return (
-                      <View key={key} style={styles.bulletRow}>
-                        <Text style={[styles.bullet, { color: colors.accent }]}>
-                          •
-                        </Text>
-                        <Text
-                          style={[
-                            styles.paragraph,
-                            styles.bulletText,
-                            { color: colors.text },
-                          ]}
-                        >
-                          {paragraph.slice(2)}
-                        </Text>
-                      </View>
-                    );
-                  }
-
-                  return (
-                    <Text
-                      key={key}
-                      style={[styles.paragraph, { color: colors.text }]}
-                    >
-                      {paragraph}
-                    </Text>
-                  );
-                })
-              ) : (
-                <Text style={[styles.paragraph, { color: colors.textMuted }]}>
-                  Ten materiał nie zawiera jeszcze pełnej treści. Wróć do niego
-                  później.
-                </Text>
-              )}
-
-              {sources.length > 0 && (
-                <View
-                  style={[
-                    styles.sources,
-                    { borderTopColor: colors.borderGlass },
-                  ]}
-                >
-                  <Text
-                    accessibilityRole="header"
-                    style={[styles.sourcesTitle, { color: colors.accent }]}
-                  >
-                    ŹRÓDŁA I LITERATURA
-                  </Text>
-                  {sources.map((source, index) => {
-                    const { url } = source;
-                    const label = (
-                      <Text
-                        style={[styles.sourceText, { color: colors.textMuted }]}
-                      >
-                        <Text style={{ color: colors.text }}>
-                          {source.author}
-                        </Text>
-                        {`, „${source.title}”, ${source.publisher}, ${source.year}`}
-                        {url ? (
-                          <Text style={{ color: colors.accent }}>
-                            {"  "}
-                            <Ionicons name="open-outline" size={12} />
-                          </Text>
-                        ) : null}
-                      </Text>
-                    );
-
-                    return url ? (
-                      <Pressable
-                        key={`${article.id}-source-${index}`}
-                        onPress={() => openLink(url)}
-                        accessibilityRole="link"
-                        accessibilityLabel={`Otwórz źródło: ${source.title}`}
-                        style={({ pressed }) => [
-                          styles.sourceRow,
-                          { opacity: pressed ? 0.6 : 1 },
-                        ]}
-                      >
-                        {label}
-                      </Pressable>
-                    ) : (
-                      <View
-                        key={`${article.id}-source-${index}`}
-                        style={styles.sourceRow}
-                      >
-                        {label}
-                      </View>
-                    );
-                  })}
-                </View>
-              )}
-
-              <Text style={[styles.footerNote, { color: colors.textMuted }]}>
-                {newsArticle
-                  ? "Źródło: Yahoo Finance · materiał edukacyjny"
-                  : "Materiał edukacyjny przygotowany przez twórców InvestSimulator"}
-              </Text>
+              {articleBody}
             </ScrollView>
           </Reanimated.View>
         </View>

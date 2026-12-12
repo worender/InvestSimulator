@@ -31,6 +31,12 @@ import { useLockScreenWhileActive } from "../interactionLock";
 import { NotificationHost } from "../notifications";
 import { useTheme } from "../theme";
 import {
+  useWebDialog,
+  WEB_DIALOG,
+  WEB_DIALOG_WIDTHS,
+  WebDialog,
+} from "./web/WebDialog";
+import {
   ChartCrosshair,
   renderCandleLine,
   renderCandleRect,
@@ -121,6 +127,8 @@ function formatCandleDate(timestamp: number, interval: ChartInterval) {
 
 /** Szerokość (px) osi cen po prawej stronie wykresu. */
 const AXIS_WIDTH = 54;
+/** Poziomy odstęp treści okna wykresu na webie (px). */
+const WEB_CHART_PADDING_X = 24;
 /** Poziome linie siatki jako ułamek wysokości (od góry). */
 const GRID_STEPS = [1, 0.75, 0.5, 0.25, 0];
 /** Pionowe linie siatki jako ułamek szerokości. */
@@ -180,6 +188,7 @@ export function ChartFullscreenModal({
   const { bottom } = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
   const isDark = mode === "dark";
+  const isWebDialog = useWebDialog();
   const unit = display.displaySymbol(currency);
 
   // Blokuje gesty ekranu pod modalem
@@ -383,8 +392,15 @@ export function ChartFullscreenModal({
     return { min, max };
   }, [candles]);
 
-  const chartHeight = Math.min(Math.max(height * 0.32, 200), 320);
-  const chartWidth = Math.max(width - 32 - AXIS_WIDTH, 160);
+  // Na webie wykres wypełnia szerokość okna dialogowego, a nie całego ekranu.
+  const containerWidth = isWebDialog
+    ? Math.min(WEB_DIALOG_WIDTHS.xl, width - WEB_DIALOG.viewportMargin * 2) -
+      WEB_CHART_PADDING_X * 2
+    : width - 32;
+  const chartHeight = isWebDialog
+    ? Math.min(Math.max(height * 0.45, 240), 440)
+    : Math.min(Math.max(height * 0.32, 200), 320);
+  const chartWidth = Math.max(containerWidth - AXIS_WIDTH, 160);
 
   const axis = useMemo(() => {
     if (candles.length < 3) return candles;
@@ -403,6 +419,315 @@ export function ChartFullscreenModal({
       offset: (1 - step) * chartHeight,
     }));
   }, [domain, chartHeight]);
+
+  const chartBody = (
+    <>
+      {/* Podsumowanie ceny */}
+      <View style={styles.priceRow}>
+        <Text style={[styles.price, { color: colors.text }]}>
+          {formatPrice(activeCandle?.close)} {unit}
+        </Text>
+        <Text
+          style={[
+            styles.change,
+            {
+              color: activeChange >= 0 ? colors.positive : colors.negative,
+            },
+          ]}
+        >
+          {activeChange >= 0 ? "+" : ""}
+          {formatPrice(activeChange)} {unit} ({activeChange >= 0 ? "+" : ""}
+          {activeCandle?.open
+            ? ((activeChange / activeCandle.open) * 100).toFixed(2)
+            : "0.00"}
+          %)
+        </Text>
+        {activeCandle && (
+          <Text style={[styles.candleDate, { color: colors.textMuted }]}>
+            {activeIndex >= 0
+              ? formatCandleDate(activeCandle.timestamp, interval)
+              : `Ostatnia świeca · ${formatCandleDate(activeCandle.timestamp, interval)}`}
+          </Text>
+        )}
+      </View>
+
+      {showRangeControls && (
+        <>
+          <Text style={[styles.controlLabel, { color: colors.textMuted }]}>
+            ZAKRES
+          </Text>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.controls}
+          >
+            {CHART_RANGES.map((item, index) => (
+              <Fragment key={item.label}>
+                {index > 0 && (
+                  <Text
+                    style={[styles.controlSeparator, { color: colors.border }]}
+                  >
+                    |
+                  </Text>
+                )}
+                <ChartButton
+                  label={item.label}
+                  active={index === safeRangeIndex}
+                  onPress={() => {
+                    setRangeIndex(index);
+                    if (item.days > 60 && isIntradayInterval(interval))
+                      setInterval("1d");
+                  }}
+                  colors={colors}
+                />
+              </Fragment>
+            ))}
+          </ScrollView>
+
+          <Text style={[styles.controlLabel, { color: colors.textMuted }]}>
+            INTERWAŁ
+          </Text>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.controls}
+          >
+            {CHART_INTERVALS.map((item, index) => (
+              <Fragment key={item.value}>
+                {index > 0 && (
+                  <Text
+                    style={[styles.controlSeparator, { color: colors.border }]}
+                  >
+                    |
+                  </Text>
+                )}
+                <ChartButton
+                  label={item.label}
+                  active={item.value === interval}
+                  disabled={intradayDisabled && isIntradayInterval(item.value)}
+                  onPress={() => setInterval(item.value)}
+                  colors={colors}
+                />
+              </Fragment>
+            ))}
+          </ScrollView>
+        </>
+      )}
+
+      {/* Wykres + siatka + oś cen */}
+      <View style={[styles.chartWrap, { height: chartHeight, marginTop: 14 }]}>
+        {loading ? (
+          <View style={styles.placeholder}>
+            <ActivityIndicator color={colors.accent} />
+            <Text style={[styles.placeholderText, { color: colors.textMuted }]}>
+              Pobieranie danych...
+            </Text>
+          </View>
+        ) : candles.length === 0 ? (
+          <View style={styles.placeholder}>
+            <Ionicons
+              name="calendar-outline"
+              size={36}
+              color={colors.textMuted}
+            />
+            <Text style={[styles.placeholderText, { color: colors.textMuted }]}>
+              Brak notowań dla tego zakresu.
+            </Text>
+          </View>
+        ) : (
+          <View style={styles.chartRow}>
+            <View style={{ width: chartWidth, height: chartHeight }}>
+              {/* Siatka pozioma */}
+              {gridPrices.map((line) => (
+                <View
+                  key={`h-${line.key}`}
+                  pointerEvents="none"
+                  style={[
+                    styles.gridLine,
+                    {
+                      top: Math.min(Math.max(line.offset, 0), chartHeight - 1),
+                      backgroundColor: colors.borderGlass,
+                    },
+                  ]}
+                />
+              ))}
+              {/* Siatka pionowa */}
+              {VERTICAL_LINES.map((ratio) => (
+                <View
+                  key={`v-${ratio}`}
+                  pointerEvents="none"
+                  style={[
+                    styles.gridLineVertical,
+                    {
+                      left: chartWidth * ratio,
+                      height: chartHeight,
+                      backgroundColor: colors.borderGlass,
+                    },
+                  ]}
+                />
+              ))}
+
+              <CandlestickChart.Provider
+                data={candles}
+                onCurrentIndexChange={setActiveIndex}
+              >
+                <CandlestickChart width={chartWidth} height={chartHeight}>
+                  <CandlestickChart.Candles
+                    useAnimations={false}
+                    positiveColor={colors.positive}
+                    negativeColor={colors.negative}
+                    renderLine={renderCandleLine}
+                    renderRect={renderCandleRect}
+                  />
+                  <ChartCrosshair color={colors.textMuted} minDurationMs={240}>
+                    <CandlestickChart.Tooltip
+                      style={[
+                        styles.tooltip,
+                        {
+                          backgroundColor: isDark
+                            ? "rgba(22, 27, 34, 0.96)"
+                            : "rgba(255, 255, 255, 0.96)",
+                          borderColor: colors.border,
+                        },
+                      ]}
+                      tooltipTextProps={{
+                        precision: 2,
+                        style: {
+                          color: colors.text,
+                          fontSize: 12,
+                          fontWeight: "700",
+                        },
+                      }}
+                    />
+                  </ChartCrosshair>
+                </CandlestickChart>
+              </CandlestickChart.Provider>
+            </View>
+
+            {/* Oś cen po prawej stronie */}
+            <View style={[styles.axisColumn, { height: chartHeight }]}>
+              {gridPrices.map((line) => (
+                <Text
+                  key={`label-${line.key}`}
+                  style={[
+                    styles.axisLabel,
+                    {
+                      top: Math.min(
+                        Math.max(line.offset - 7, -4),
+                        chartHeight - 12,
+                      ),
+                      color: colors.textMuted,
+                    },
+                  ]}
+                >
+                  {formatPrice(line.price)}
+                </Text>
+              ))}
+            </View>
+          </View>
+        )}
+      </View>
+
+      {/* Oś czasu */}
+      {!loading && candles.length > 0 && (
+        <View style={[styles.timeAxis, { width: chartWidth }]}>
+          {axis.map((item, index) => (
+            <Text
+              key={`${item.timestamp}-${index}`}
+              style={[styles.timeAxisText, { color: colors.textMuted }]}
+            >
+              {formatCandleTime(item.timestamp, interval)}
+            </Text>
+          ))}
+        </View>
+      )}
+
+      {/* Panel OHLC */}
+      {!loading && activeCandle && (
+        <View
+          style={[
+            styles.ohlcPanel,
+            {
+              backgroundColor: colors.surfaceMutedGlass,
+              borderColor: colors.borderGlass,
+            },
+          ]}
+        >
+          <OhlcCell
+            label="O"
+            caption="otwarcie"
+            value={display.convertForDisplay(activeCandle.open, currency)}
+            unit={unit}
+            colors={colors}
+          />
+          <OhlcCell
+            label="H"
+            caption="maks."
+            value={display.convertForDisplay(activeCandle.high, currency)}
+            unit={unit}
+            colors={colors}
+          />
+          <OhlcCell
+            label="L"
+            caption="min."
+            value={display.convertForDisplay(activeCandle.low, currency)}
+            unit={unit}
+            colors={colors}
+          />
+          <OhlcCell
+            label="C"
+            caption="zamknięcie"
+            value={activeCandle.close}
+            unit={unit}
+            colors={colors}
+            highlight={activeChange >= 0 ? colors.positive : colors.negative}
+          />
+        </View>
+      )}
+
+      {/* Legenda pod wykresem */}
+      <View style={styles.legend}>
+        <View style={styles.legendItem}>
+          <View
+            style={[styles.legendDot, { backgroundColor: colors.positive }]}
+          />
+          <Text style={[styles.legendText, { color: colors.textMuted }]}>
+            świeca wzrostowa
+          </Text>
+        </View>
+        <View style={styles.legendItem}>
+          <View
+            style={[styles.legendDot, { backgroundColor: colors.negative }]}
+          />
+          <Text style={[styles.legendText, { color: colors.textMuted }]}>
+            świeca spadkowa
+          </Text>
+        </View>
+      </View>
+      <Text style={[styles.legendHint, { color: colors.textMuted }]}>
+        O — otwarcie · H — maksimum · L — minimum · C — zamknięcie.{" "}
+        {isWebDialog
+          ? "Najedź kursorem na wykres, aby odczytać wartości pojedynczej świecy."
+          : "Przytrzymaj wykres, aby odczytać wartości pojedynczej świecy."}
+      </Text>
+    </>
+  );
+
+  if (isWebDialog) {
+    if (!visible) return null;
+    return (
+      <WebDialog
+        title={title}
+        subtitle={`${stock} · ${exchange}`}
+        onClose={onClose}
+        size="xl"
+        contentPaddingX={WEB_CHART_PADDING_X}
+        closeLabel="Zamknij wykres"
+      >
+        {chartBody}
+      </WebDialog>
+    );
+  }
 
   return (
     <Modal
@@ -498,332 +823,7 @@ export function ChartFullscreenModal({
             ]}
             showsVerticalScrollIndicator={false}
           >
-            {/* Podsumowanie ceny */}
-            <View style={styles.priceRow}>
-              <Text style={[styles.price, { color: colors.text }]}>
-                {formatPrice(activeCandle?.close)} {unit}
-              </Text>
-              <Text
-                style={[
-                  styles.change,
-                  {
-                    color:
-                      activeChange >= 0 ? colors.positive : colors.negative,
-                  },
-                ]}
-              >
-                {activeChange >= 0 ? "+" : ""}
-                {formatPrice(activeChange)} {unit} (
-                {activeChange >= 0 ? "+" : ""}
-                {activeCandle?.open
-                  ? ((activeChange / activeCandle.open) * 100).toFixed(2)
-                  : "0.00"}
-                %)
-              </Text>
-              {activeCandle && (
-                <Text style={[styles.candleDate, { color: colors.textMuted }]}>
-                  {activeIndex >= 0
-                    ? formatCandleDate(activeCandle.timestamp, interval)
-                    : `Ostatnia świeca · ${formatCandleDate(activeCandle.timestamp, interval)}`}
-                </Text>
-              )}
-            </View>
-
-            {showRangeControls && (
-              <>
-                <Text
-                  style={[styles.controlLabel, { color: colors.textMuted }]}
-                >
-                  ZAKRES
-                </Text>
-                <ScrollView
-                  horizontal
-                  showsHorizontalScrollIndicator={false}
-                  contentContainerStyle={styles.controls}
-                >
-                  {CHART_RANGES.map((item, index) => (
-                    <Fragment key={item.label}>
-                      {index > 0 && (
-                        <Text
-                          style={[
-                            styles.controlSeparator,
-                            { color: colors.border },
-                          ]}
-                        >
-                          |
-                        </Text>
-                      )}
-                      <ChartButton
-                        label={item.label}
-                        active={index === safeRangeIndex}
-                        onPress={() => {
-                          setRangeIndex(index);
-                          if (item.days > 60 && isIntradayInterval(interval))
-                            setInterval("1d");
-                        }}
-                        colors={colors}
-                      />
-                    </Fragment>
-                  ))}
-                </ScrollView>
-
-                <Text
-                  style={[styles.controlLabel, { color: colors.textMuted }]}
-                >
-                  INTERWAŁ
-                </Text>
-                <ScrollView
-                  horizontal
-                  showsHorizontalScrollIndicator={false}
-                  contentContainerStyle={styles.controls}
-                >
-                  {CHART_INTERVALS.map((item, index) => (
-                    <Fragment key={item.value}>
-                      {index > 0 && (
-                        <Text
-                          style={[
-                            styles.controlSeparator,
-                            { color: colors.border },
-                          ]}
-                        >
-                          |
-                        </Text>
-                      )}
-                      <ChartButton
-                        label={item.label}
-                        active={item.value === interval}
-                        disabled={
-                          intradayDisabled && isIntradayInterval(item.value)
-                        }
-                        onPress={() => setInterval(item.value)}
-                        colors={colors}
-                      />
-                    </Fragment>
-                  ))}
-                </ScrollView>
-              </>
-            )}
-
-            {/* Wykres + siatka + oś cen */}
-            <View
-              style={[styles.chartWrap, { height: chartHeight, marginTop: 14 }]}
-            >
-              {loading ? (
-                <View style={styles.placeholder}>
-                  <ActivityIndicator color={colors.accent} />
-                  <Text
-                    style={[
-                      styles.placeholderText,
-                      { color: colors.textMuted },
-                    ]}
-                  >
-                    Pobieranie danych...
-                  </Text>
-                </View>
-              ) : candles.length === 0 ? (
-                <View style={styles.placeholder}>
-                  <Ionicons
-                    name="calendar-outline"
-                    size={36}
-                    color={colors.textMuted}
-                  />
-                  <Text
-                    style={[
-                      styles.placeholderText,
-                      { color: colors.textMuted },
-                    ]}
-                  >
-                    Brak notowań dla tego zakresu.
-                  </Text>
-                </View>
-              ) : (
-                <View style={styles.chartRow}>
-                  <View style={{ width: chartWidth, height: chartHeight }}>
-                    {/* Siatka pozioma */}
-                    {gridPrices.map((line) => (
-                      <View
-                        key={`h-${line.key}`}
-                        pointerEvents="none"
-                        style={[
-                          styles.gridLine,
-                          {
-                            top: Math.min(
-                              Math.max(line.offset, 0),
-                              chartHeight - 1,
-                            ),
-                            backgroundColor: colors.borderGlass,
-                          },
-                        ]}
-                      />
-                    ))}
-                    {/* Siatka pionowa */}
-                    {VERTICAL_LINES.map((ratio) => (
-                      <View
-                        key={`v-${ratio}`}
-                        pointerEvents="none"
-                        style={[
-                          styles.gridLineVertical,
-                          {
-                            left: chartWidth * ratio,
-                            height: chartHeight,
-                            backgroundColor: colors.borderGlass,
-                          },
-                        ]}
-                      />
-                    ))}
-
-                    <CandlestickChart.Provider
-                      data={candles}
-                      onCurrentIndexChange={setActiveIndex}
-                    >
-                      <CandlestickChart width={chartWidth} height={chartHeight}>
-                        <CandlestickChart.Candles
-                          useAnimations={false}
-                          positiveColor={colors.positive}
-                          negativeColor={colors.negative}
-                          renderLine={renderCandleLine}
-                          renderRect={renderCandleRect}
-                        />
-                        <ChartCrosshair
-                          color={colors.textMuted}
-                          minDurationMs={240}
-                        >
-                          <CandlestickChart.Tooltip
-                            style={[
-                              styles.tooltip,
-                              {
-                                backgroundColor: isDark
-                                  ? "rgba(22, 27, 34, 0.96)"
-                                  : "rgba(255, 255, 255, 0.96)",
-                                borderColor: colors.border,
-                              },
-                            ]}
-                            tooltipTextProps={{
-                              precision: 2,
-                              style: {
-                                color: colors.text,
-                                fontSize: 12,
-                                fontWeight: "700",
-                              },
-                            }}
-                          />
-                        </ChartCrosshair>
-                      </CandlestickChart>
-                    </CandlestickChart.Provider>
-                  </View>
-
-                  {/* Oś cen po prawej stronie */}
-                  <View style={[styles.axisColumn, { height: chartHeight }]}>
-                    {gridPrices.map((line) => (
-                      <Text
-                        key={`label-${line.key}`}
-                        style={[
-                          styles.axisLabel,
-                          {
-                            top: Math.min(
-                              Math.max(line.offset - 7, -4),
-                              chartHeight - 12,
-                            ),
-                            color: colors.textMuted,
-                          },
-                        ]}
-                      >
-                        {formatPrice(line.price)}
-                      </Text>
-                    ))}
-                  </View>
-                </View>
-              )}
-            </View>
-
-            {/* Oś czasu */}
-            {!loading && candles.length > 0 && (
-              <View style={[styles.timeAxis, { width: chartWidth }]}>
-                {axis.map((item, index) => (
-                  <Text
-                    key={`${item.timestamp}-${index}`}
-                    style={[styles.timeAxisText, { color: colors.textMuted }]}
-                  >
-                    {formatCandleTime(item.timestamp, interval)}
-                  </Text>
-                ))}
-              </View>
-            )}
-
-            {/* Panel OHLC */}
-            {!loading && activeCandle && (
-              <View
-                style={[
-                  styles.ohlcPanel,
-                  {
-                    backgroundColor: colors.surfaceMutedGlass,
-                    borderColor: colors.borderGlass,
-                  },
-                ]}
-              >
-                <OhlcCell
-                  label="O"
-                  caption="otwarcie"
-                  value={display.convertForDisplay(activeCandle.open, currency)}
-                  unit={unit}
-                  colors={colors}
-                />
-                <OhlcCell
-                  label="H"
-                  caption="maks."
-                  value={display.convertForDisplay(activeCandle.high, currency)}
-                  unit={unit}
-                  colors={colors}
-                />
-                <OhlcCell
-                  label="L"
-                  caption="min."
-                  value={display.convertForDisplay(activeCandle.low, currency)}
-                  unit={unit}
-                  colors={colors}
-                />
-                <OhlcCell
-                  label="C"
-                  caption="zamknięcie"
-                  value={activeCandle.close}
-                  unit={unit}
-                  colors={colors}
-                  highlight={
-                    activeChange >= 0 ? colors.positive : colors.negative
-                  }
-                />
-              </View>
-            )}
-
-            {/* Legenda pod wykresem */}
-            <View style={styles.legend}>
-              <View style={styles.legendItem}>
-                <View
-                  style={[
-                    styles.legendDot,
-                    { backgroundColor: colors.positive },
-                  ]}
-                />
-                <Text style={[styles.legendText, { color: colors.textMuted }]}>
-                  świeca wzrostowa
-                </Text>
-              </View>
-              <View style={styles.legendItem}>
-                <View
-                  style={[
-                    styles.legendDot,
-                    { backgroundColor: colors.negative },
-                  ]}
-                />
-                <Text style={[styles.legendText, { color: colors.textMuted }]}>
-                  świeca spadkowa
-                </Text>
-              </View>
-            </View>
-            <Text style={[styles.legendHint, { color: colors.textMuted }]}>
-              O — otwarcie · H — maksimum · L — minimum · C — zamknięcie.
-              Przytrzymaj wykres, aby odczytać wartości pojedynczej świecy.
-            </Text>
+            {chartBody}
           </ScrollView>
         </Reanimated.View>
       </View>
