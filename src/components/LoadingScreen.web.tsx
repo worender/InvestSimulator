@@ -15,6 +15,7 @@ import Animated, {
   useSharedValue,
   withTiming,
 } from "react-native-reanimated";
+import { useTheme } from "../theme";
 
 /**
  * Właściwości komponentu {@link LoadingScreen}.
@@ -66,6 +67,7 @@ export function LoadingScreen({
   timeoutMs = 60_000,
   finishDurationMs = 400,
 }: LoadingScreenProps) {
+  const { colors } = useTheme();
   const progress = useSharedValue(0);
   const finishStarted = useSharedValue(false);
   const activeRef = useRef(true);
@@ -135,12 +137,12 @@ export function LoadingScreen({
   }));
 
   return (
-    <View style={styles.container}>
+    <View style={[styles.container, { backgroundColor: colors.background }]}>
       <Svg width={260} height={130}>
         <Path
           d={CHART_PATH}
           fill="none"
-          stroke="#59636f"
+          stroke={colors.border}
           strokeWidth={4}
           strokeLinecap="round"
           strokeLinejoin="round"
@@ -149,7 +151,7 @@ export function LoadingScreen({
         <AnimatedPath
           d={CHART_PATH}
           fill="none"
-          stroke="#58a6ff"
+          stroke={colors.accent}
           strokeWidth={4}
           strokeLinecap="round"
           strokeLinejoin="round"
@@ -159,17 +161,17 @@ export function LoadingScreen({
 
         <AnimatedCircle
           r={9}
-          fill="#58a6ff"
+          fill={colors.accent}
           animatedProps={outerGlowProps}
         />
         <AnimatedCircle
           r={5}
-          fill="#58a6ff"
+          fill={colors.accent}
           animatedProps={innerGlowProps}
         />
         <AnimatedCircle
           r={2}
-          fill="#58a6ff"
+          fill={colors.accent}
           animatedProps={dotProps}
         />
       </Svg>
@@ -182,6 +184,5 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: "#0d1117",
   },
 });
