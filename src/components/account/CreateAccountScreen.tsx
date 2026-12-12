@@ -1,3 +1,8 @@
+/**
+ * Pełnoekranowy wariant panelu zakładania konta (ekran logowania).
+ *
+ * @module src/components/account/CreateAccountScreen
+ */
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { useCallback, useEffect } from "react";
 import {
@@ -19,15 +24,23 @@ import {
   type CreateAccountInput,
 } from "./CreateAccountPanel";
 
-type CreateAccountScreenProps = {
+/** Właściwości {@link CreateAccountScreen}. */
+export type CreateAccountScreenProps = {
   /** Powrót bez tworzenia konta (przycisk, systemowe „wstecz”, Escape na webie). */
   onBack: () => void;
   /** Zapisuje konto; rzucony błąd zostaje pokazany w panelu. */
   onSubmit: (input: CreateAccountInput) => Promise<void>;
 };
 
-// Panel zakładania konta na pełnym ekranie — używany przed zalogowaniem,
-// gdy nie ma jeszcze nawigacji aplikacji ani arkuszy ustawień.
+/**
+ * Panel zakładania konta na pełnym ekranie — używany przed zalogowaniem,
+ * gdy nie ma jeszcze nawigacji aplikacji ani arkuszy ustawień.
+ *
+ * Obsługuje systemowy przycisk „wstecz” (Android) i klawisz Escape (web),
+ * uwzględnia wcięcia bezpiecznego obszaru i unosi treść nad klawiaturę.
+ *
+ * @param props - Zobacz {@link CreateAccountScreenProps}.
+ */
 export function CreateAccountScreen({
   onBack,
   onSubmit,

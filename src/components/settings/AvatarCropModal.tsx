@@ -1,3 +1,8 @@
+/**
+ * Okno kadrowania zdjęcia profilowego (web).
+ *
+ * @module src/components/settings/AvatarCropModal
+ */
 import Ionicons from "@expo/vector-icons/Ionicons";
 import {
   useCallback,
@@ -37,9 +42,13 @@ import type { PickedImage } from "../../settings/avatars";
 import { useTheme } from "../../theme";
 import { useKeyboardShortcut } from "../../useKeyboardShortcut";
 
-type AvatarCropModalProps = {
+/** Właściwości {@link AvatarCropModal}. */
+export type AvatarCropModalProps = {
+  /** Wybrane zdjęcie wraz z wymiarami oryginału. */
   image: PickedImage;
+  /** Zamyka okno bez zmiany avatara (przycisk, Escape, kliknięcie tła). */
   onCancel: () => void;
+  /** Zwraca kwadratowy fragment oryginału w pikselach (zob. {@link computeAvatarCrop}). */
   onConfirm: (crop: AvatarCrop) => void;
 };
 
@@ -48,8 +57,14 @@ const THUMB_SIZE = 22;
 // Przyciski −/+ (20 px) i odstępy (10 px) po obu stronach toru suwaka.
 const SLIDER_SIDE_SPACE = 60;
 
-// Okno kadrowania avatara: przeciąganie zdjęcia, przybliżanie (suwak, −/+,
-// kółko myszy, pinch) i powrót do środka. Okrąg pokazuje, co będzie widać na avatarze.
+/**
+ * Okno kadrowania avatara: przeciąganie zdjęcia, przybliżanie (suwak, −/+,
+ * kółko myszy, pinch) i powrót do środka. Okrąg pokazuje, co będzie widać
+ * na avatarze. Gesty działają na wątku UI (Reanimated), a przesunięcie jest
+ * ograniczane tak, żeby w kadrze nie pojawiło się puste tło.
+ *
+ * @param props - Zobacz {@link AvatarCropModalProps}.
+ */
 export function AvatarCropModal({
   image,
   onCancel,

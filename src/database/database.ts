@@ -62,6 +62,7 @@ let databasePromise: Promise<SQLite.SQLiteDatabase> | null = null;
  */
 let initializationPromise: Promise<void> | null = null;
 
+/** Maksymalna liczba portfeli jednego konta. */
 export const MAX_WALLETS_PER_ACCOUNT = 5;
 
 /**
@@ -93,6 +94,7 @@ export async function getDatabase() {
  */
 export type TransactionType = "BUY" | "SELL";
 
+/** Rodzaj aktywów, do którego należy kategoria (akcje, obligacje, CFD, krypto, ETF). */
 export type AssetCategoryKind = "stocks" | "bonds" | "cfd" | "crypto" | "etf";
 
 /**
@@ -648,6 +650,14 @@ export async function initializeDatabase(): Promise<void> {
   return initializationPromise;
 }
 
+/**
+ * Dodaje kolumnę do tabeli, jeśli jeszcze jej nie ma (migracja starszych baz).
+ *
+ * @param database - Otwarte połączenie z bazą.
+ * @param table - Nazwa tabeli.
+ * @param column - Nazwa dodawanej kolumny.
+ * @param definition - Typ i ograniczenia SQL, np. `"REAL NOT NULL DEFAULT 0"`.
+ */
 async function ensureColumn(
   database: SQLite.SQLiteDatabase,
   table: string,
@@ -663,6 +673,12 @@ async function ensureColumn(
   );
 }
 
+/**
+ * Uzupełnia brakujące kolumny w bazach utworzonych przez starsze wersje aplikacji.
+ * Operacja jest idempotentna — można ją wykonywać przy każdym starcie.
+ *
+ * @param database - Otwarte połączenie z bazą.
+ */
 async function migrateDatabase(database: SQLite.SQLiteDatabase): Promise<void> {
   await ensureColumn(database, "category_assets", "kind", "TEXT");
   await ensureColumn(database, "positions", "name", "TEXT");
@@ -708,6 +724,12 @@ async function migrateDatabase(database: SQLite.SQLiteDatabase): Promise<void> {
   );
 }
 
+/**
+ * Tworzy „Główny portfel” (10 000 PLN), jeśli konto nie ma jeszcze żadnego portfela.
+ *
+ * @param database - Otwarte połączenie z bazą.
+ * @param userId - Identyfikator konta.
+ */
 async function ensureDefaultWallet(
   database: SQLite.SQLiteDatabase,
   userId: number,
@@ -729,6 +751,12 @@ async function ensureDefaultWallet(
   );
 }
 
+/**
+ * Zakłada unikalny indeks nazw portfeli w obrębie konta. Błąd (np. gdy stara
+ * baza ma już duplikaty) jest pomijany, żeby nie blokować startu aplikacji.
+ *
+ * @param database - Otwarte połączenie z bazą.
+ */
 async function ensureWalletNameUniqueIndex(
   database: SQLite.SQLiteDatabase,
 ): Promise<void> {
@@ -1641,6 +1669,14 @@ export async function updateWallet(
   });
 }
 
+/**
+ * Wpłaca środki do portfela konta.
+ *
+ * @param walletId - Identyfikator portfela.
+ * @param userId - Identyfikator właściciela portfela.
+ * @param amount - Kwota w walucie portfela (większa od zera).
+ * @throws Gdy kwota jest niepoprawna albo portfel nie należy do konta.
+ */
 export async function depositToWallet(
   walletId: number,
   userId: number,
@@ -1651,6 +1687,14 @@ export async function depositToWallet(
   await changeWalletBalance(walletId, userId, value);
 }
 
+/**
+ * Wypłaca środki z portfela konta.
+ *
+ * @param walletId - Identyfikator portfela.
+ * @param userId - Identyfikator właściciela portfela.
+ * @param amount - Kwota w walucie portfela (większa od zera).
+ * @throws Gdy kwota jest niepoprawna, brakuje środków albo portfel nie należy do konta.
+ */
 export async function withdrawFromWallet(
   walletId: number,
   userId: number,
@@ -1661,6 +1705,16 @@ export async function withdrawFromWallet(
   await changeWalletBalance(walletId, userId, -value);
 }
 
+/**
+ * Przelewa środki między dwoma portfelami tego samego konta (w jednej transakcji SQL).
+ *
+ * @param userId - Identyfikator właściciela obu portfeli.
+ * @param fromWalletId - Portfel źródłowy.
+ * @param toWalletId - Portfel docelowy (inny niż źródłowy).
+ * @param amount - Kwota pobierana z portfela źródłowego (w jego walucie).
+ * @param targetAmount - Kwota dopisywana do portfela docelowego (po przewalutowaniu).
+ * @throws Gdy portfele są te same, nie istnieją lub brakuje środków.
+ */
 export async function transferBetweenWallets(
   userId: number,
   fromWalletId: number,
@@ -1721,6 +1775,13 @@ export async function transferBetweenWallets(
   });
 }
 
+/**
+ * Zmienia saldo portfela o podaną wartość w transakcji SQL; nie pozwala zejść poniżej zera.
+ *
+ * @param walletId - Identyfikator portfela.
+ * @param userId - Identyfikator właściciela portfela.
+ * @param delta - Zmiana salda (dodatnia — wpłata, ujemna — wypłata).
+ */
 async function changeWalletBalance(
   walletId: number,
   userId: number,

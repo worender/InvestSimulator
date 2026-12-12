@@ -1,3 +1,8 @@
+/**
+ * Pole hasła z przyciskiem pokaż/ukryj.
+ *
+ * @module src/components/settings/PasswordField
+ */
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { useRef, useState } from "react";
 import {
@@ -11,19 +16,31 @@ import {
 import { useTheme } from "../../theme";
 import { useSettingsSheetKeyboard } from "./SettingsSheet";
 
-type PasswordFieldProps = {
+/** Właściwości {@link PasswordField}. */
+export type PasswordFieldProps = {
+  /** Etykieta nad polem. */
   label: string;
+  /** Aktualna wartość pola (komponent kontrolowany). */
   value: string;
+  /** Wywoływane przy każdej zmianie tekstu. */
   onChangeText: (value: string) => void;
+  /** Podpowiedź w pustym polu. */
   placeholder: string;
   /** Komunikat błędu wyświetlany pod polem; podświetla też obramowanie. */
   error?: string | null;
   /** `true` dla pól ustawiających nowe hasło — podpowiada menedżerom haseł. */
   isNew?: boolean;
+  /** Wywoływane po naciśnięciu Enter / „Gotowe” na klawiaturze. */
   onSubmitEditing?: () => void;
 };
 
-// Pole hasła z przyciskiem pokaż/ukryj, wspólne dla arkusza hasła i panelu zakładania konta.
+/**
+ * Pole hasła z przyciskiem pokaż/ukryj, wspólne dla arkusza hasła,
+ * panelu zakładania konta i arkusza usuwania konta. W arkuszu ustawień
+ * po fokusie przewija treść tak, żeby pole było nad klawiaturą.
+ *
+ * @param props - Zobacz {@link PasswordFieldProps}.
+ */
 export function PasswordField({
   label,
   value,

@@ -1,3 +1,8 @@
+/**
+ * Hook wyboru i kadrowania zdjęcia profilowego.
+ *
+ * @module src/components/settings/useAvatarPicker
+ */
 import { useCallback, useState } from "react";
 import { Platform } from "react-native";
 import type { AvatarCrop } from "../../settings/avatarCrop";
@@ -12,8 +17,11 @@ import {
 import { AvatarCropModal } from "./AvatarCropModal";
 import { AvatarSourceModal } from "./AvatarSourceModal";
 
+/** Zdjęcie czekające na kadrowanie i funkcja kończąca obietnicę `pick()`. */
 type PendingCrop = {
+  /** Zdjęcie pokazywane w oknie kadrowania. */
   image: PickedImage;
+  /** Zwraca wybrany kadr albo `null` po anulowaniu. */
   resolve: (crop: AvatarCrop | null) => void;
 };
 

@@ -1,14 +1,27 @@
+/**
+ * Czysta geometria edytora kadru avatara (bez zależności od UI).
+ *
+ * Część funkcji jest oznaczona dyrektywą `"worklet"`, bo wywołują je
+ * gesty Reanimated na wątku UI.
+ *
+ * @module src/settings/avatarCrop
+ */
+
 /** Największe przybliżenie zdjęcia w edytorze kadru (1 = całe zdjęcie wypełnia okno). */
 export const AVATAR_MAX_ZOOM = 4;
 
 /** Kwadratowy fragment zdjęcia w pikselach oryginału. */
 export type AvatarCrop = { x: number; y: number; size: number };
 
+/** Stan edytora kadru potrzebny do wyliczenia wycinka ({@link computeAvatarCrop}). */
 export type AvatarCropState = {
+  /** Szerokość oryginału (px). */
   imageWidth: number;
+  /** Wysokość oryginału (px). */
   imageHeight: number;
   /** Bok kwadratowego okna podglądu (px na ekranie). */
   viewport: number;
+  /** Przybliżenie od 1 do {@link AVATAR_MAX_ZOOM}. */
   zoom: number;
   /** Przesunięcie środka zdjęcia względem środka okna (px na ekranie). */
   offsetX: number;
@@ -17,6 +30,12 @@ export type AvatarCropState = {
 
 // Funkcje oznaczone "worklet" wywołujemy także z gestów na wątku UI (Reanimated).
 
+/**
+ * Ogranicza przybliżenie do zakresu od 1 do {@link AVATAR_MAX_ZOOM}.
+ *
+ * @param zoom - Żądane przybliżenie (np. z gestu pinch).
+ * @returns Przybliżenie w dozwolonym zakresie.
+ */
 export function clampZoom(zoom: number): number {
   "worklet";
   return Math.min(Math.max(zoom, 1), AVATAR_MAX_ZOOM);

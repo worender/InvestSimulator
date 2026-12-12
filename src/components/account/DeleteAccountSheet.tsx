@@ -1,3 +1,8 @@
+/**
+ * Arkusz potwierdzenia usunięcia konta.
+ *
+ * @module src/components/account/DeleteAccountSheet
+ */
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { useEffect, useState } from "react";
 import {
@@ -15,16 +20,30 @@ import { PasswordField } from "../settings/PasswordField";
 import { SettingsSheet } from "../settings/SettingsSheet";
 import { PANEL_MAX_WIDTH } from "./CreateAccountPanel";
 
-type DeleteAccountSheetProps = {
+/** Właściwości {@link DeleteAccountSheet}. */
+export type DeleteAccountSheetProps = {
+  /** Konto, które ma zostać usunięte. */
   account: UserProfile;
   /** Ostatniego konta nie da się usunąć — arkusz tylko to wyjaśnia. */
   isLastAccount: boolean;
+  /** Zamyka arkusz bez usuwania konta. */
   onClose: () => void;
   /** Wywoływane po udanym usunięciu (arkusz zamyka się sam). */
   onDeleted: (username: string) => void;
 };
 
-// Potwierdzenie usunięcia konta. Konto chronione hasłem wymaga jego podania.
+/**
+ * Potwierdzenie usunięcia konta.
+ *
+ * - przy otwarciu sprawdza, czy konto ma hasło ({@link hasPassword});
+ * - konto chronione hasłem wymaga jego podania — hasło jest weryfikowane
+ *   ({@link verifyPassword}) przed wywołaniem `deleteAccount` z kontekstu motywu;
+ * - ostatniego konta nie da się usunąć — arkusz pokazuje tylko wyjaśnienie;
+ * - usunięcie aktywnego konta przełącza aplikację na inne konto (a jeśli
+ *   ono ma hasło, wymaga ponownego zalogowania).
+ *
+ * @param props - Zobacz {@link DeleteAccountSheetProps}.
+ */
 export function DeleteAccountSheet({
   account,
   isLastAccount,

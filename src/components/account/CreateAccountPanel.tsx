@@ -1,3 +1,13 @@
+/**
+ * Wspólna treść panelu zakładania konta: avatar, nazwa, opcjonalne hasło
+ * i logowanie biometrią.
+ *
+ * Panel nie ma własnego kontenera — osadzają go `CreateAccountSheet`
+ * (arkusz w ustawieniach) i `CreateAccountScreen` (pełny ekran przed
+ * zalogowaniem).
+ *
+ * @module src/components/account/CreateAccountPanel
+ */
 import Ionicons from "@expo/vector-icons/Ionicons";
 import * as LocalAuthentication from "expo-local-authentication";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -29,12 +39,14 @@ import {
 
 export type { CreateAccountInput } from "./createAccountForm";
 
-type CreateAccountPanelProps = {
+/** Właściwości {@link CreateAccountPanel}. */
+export type CreateAccountPanelProps = {
   /**
    * Zapisuje nowe konto. Rzucony błąd zostaje pokazany w panelu — komunikat
    * `USERNAME_TAKEN_MESSAGE` trafia pod pole nazwy, pozostałe pod formularz.
    */
   onSubmit: (input: CreateAccountInput) => Promise<void>;
+  /** Tekst przycisku zapisu (domyślnie „Utwórz konto”). */
   submitLabel?: string;
   /** Ustawia kursor w polu nazwy po otwarciu panelu. */
   autoFocus?: boolean;
@@ -42,10 +54,24 @@ type CreateAccountPanelProps = {
 
 type Field = "name" | "password" | "confirmation";
 
+/**
+ * Maksymalna szerokość panelu konta (px). Na szerokich ekranach panel
+ * jest wyśrodkowany i nie rozciąga się na całą szerokość.
+ */
 export const PANEL_MAX_WIDTH = 460;
 
-// Treść panelu zakładania konta bez własnego kontenera — można ją osadzić
-// w arkuszu (`SettingsSheet`) albo na pełnym ekranie (np. ekran logowania).
+/**
+ * Formularz zakładania konta.
+ *
+ * - waliduje pola przez {@link validateCreateAccountForm} i pokazuje błędy pod polami;
+ * - pole hasła pojawia się po włączeniu przełącznika „Hasło” (tylko gdy
+ *   urządzenie może bezpiecznie przechowywać hasła — na webie przełącznik jest ukryty);
+ * - przełącznik „Logowanie biometrią” jest widoczny tylko na telefonie z czytnikiem
+ *   i zapisanym odciskiem/twarzą; jego włączenie wymaga potwierdzenia biometrią;
+ * - błąd `USERNAME_TAKEN_MESSAGE` z `onSubmit` trafia pod pole nazwy.
+ *
+ * @param props - Zobacz {@link CreateAccountPanelProps}.
+ */
 export function CreateAccountPanel({
   onSubmit,
   submitLabel = "Utwórz konto",
