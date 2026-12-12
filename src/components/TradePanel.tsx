@@ -262,7 +262,9 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
     sellQuantity > 0 &&
     ownedQuantity > 0;
   const orderDraftTotal = orderDraft?.total ?? 0;
-  const orderDraftUnitPrice = orderDraft?.unitPrice ?? 0;
+  const orderDraftAssetValue = orderDraft
+    ? orderDraft.quantity * orderDraft.nativePrice * orderDraft.fxRate
+    : 0;
   const heldAssetValue =
     heldAsset && heldAsset.ownedQuantity > 0
       ? convertCurrency(
@@ -292,17 +294,6 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
       : heldLeverage > 1
         ? orderDraftSellCredit
         : orderDraftTotal;
-
-  const orderDraftChargeLabel =
-    orderDraft?.type !== "BUY"
-      ? "WPŁYW"
-      : isZeroToleranceAsset
-        ? isInstantTrade
-          ? "OBCIĄŻENIE"
-          : "REZERWACJA"
-        : marketOpenNow
-          ? "OBCIĄŻENIE"
-          : "REZERWACJA (Z WIDEŁKAMI)";
 
   const formatNumber = (num: number, maxDecimals = 2) =>
     num.toLocaleString("pl-PL", {
@@ -1151,11 +1142,11 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
                       <Text
                         style={[styles.summaryKey, { color: colors.textMuted }]}
                       >
-                        CENA
+                        NETTO
                       </Text>
                       <Text style={[styles.summaryVal, { color: colors.text }]}>
                         {formatNativeMoney(
-                          orderDraftUnitPrice,
+                          orderDraftAssetValue,
                           portfolioCurrency,
                         )}
                       </Text>
@@ -1164,10 +1155,10 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
                       <Text
                         style={[styles.summaryKey, { color: colors.textMuted }]}
                       >
-                        WARTOŚĆ
+                        BRUTTO
                       </Text>
                       <Text style={[styles.summaryVal, { color: colors.text }]}>
-                        {formatNativeMoney(orderDraftTotal, portfolioCurrency)}
+                        {formatNativeMoney(orderDraftCharge, portfolioCurrency)}
                       </Text>
                     </View>
                   </View>
@@ -1230,26 +1221,6 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
                         {orderDraft?.quantity ?? 0} szt.
                       </Text>
                     </View>
-                    <View style={styles.summaryHighlightColumn}>
-                      <Text
-                        style={[styles.summaryKey, { color: colors.textMuted }]}
-                      >
-                        {orderDraftChargeLabel}
-                      </Text>
-                      <Text
-                        style={[
-                          styles.summaryHighlight,
-                          {
-                            color:
-                              orderDraft?.type === "BUY"
-                                ? colors.negative
-                                : colors.positive,
-                          },
-                        ]}
-                      >
-                        {formatNativeMoney(orderDraftCharge, portfolioCurrency)}
-                      </Text>
-                    </View>
                   </View>
 
                   {orderDraft?.type === "SELL" ? (
@@ -1297,7 +1268,7 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
                     </View>
                   ) : null}
 
-                  <View style={styles.executionRow}>
+                  <View style={styles.summaryMetaRow}>
                     <View style={styles.summaryMetaColumn}>
                       <Text
                         style={[styles.summaryKey, { color: colors.textMuted }]}
@@ -1306,19 +1277,6 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
                       </Text>
                       <Text style={[styles.summaryVal, { color: colors.text }]}>
                         {executionLabel}
-                      </Text>
-                    </View>
-                    <View style={styles.summaryMetaColumn}>
-                      <Text
-                        style={[styles.summaryKey, { color: colors.textMuted }]}
-                      >
-                        CENA REFERENCYJNA
-                      </Text>
-                      <Text style={[styles.summaryVal, { color: colors.text }]}>
-                        {formatNativeMoney(
-                          orderDraft?.nativePrice ?? 0,
-                          instrumentCurrency,
-                        )}
                       </Text>
                     </View>
                   </View>
@@ -1880,12 +1838,6 @@ const styles = StyleSheet.create({
     fontSize: 22,
     lineHeight: 28,
     fontWeight: "800",
-  },
-  executionRow: {
-    width: "100%",
-    flexDirection: "row",
-    gap: 12,
-    marginBottom: 16,
   },
   bondBlock: {
     width: "100%",
