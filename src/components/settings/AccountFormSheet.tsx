@@ -15,9 +15,9 @@ import {
   View,
   type TextInputInstance,
 } from "react-native";
-import { pickAvatar } from "../../settings/avatars";
 import { useTheme } from "../../theme";
 import { AccountAvatar } from "./AccountAvatar";
+import { useAvatarPicker } from "./AvatarSourceModal";
 import { SettingsSheet, useSettingsSheetKeyboard } from "./SettingsSheet";
 
 /**
@@ -64,10 +64,11 @@ export function AccountFormSheet({
   const [avatarUri, setAvatarUri] = useState<string | null>(initialAvatar);
   const [saving, setSaving] = useState(false);
 
-  const chooseAvatar = async () => {
-    const picked = await pickAvatar();
-    if (picked) setAvatarUri(picked);
-  };
+  const { pick: chooseAvatar, modal: avatarSourceModal } = useAvatarPicker(
+    (picked) => {
+      setAvatarUri(picked);
+    },
+  );
 
   const save = async () => {
     const trimmed = name.trim();
@@ -187,6 +188,7 @@ export function AccountFormSheet({
           </>
         )}
       </Pressable>
+      {avatarSourceModal}
     </SettingsSheet>
   );
 }
