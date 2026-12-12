@@ -64,8 +64,8 @@ export const PANEL_MAX_WIDTH = 460;
  * Formularz zakładania konta.
  *
  * - waliduje pola przez {@link validateCreateAccountForm} i pokazuje błędy pod polami;
- * - pole hasła pojawia się po włączeniu przełącznika „Hasło” (tylko gdy
- *   urządzenie może bezpiecznie przechowywać hasła — na webie przełącznik jest ukryty);
+ * - pole hasła pojawia się po włączeniu przełącznika „Hasło” (tylko gdy na urządzeniu
+ *   da się zapisać hasło — SecureStore na telefonie, `localStorage` na webie);
  * - przełącznik „Logowanie biometrią” jest widoczny tylko na telefonie z czytnikiem
  *   i zapisanym odciskiem/twarzą; jego włączenie wymaga potwierdzenia biometrią;
  * - błąd `USERNAME_TAKEN_MESSAGE` z `onSubmit` trafia pod pole nazwy.

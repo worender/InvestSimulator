@@ -1,4 +1,12 @@
-import { beforeEach, describe, expect, it, jest } from "@jest/globals";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  jest,
+} from "@jest/globals";
+import { Platform } from "react-native";
 // jest.mock poniżej jest wynoszony (babel-jest) przed importy, więc moduł haseł dostaje atrapy.
 import {
   checkPassword,
@@ -11,7 +19,7 @@ import {
 
 /** Zawartość SecureStore w testach (klucz → wartość). */
 const mockStore = new Map<string, string>();
-/** Czy magazyn ma się zachowywać jak na webie (brak implementacji natywnej). */
+/** Czy SecureStore działa (`false` — brak implementacji natywnej). */
 let mockStoreAvailable = true;
 /** Czy odczyt ma się nie powieść mimo dostępnego magazynu (np. błąd Keystore). */
 let mockReadFails = false;
@@ -130,7 +138,7 @@ describe("checkPassword", () => {
     expect(await checkPassword(1, "bez-dwukropka")).toBe("unreadable");
   });
 
-  it("web bez magazynu nie wymaga hasła", async () => {
+  it("bez magazynu haseł konto nie wymaga hasła", async () => {
     mockStoreAvailable = false;
     expect(await checkPassword(1, "cokolwiek")).toBe("ok");
   });
@@ -175,7 +183,7 @@ describe("hasPassword i clearPassword", () => {
   });
 });
 
-describe("web (brak bezpiecznego magazynu)", () => {
+describe("brak magazynu haseł", () => {
   it("magazyn jest niedostępny, a konta nie mają hasła", async () => {
     mockStoreAvailable = false;
 
@@ -186,6 +194,67 @@ describe("web (brak bezpiecznego magazynu)", () => {
 
   it("próba zapisu hasła kończy się błędem (formularze ukrywają tę opcję)", async () => {
     mockStoreAvailable = false;
+    await expect(setPassword(1, "tajne-haslo")).rejects.toThrow();
+  });
+});
+
+describe("web (localStorage zamiast SecureStore)", () => {
+  /** Zawartość `localStorage` przeglądarki w testach. */
+  const mockLocalStorage = new Map<string, string>();
+  const localStorageStub = {
+    getItem: (key: string) => mockLocalStorage.get(key) ?? null,
+    setItem: (key: string, value: string) => {
+      mockLocalStorage.set(key, value);
+    },
+    removeItem: (key: string) => {
+      mockLocalStorage.delete(key);
+    },
+  };
+
+  beforeEach(() => {
+    mockLocalStorage.clear();
+    // Na webie expo-secure-store nie działa — nie może być użyty.
+    mockStoreAvailable = false;
+    jest.replaceProperty(Platform, "OS", "web");
+    Object.defineProperty(globalThis, "localStorage", {
+      value: localStorageStub,
+      configurable: true,
+    });
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+    delete (globalThis as { localStorage?: unknown }).localStorage;
+  });
+
+  it("zapisuje sól i skrót w localStorage, a hasło działa jak na telefonie", async () => {
+    expect(await isPasswordStorageAvailable()).toBe(true);
+    expect(await hasPassword(1)).toBe(false);
+
+    await setPassword(1, "tajne-haslo");
+
+    const stored = mockLocalStorage.get(KEY) ?? "";
+    expect(stored).not.toContain("tajne-haslo");
+    expect(stored).toMatch(/^[0-9a-f-]{36}:[0-9a-f]{64}$/);
+    expect(mockStore.size).toBe(0);
+    expect(await hasPassword(1)).toBe(true);
+    expect(await checkPassword(1, "tajne-haslo")).toBe("ok");
+    expect(await checkPassword(1, "zle-haslo")).toBe("wrong");
+  });
+
+  it("po usunięciu hasła konto go nie wymaga", async () => {
+    await setPassword(1, "tajne-haslo");
+    await clearPassword(1);
+
+    expect(mockLocalStorage.has(KEY)).toBe(false);
+    expect(await hasPassword(1)).toBe(false);
+  });
+
+  it("bez localStorage (np. zablokowany) konta nie mają haseł", async () => {
+    delete (globalThis as { localStorage?: unknown }).localStorage;
+
+    expect(await isPasswordStorageAvailable()).toBe(false);
+    expect(await hasPassword(1)).toBe(false);
     await expect(setPassword(1, "tajne-haslo")).rejects.toThrow();
   });
 });
