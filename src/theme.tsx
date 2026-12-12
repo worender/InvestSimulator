@@ -277,7 +277,8 @@ type ThemeContextValue = {
   /**
    * Przełącza aktywne konto: zapamiętuje jego id i wczytuje profil, ustawienia
    * wyglądu, walut i powiadomień oraz własne kolory. W tym czasie wyświetla
-   * ekran ładowania (`accountLoadingPromises`). Rzuca błąd dla nieistniejącego konta.
+   * ekran ładowania (`accountLoadingPromises`). Gdy konto ma hasło, wylogowuje
+   * i pokazuje ekran logowania. Rzuca błąd dla nieistniejącego konta.
    */
   switchAccount: (userId: number) => Promise<void>;
   /** Promise'y operacji ładowania danych podczas przełączania aktywnego konta. */
@@ -579,7 +580,17 @@ export function ThemeProvider({ children }: PropsWithChildren) {
         accountStatePromise,
       ]);
 
-      await Promise.all([activeAccountPromise, accountStatePromise]);
+      const [, passwordConfigured] = await Promise.all([
+        activeAccountPromise,
+        accountStatePromise,
+      ]);
+      // Konto chronione hasłem wymaga zalogowania także przy przełączaniu
+      // z ustawień lub menu konta — wracamy do ekranu logowania, który
+      // pokazuje to konto (z hasłem lub biometrią).
+      if (passwordConfigured) {
+        setLoggedInState(false);
+        await setLoggedIn(false);
+      }
     },
     [loadAccountState],
   );
@@ -665,13 +676,8 @@ export function ThemeProvider({ children }: PropsWithChildren) {
 
       const next = profiles[0];
       if (activeAccount?.id === userId && next) {
+        // Konto chronione hasłem odeśle do ekranu logowania (switchAccount).
         await switchAccount(next.id);
-        // Nie wpuszczamy bez hasła na konto, które jest nim chronione —
-        // wtedy wracamy do ekranu logowania.
-        if (await hasPassword(next.id)) {
-          setLoggedInState(false);
-          await setLoggedIn(false);
-        }
       }
     },
     [activeAccount, switchAccount],
