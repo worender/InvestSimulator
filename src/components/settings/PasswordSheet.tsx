@@ -14,10 +14,16 @@ import {
   View,
 } from "react-native";
 import {
+  PASSWORD_MIN_LENGTH,
+  validateNewPassword,
+} from "../../database/checkSecurityParam";
+import {
+  checkPassword,
   clearPassword,
   hasPassword,
+  PASSWORD_UNREADABLE_MESSAGE,
   setPassword,
-  verifyPassword,
+  type PasswordCheckResult,
 } from "../../database/passwords";
 import { NOTIFICATION_GROUPS, notify } from "../../notificationBus";
 import { useTheme } from "../../theme";
@@ -42,7 +48,9 @@ type PasswordSheetProps = {
  * Arkusz ustawiania hasła (gdy konto go nie ma) albo zmiany hasła (wymaga
  * podania obecnego).
  *
- * Nowe hasło musi mieć co najmniej 6 znaków i zgadzać się z potwierdzeniem.
+ * Nowe hasło sprawdza wspólna {@link validateNewPassword} — te same zasady
+ * (długość `PASSWORD_MIN_LENGTH`–`PASSWORD_MAX_LENGTH`, zgodność z potwierdzeniem)
+ * co przy zakładaniu konta.
  * Hasło jest zapisywane przez `setPassword` (sól + SHA-256). Każdy wynik
  * (błąd walidacji, złe obecne hasło, sukces) jest zgłaszany powiadomieniem.
  *
@@ -78,23 +86,34 @@ export function PasswordSheet({
     };
   }, [userId]);
 
-  const save = async () => {
-    if (newPassword.length < 6) {
-      notify({
-        variant: "warning",
-        title: "Hasło jest za krótkie",
-        category: NOTIFICATION_GROUPS.account,
-        message: "Ustaw hasło składające się z co najmniej 6 znaków.",
-      });
-      return;
-    }
+  /** Komunikat, gdy obecne hasło jest błędne albo nie da się go odczytać. */
+  const notifyWrongPassword = (result: PasswordCheckResult) => {
+    notify({
+      variant: "error",
+      title:
+        result === "unreadable"
+          ? "Nie udało się sprawdzić hasła"
+          : "Nieprawidłowe hasło",
+      category: NOTIFICATION_GROUPS.account,
+      message:
+        result === "unreadable"
+          ? PASSWORD_UNREADABLE_MESSAGE
+          : "Obecne hasło nie jest poprawne. Spróbuj ponownie.",
+    });
+  };
 
-    if (newPassword !== confirmation) {
+  const save = async () => {
+    // Te same zasady co w panelu zakładania konta (wcześniej arkusz miał
+    // własne sprawdzenie bez limitu długości).
+    try {
+      validateNewPassword(newPassword, confirmation);
+    } catch (error) {
       notify({
         variant: "warning",
-        title: "Hasła nie są identyczne",
+        title: "Nieprawidłowe hasło",
         category: NOTIFICATION_GROUPS.account,
-        message: "Wpisz ponownie to samo hasło w obu polach.",
+        message:
+          error instanceof Error ? error.message : "Sprawdź wpisane hasło.",
       });
       return;
     }
@@ -102,14 +121,9 @@ export function PasswordSheet({
     setSaving(true);
     try {
       if (configured) {
-        const valid = await verifyPassword(userId, currentPassword);
-        if (!valid) {
-          notify({
-            variant: "error",
-            title: "Nieprawidłowe hasło",
-            category: NOTIFICATION_GROUPS.account,
-            message: "Obecne hasło nie jest poprawne. Spróbuj ponownie.",
-          });
+        const result = await checkPassword(userId, currentPassword);
+        if (result !== "ok") {
+          notifyWrongPassword(result);
           return;
         }
       }
@@ -138,14 +152,9 @@ export function PasswordSheet({
   const remove = async () => {
     setSaving(true);
     try {
-      const valid = await verifyPassword(userId, currentPassword);
-      if (!valid) {
-        notify({
-          variant: "error",
-          title: "Nieprawidłowe hasło",
-          category: NOTIFICATION_GROUPS.account,
-          message: "Obecne hasło nie jest poprawne. Spróbuj ponownie.",
-        });
+      const result = await checkPassword(userId, currentPassword);
+      if (result !== "ok") {
+        notifyWrongPassword(result);
         return;
       }
 
@@ -224,7 +233,7 @@ export function PasswordSheet({
             label="Nowe hasło"
             value={newPassword}
             onChangeText={setNewPassword}
-            placeholder="Minimum 6 znaków"
+            placeholder={`Minimum ${PASSWORD_MIN_LENGTH} znaków`}
             isNew
           />
 

@@ -13,7 +13,11 @@ import {
   View,
 } from "react-native";
 import type { UserProfile } from "../../database/database";
-import { hasPassword, verifyPassword } from "../../database/passwords";
+import {
+  checkPassword,
+  hasPassword,
+  PASSWORD_UNREADABLE_MESSAGE,
+} from "../../database/passwords";
 import { useTheme } from "../../theme";
 import { AccountAvatar } from "../settings/AccountAvatar";
 import { PasswordField } from "../settings/PasswordField";
@@ -37,7 +41,7 @@ export type DeleteAccountSheetProps = {
  *
  * - przy otwarciu sprawdza, czy konto ma hasło ({@link hasPassword});
  * - konto chronione hasłem wymaga jego podania — hasło jest weryfikowane
- *   ({@link verifyPassword}) przed wywołaniem `deleteAccount` z kontekstu motywu;
+ *   ({@link checkPassword}) przed wywołaniem `deleteAccount` z kontekstu motywu;
  * - ostatniego konta nie da się usunąć — arkusz pokazuje tylko wyjaśnienie;
  * - usunięcie aktywnego konta przełącza aplikację na inne konto (a jeśli
  *   ono ma hasło, wymaga ponownego zalogowania).
@@ -82,9 +86,16 @@ export function DeleteAccountSheet({
 
     setDeleting(true);
     try {
-      if (protectedAccount && !(await verifyPassword(account.id, password))) {
-        setError("Nieprawidłowe hasło. Spróbuj ponownie.");
-        return;
+      if (protectedAccount) {
+        const result = await checkPassword(account.id, password);
+        if (result !== "ok") {
+          setError(
+            result === "unreadable"
+              ? PASSWORD_UNREADABLE_MESSAGE
+              : "Nieprawidłowe hasło. Spróbuj ponownie.",
+          );
+          return;
+        }
       }
       await deleteAccount(account.id);
       onDeleted(account.username);

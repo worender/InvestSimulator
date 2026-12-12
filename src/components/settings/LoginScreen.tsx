@@ -22,7 +22,11 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { getSettings } from "../../database/database";
-import { hasPassword, verifyPassword } from "../../database/passwords";
+import {
+  checkPassword,
+  hasPassword,
+  PASSWORD_UNREADABLE_MESSAGE,
+} from "../../database/passwords";
 import { NOTIFICATION_GROUPS, notify } from "../../notificationBus";
 import { useTheme } from "../../theme";
 import type { CreateAccountInput } from "../account/CreateAccountPanel";
@@ -33,7 +37,7 @@ import { AccountAvatar } from "./AccountAvatar";
  * Ekran logowania pokazywany po wylogowaniu.
  *
  * Pozwala wybrać konto (domyślnie aktywne). Konto bez hasła loguje się od razu,
- * a konto z hasłem wymaga jego wpisania (`verifyPassword`). Gdy w ustawieniach
+ * a konto z hasłem wymaga jego wpisania (`checkPassword`). Gdy w ustawieniach
  * włączono biometrię, dostępne jest też logowanie odciskiem palca lub twarzą
  * (`expo-local-authentication`). Logowanie przełącza aktywne konto (jeśli
  * wybrano inne) i oznacza użytkownika jako zalogowanego. Błędy są pokazywane
@@ -84,7 +88,13 @@ export function LoginScreen() {
         setCheckedAccountId(selectedAccount.id);
       })
       .catch(() => {
-        if (active) setCheckedAccountId(selectedAccount.id);
+        if (!active) return;
+        // Bez odczytu stanu konta nie wolno zostawić wartości z poprzednio
+        // wybranego konta (np. „bez hasła”) — wymagamy hasła. Konto bez hasła
+        // i tak przejdzie, bo `checkPassword` zwraca dla niego `"ok"`.
+        setProtectedAccount(true);
+        setAccountBiometricEnabled(false);
+        setCheckedAccountId(selectedAccount.id);
       });
     return () => {
       active = false;
@@ -106,9 +116,13 @@ export function LoginScreen() {
 
     try {
       if (protectedAccount) {
-        const valid = await verifyPassword(selectedAccount.id, password);
-        if (!valid) {
-          setError("Nieprawidłowe hasło. Spróbuj ponownie.");
+        const result = await checkPassword(selectedAccount.id, password);
+        if (result !== "ok") {
+          setError(
+            result === "unreadable"
+              ? PASSWORD_UNREADABLE_MESSAGE
+              : "Nieprawidłowe hasło. Spróbuj ponownie.",
+          );
           return;
         }
       }
