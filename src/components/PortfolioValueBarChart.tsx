@@ -1,19 +1,26 @@
-import { useEffect, useMemo, useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  Platform,
+  type PointerEvent,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
+import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import {
   getPortfolioSnapshots,
   type PortfolioSnapshot,
 } from "../database/database";
 import { useDisplayCurrency } from "../displayCurrency";
-import type { Portfolio } from "../portfolio/types";
 import {
   createRandomPortfolioSnapshots,
   getPortfolioSnapshotPoints,
   getSnapshotRangeForCount,
 } from "../portfolio/portfolioSnapshotChart";
+import type { Portfolio } from "../portfolio/types";
 import { useTheme } from "../theme";
 
-// Stała określająca jeden dzień w milisekundach.
+/** Liczba milisekund w jednym dniu. */
 const DAY_MS = 86_400_000;
 /**
  * Tymczasowy przełącznik podglądu: liczba generuje wskazaną liczbę mockowych
@@ -21,11 +28,54 @@ const DAY_MS = 86_400_000;
  */
 const MOCK_SNAPSHOT_COUNT: number | null = null;
 
+/** Pusta lista snapshotów używana do czasu wczytania danych. */
 const EMPTY_SNAPSHOTS: PortfolioSnapshot[] = [];
 
-/** Właściwości wykresu historii zysku portfela. */
+/** Czas przytrzymania słupka przed pokazaniem jego wyniku (ms). */
+const BAR_LONG_PRESS_DELAY_MS = 320;
+/** Odstęp między słupkami (px). */
+const BARS_GAP = 3;
+/** Czy interfejs działa w przeglądarce (najechanie kursorem zamiast przytrzymania). */
+const IS_WEB = Platform.OS === "web";
+
+/** Bazowe rozmiary czcionek wykresu (px). */
+const CHART_FONT_SIZE = {
+  axis: 9,
+  date: 10,
+  slotDate: 8,
+  state: 12,
+} as const;
+
+/**
+ * Wynik portfela ze wskazanego dnia wykresu.
+ *
+ * Kwota pozostaje w walucie portfela, a procent jest liczony względem kosztu aktywów.
+ */
+export interface PortfolioSnapshotSelection {
+  /** Numer dnia snapshotu. */
+  snapshotDate: number;
+  /** Zysk/strata z tego dnia w walucie portfela. */
+  profit: number;
+  /** Zysk/strata z tego dnia jako procent kosztu aktywów. */
+  profitPercent: number;
+}
+
+/**
+ * Właściwości {@link PortfolioValueBarChart}.
+ * @inline
+ */
 interface PortfolioValueBarChartProps {
+  /** Portfel, którego historia jest wyświetlana. */
   portfolio: Portfolio;
+  /** Data wskazanego słupka albo `null`, gdy pokazywany jest bieżący wynik. */
+  selectedDate: number | null;
+  /**
+   * Wywoływane po wskazaniu słupka (najechanie na webie, przytrzymanie na
+   * urządzeniu dotykowym); `null` po zjechaniu kursorem lub zwolnieniu palca.
+   */
+  onSelectPoint: (selection: PortfolioSnapshotSelection | null) => void;
+  /** Mnożnik rozmiaru tekstów wspólny z kartą portfela. */
+  textScale?: number;
 }
 
 interface PortfolioSnapshotLoadResult {
@@ -34,17 +84,41 @@ interface PortfolioSnapshotLoadResult {
   failed: boolean;
 }
 
+/** Punkt wykresu z wartością w walucie wyświetlanej i wynikiem procentowym. */
+interface DisplayedSnapshotPoint {
+  /** Numer dnia snapshotu. */
+  snapshotDate: number;
+  /** Zysk/strata w walucie portfela. */
+  value: number;
+  /** Zysk/strata przeliczony na walutę wyświetlaną. */
+  displayedValue: number;
+  /** Zysk/strata jako procent kosztu aktywów. */
+  profitPercent: number;
+}
+
 /**
  * Pokazuje łączny zysk/stratę portfela w kolejnych snapshotach.
+ *
+ * Wskazanie słupka przekazuje jego wynik do karty portfela przez
+ * `onSelectPoint`. Na webie wystarczy najechanie kursorem, a na urządzeniach
+ * dotykowych trzeba słupek przytrzymać i można przesuwać palcem po kolejnych
+ * słupkach.
+ *
+ * @param props Właściwości komponentu.
  */
 export function PortfolioValueBarChart({
   portfolio,
+  selectedDate,
+  onSelectPoint,
+  textScale = 1,
 }: PortfolioValueBarChartProps) {
   const { colors } = useTheme();
   const display = useDisplayCurrency();
   const [snapshotLoadResult, setSnapshotLoadResult] =
     useState<PortfolioSnapshotLoadResult | null>(null);
-  const [selectedDate, setSelectedDate] = useState<number | null>(null);
+  const plotWidthRef = useRef(0);
+  const selectAtXRef = useRef<(x: number, width: number) => void>(() => {});
+  const clearSelectionRef = useRef<() => void>(() => {});
   const currentLoadResult =
     snapshotLoadResult?.portfolio === portfolio ? snapshotLoadResult : null;
   const snapshots = currentLoadResult?.snapshots ?? EMPTY_SNAPSHOTS;
@@ -65,10 +139,17 @@ export function PortfolioValueBarChart({
               );
 
         if (active) {
-          setSnapshotLoadResult({ portfolio, snapshots: result, failed: false });
+          setSnapshotLoadResult({
+            portfolio,
+            snapshots: result,
+            failed: false,
+          });
         }
       } catch (error: unknown) {
-        console.error("Nie udało się wczytać historii wartości portfela:", error);
+        console.error(
+          "Nie udało się wczytać historii wartości portfela:",
+          error,
+        );
         if (active) {
           setSnapshotLoadResult({ portfolio, snapshots: [], failed: true });
         }
@@ -89,17 +170,26 @@ export function PortfolioValueBarChart({
     [snapshots, range],
   );
   // Wartości są przeliczane na walutę wyświetlaną, bez zmiany danych źródłowych.
-  const displayedPoints = useMemo(
-    () =>
-      points.map((point) => ({
-        ...point,
+  const displayedPoints = useMemo<DisplayedSnapshotPoint[]>(() => {
+    const snapshotsByDate = new Map(
+      snapshots.map((snapshot) => [snapshot.snapshot_date, snapshot]),
+    );
+
+    return points.map((point) => {
+      const snapshot = snapshotsByDate.get(point.snapshotDate);
+      const costValue = (snapshot?.assets_value ?? 0) - point.value;
+
+      return {
+        snapshotDate: point.snapshotDate,
+        value: point.value,
         displayedValue: display.convertForDisplay(
           point.value,
           portfolio.currency,
         ),
-      })),
-    [display, points, portfolio.currency],
-  );
+        profitPercent: costValue > 0 ? (point.value / costValue) * 100 : 0,
+      };
+    });
+  }, [display, points, portfolio.currency, snapshots]);
 
   const lastIndex = displayedPoints.length - 1;
   const hasFewerThanSevenPoints = displayedPoints.length < 7;
@@ -107,28 +197,114 @@ export function PortfolioValueBarChart({
   const firstSlotDate = hasFewerThanSevenPoints
     ? (displayedPoints[lastIndex]?.snapshotDate ?? 0) - barSlotCount + 1
     : (displayedPoints[0]?.snapshotDate ?? 0);
-  const activeIndex =
-    selectedDate === null
-      ? lastIndex
-      : displayedPoints.findIndex((point) => point.snapshotDate === selectedDate);
-  const selectedPoint =
-    activeIndex >= 0 ? displayedPoints[activeIndex] : displayedPoints[lastIndex];
+  const hasSelectedPoint =
+    selectedDate !== null &&
+    displayedPoints.some((point) => point.snapshotDate === selectedDate);
   const values = displayedPoints.map((point) => point.displayedValue);
   const minValue = values.length ? Math.min(0, ...values) : 0;
   const maxValue = values.length ? Math.max(0, ...values) : 0;
   const valueSpan = maxValue - minValue;
   const zeroRatio = valueSpan === 0 ? 1 : maxValue / valueSpan;
-  const firstValue = displayedPoints[0]?.displayedValue ?? 0;
-  const lastValue = displayedPoints[lastIndex]?.displayedValue ?? 0;
-  // To różnica wartości na początku i końcu zakresu, bez korekty o wpłaty i wypłaty.
-  const change = lastValue - firstValue;
-  const changeColor = change >= 0 ? colors.positive : colors.negative;
   const currencySymbol = display.displaySymbol(portfolio.currency);
+  const fontSize = (size: number) => ({ fontSize: size * textScale });
+
+  // Gdy wybrany dzień zniknie z zakresu (np. po przesunięciu okna historii),
+  // wracamy do bieżącego wyniku zamiast zostawiać nieaktualny wybór.
+  useEffect(() => {
+    if (
+      selectedDate !== null &&
+      displayedPoints.length > 0 &&
+      !hasSelectedPoint
+    ) {
+      onSelectPoint(null);
+    }
+  }, [displayedPoints.length, hasSelectedPoint, onSelectPoint, selectedDate]);
+
+  const selectPoint = (point: DisplayedSnapshotPoint) => {
+    onSelectPoint({
+      snapshotDate: point.snapshotDate,
+      profit: point.value,
+      profitPercent: point.profitPercent,
+    });
+  };
+
+  /**
+   * Wybiera słupek znajdujący się pod poziomą pozycją `x` w obszarze wykresu
+   * o szerokości `width`. Wspólne dla najechania kursorem i gestu na mobile.
+   */
+  const selectPointAtX = (x: number, width: number) => {
+    if (width <= 0) return;
+
+    const clampedX = Math.min(Math.max(x, 0), width - 1);
+    const slotWidth = (width - BARS_GAP * (barSlotCount - 1)) / barSlotCount;
+    if (slotWidth <= 0) return;
+
+    const index = Math.min(
+      barSlotCount - 1,
+      Math.max(0, Math.floor(clampedX / (slotWidth + BARS_GAP))),
+    );
+    const slotDate = firstSlotDate + index;
+    const point = hasFewerThanSevenPoints
+      ? displayedPoints.find((item) => item.snapshotDate === slotDate)
+      : displayedPoints[index];
+
+    if (!point) {
+      if (selectedDate !== null) onSelectPoint(null);
+      return;
+    }
+    if (selectedDate === point.snapshotDate) return;
+
+    selectPoint(point);
+  };
+  useEffect(() => {
+    selectAtXRef.current = selectPointAtX;
+    clearSelectionRef.current = () => onSelectPoint(null);
+  });
+
+  // eslint-disable-next-line react-hooks/refs
+  const [longPressGesture] = useState(() =>
+    Gesture.LongPress()
+      .minDuration(BAR_LONG_PRESS_DELAY_MS)
+      .maxDistance(999999)
+      .runOnJS(true)
+      .onStart((event) => {
+        selectAtXRef.current(event.x, plotWidthRef.current);
+      })
+      .onTouchesMove((event) => {
+        const touch = event.allTouches[0];
+        if (touch) {
+          selectAtXRef.current(touch.x, plotWidthRef.current);
+        }
+      })
+      .onFinalize(() => {
+        clearSelectionRef.current();
+      }),
+  );
+
+  const handlePlotPointerMove = (event: PointerEvent) => {
+    if (!IS_WEB) return;
+
+    const bounds = (
+      event.currentTarget as unknown as HTMLElement
+    ).getBoundingClientRect();
+    const { clientX } = event.nativeEvent as unknown as { clientX: number };
+    selectPointAtX(clientX - bounds.left, bounds.width);
+  };
+
+  const handlePlotPointerLeave = () => {
+    if (IS_WEB) onSelectPoint(null);
+  };
 
   if (loading) {
     return (
       <View style={styles.stateContainer}>
-        <Text style={[styles.stateText, { color: colors.textMuted }]}>
+        <Text
+          style={[
+            styles.stateText,
+            fontSize(CHART_FONT_SIZE.state),
+            { color: colors.textMuted },
+          ]}
+        >
           Ładowanie historii...
         </Text>
       </View>
@@ -138,7 +314,13 @@ export function PortfolioValueBarChart({
   if (loadFailed || displayedPoints.length === 0) {
     return (
       <View style={styles.stateContainer}>
-        <Text style={[styles.stateText, { color: colors.textMuted }]}>
+        <Text
+          style={[
+            styles.stateText,
+            fontSize(CHART_FONT_SIZE.state),
+            { color: colors.textMuted },
+          ]}
+        >
           {loadFailed
             ? "Nie udało się wczytać historii wartości."
             : "Historia wartości pojawi się po zapisaniu pierwszego snapshotu."}
@@ -149,23 +331,34 @@ export function PortfolioValueBarChart({
 
   return (
     <View style={styles.container}>
-      {/* {displayedPoints.length > 1 && (
-        <Text style={[styles.change, { color: changeColor }]}>
-          {formatSignedMoney(change, currencySymbol)}
-        </Text>
-      )} */}
-
       <View style={styles.chart}>
         <View style={styles.axisLabels}>
-          <Text style={[styles.axisLabel, { color: colors.textMuted }]}>
+          <Text
+            style={[
+              styles.axisLabel,
+              fontSize(CHART_FONT_SIZE.axis),
+              { color: colors.textMuted },
+            ]}
+          >
             {formatCompactMoney(maxValue, currencySymbol)}
           </Text>
-          <Text style={[styles.axisLabel, { color: colors.textMuted }]}>
+          <Text
+            style={[
+              styles.axisLabel,
+              fontSize(CHART_FONT_SIZE.axis),
+              { color: colors.textMuted },
+            ]}
+          >
             {formatCompactMoney(minValue, currencySymbol)}
           </Text>
         </View>
 
-        <View style={styles.plot}>
+        <View
+          style={styles.plot}
+          onLayout={(event) => {
+            plotWidthRef.current = event.nativeEvent.layout.width;
+          }}
+        >
           <View
             style={[
               styles.gridLine,
@@ -202,16 +395,11 @@ export function PortfolioValueBarChart({
             {Array.from({ length: barSlotCount }, (_, index) => {
               const slotDate = firstSlotDate + index;
               const point = hasFewerThanSevenPoints
-                ? displayedPoints.find(
-                    (item) => item.snapshotDate === slotDate,
-                  )
+                ? displayedPoints.find((item) => item.snapshotDate === slotDate)
                 : displayedPoints[index];
               if (!point) {
                 return (
-                  <View
-                    key={`empty-slot-${slotDate}`}
-                    style={styles.barSlot}
-                  />
+                  <View key={`empty-slot-${slotDate}`} style={styles.barSlot} />
                 );
               }
 
@@ -223,18 +411,24 @@ export function PortfolioValueBarChart({
                       2,
                       (Math.abs(point.displayedValue) / valueSpan) * 100,
                     );
-              const selected = point.snapshotDate === selectedPoint?.snapshotDate;
+              const selected = point.snapshotDate === selectedDate;
+              const dimmed = hasSelectedPoint && !selected;
 
               return (
-                <Pressable
+                <View
                   key={point.snapshotDate}
+                  accessible
                   accessibilityRole="button"
-                  accessibilityLabel={`${formatSnapshotDate(point.snapshotDate)}, ${display.formatMoneyForDisplay(
-                    point.value,
-                    portfolio.currency,
+                  accessibilityLabel={`${formatSnapshotDate(point.snapshotDate)}, ${formatSignedMoney(
+                    point.displayedValue,
+                    currencySymbol,
                   )}`}
+                  accessibilityHint={
+                    IS_WEB
+                      ? "Najedź kursorem, aby zobaczyć wynik portfela z tego dnia"
+                      : "Przytrzymaj i przeciągnij po wykresie, aby porównać dni"
+                  }
                   accessibilityState={{ selected }}
-                  onPress={() => setSelectedDate(point.snapshotDate)}
                   style={styles.barSlot}
                 >
                   <View
@@ -250,78 +444,95 @@ export function PortfolioValueBarChart({
                         borderTopRightRadius: isProfit ? 4 : undefined,
                         borderBottomLeftRadius: isProfit ? undefined : 4,
                         borderBottomRightRadius: isProfit ? undefined : 4,
-                        backgroundColor: isProfit
-                          ? colors.positive
-                          : colors.negative,
-                        opacity: selected ? 1 : 0.55,
+                        backgroundColor: dimmed
+                          ? colors.textMuted
+                          : isProfit
+                            ? colors.positive
+                            : colors.negative,
+                        opacity: dimmed ? 0.45 : 1,
                       },
                     ]}
                   />
-                </Pressable>
+                </View>
               );
             })}
           </View>
+
+          {IS_WEB ? (
+            <View
+              style={StyleSheet.absoluteFill}
+              onPointerMove={handlePlotPointerMove}
+              onPointerLeave={handlePlotPointerLeave}
+              accessibilityElementsHidden
+              importantForAccessibility="no-hide-descendants"
+            />
+          ) : (
+            <GestureDetector gesture={longPressGesture}>
+              <View
+                style={StyleSheet.absoluteFill}
+                collapsable={false}
+                accessibilityElementsHidden
+                importantForAccessibility="no-hide-descendants"
+              />
+            </GestureDetector>
+          )}
         </View>
       </View>
 
       <View style={styles.dateLabels}>
-        {hasFewerThanSevenPoints
-          ? Array.from({ length: barSlotCount }, (_, index) => {
-              const slotDate = firstSlotDate + index;
-              return (
-                <Text
-                  key={slotDate}
-                  style={[styles.slotDateLabel, { color: colors.textMuted }]}
-                  numberOfLines={1}
-                >
-                  {formatSnapshotDate(slotDate)}
-                </Text>
-              );
-            })
-          : (
-            <>
-              <Text style={[styles.dateLabel, { color: colors.textMuted }]}>
-                {formatSnapshotDate(displayedPoints[0].snapshotDate)}
+        {hasFewerThanSevenPoints ? (
+          Array.from({ length: barSlotCount }, (_, index) => {
+            const slotDate = firstSlotDate + index;
+            return (
+              <Text
+                key={slotDate}
+                style={[
+                  styles.slotDateLabel,
+                  fontSize(CHART_FONT_SIZE.slotDate),
+                  { color: colors.textMuted },
+                ]}
+                numberOfLines={1}
+              >
+                {formatSnapshotDate(slotDate)}
               </Text>
-              <Text style={[styles.dateLabel, { color: colors.textMuted }]}>
-                {formatSnapshotDate(displayedPoints[lastIndex].snapshotDate)}
-              </Text>
-            </>
-          )}
+            );
+          })
+        ) : (
+          <>
+            <Text
+              style={[
+                fontSize(CHART_FONT_SIZE.date),
+                { color: colors.textMuted },
+              ]}
+            >
+              {formatSnapshotDate(displayedPoints[0].snapshotDate)}
+            </Text>
+            <Text
+              style={[
+                fontSize(CHART_FONT_SIZE.date),
+                { color: colors.textMuted },
+              ]}
+            >
+              {formatSnapshotDate(displayedPoints[lastIndex].snapshotDate)}
+            </Text>
+          </>
+        )}
       </View>
-
-      {selectedPoint && (
-        <View
-          style={[
-            styles.selectedPoint,
-            {
-              backgroundColor: colors.surfaceGlass,
-              borderColor: changeColor,
-              borderWidth: 1,
-            },
-          ]}
-        >
-          <Text style={[styles.selectedDate, { color: colors.textMuted }]}>
-            {formatSnapshotDate(selectedPoint.snapshotDate, true)}
-          </Text>
-          <Text style={[styles.selectedValue, { color: colors.text }]}>
-            {formatSignedMoney(selectedPoint.displayedValue, currencySymbol)}
-          </Text>
-        </View>
-      )}
-
-      {displayedPoints.length === 1 && (
-        <Text style={[styles.firstSnapshotHint, { color: colors.textMuted }]}>
-          Kolejne dni pojawią się na wykresie wraz z nowymi snapshotami.
-        </Text>
-      )}
     </View>
   );
 }
 
+/**
+ * Formatuje kwotę w postaci skróconej, np. `12,3 tys. zł`.
+ *
+ * @param value Kwota w walucie wyświetlanej.
+ * @param currencySymbol Symbol waluty wyświetlanej.
+ * @returns Skrócona kwota z symbolem waluty.
+ */
 function formatCompactMoney(value: number, currencySymbol: string): string {
   const absoluteValue = Math.abs(value);
-  const divisor = absoluteValue >= 1_000_000 ? 1_000_000 : absoluteValue >= 1_000 ? 1_000 : 1;
+  const divisor =
+    absoluteValue >= 1_000_000 ? 1_000_000 : absoluteValue >= 1_000 ? 1_000 : 1;
   const suffix =
     divisor === 1_000_000 ? " mln" : divisor === 1_000 ? " tys." : "";
   const formatted = (value / divisor).toLocaleString("pl-PL", {
@@ -331,6 +542,13 @@ function formatCompactMoney(value: number, currencySymbol: string): string {
   return `${formatted}${suffix} ${currencySymbol}`.trim();
 }
 
+/**
+ * Formatuje kwotę ze znakiem `+`/`−`, np. `+1 234,56 zł`.
+ *
+ * @param value Kwota w walucie wyświetlanej.
+ * @param currencySymbol Symbol waluty wyświetlanej.
+ * @returns Kwota ze znakiem i symbolem waluty.
+ */
 function formatSignedMoney(value: number, currencySymbol: string): string {
   const sign = value > 0 ? "+" : value < 0 ? "−" : "";
   const formatted = Math.abs(value).toLocaleString("pl-PL", {
@@ -341,28 +559,25 @@ function formatSignedMoney(value: number, currencySymbol: string): string {
   return `${sign}${formatted} ${currencySymbol}`.trim();
 }
 
-function formatSnapshotDate(snapshotDate: number, includeYear = false): string {
+/**
+ * Formatuje numer dnia snapshotu jako krótką datę (np. `12 gru`).
+ *
+ * @param snapshotDate Numer dnia od 1970-01-01 liczony w UTC.
+ * @returns Data w polskim formacie, bez roku.
+ */
+export function formatSnapshotDate(snapshotDate: number): string {
   return new Date(snapshotDate * DAY_MS).toLocaleDateString("pl-PL", {
     day: "numeric",
     month: "short",
-    ...(includeYear ? { year: "numeric" } : {}),
     timeZone: "UTC",
   });
 }
 
 const styles = StyleSheet.create({
   container: {
-    
     borderRadius: 12,
     marginTop: 8,
     padding: 8,
-  },
-  change: {
-    alignSelf: "flex-end",
-    fontSize: 12,
-    fontWeight: "700",
-    fontVariant: ["tabular-nums"],
-    marginBottom: 4,
   },
   chart: {
     flexDirection: "row",
@@ -377,7 +592,6 @@ const styles = StyleSheet.create({
     width: 40,
   },
   axisLabel: {
-    fontSize: 9,
     fontVariant: ["tabular-nums"],
   },
   plot: {
@@ -410,7 +624,7 @@ const styles = StyleSheet.create({
   bars: {
     alignItems: "flex-end",
     flexDirection: "row",
-    gap: 3,
+    gap: BARS_GAP,
     height: "100%",
     justifyContent: "space-between",
   },
@@ -434,31 +648,9 @@ const styles = StyleSheet.create({
     marginBottom: 2,
     gap: 3,
   },
-  dateLabel: {
-    fontSize: 10,
-  },
   slotDateLabel: {
     flex: 1,
-    fontSize: 8,
     textAlign: "center",
-  },
-  selectedPoint: {
-    alignItems: "center",
-    borderRadius: 9,
-    flexDirection: "row",
-    justifyContent: "space-between",
-    marginTop: 5,
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-  
-  },
-  selectedDate: {
-    fontSize: 11,
-  },
-  selectedValue: {
-    fontSize: 12,
-    fontWeight: "700",
-    fontVariant: ["tabular-nums"],
   },
   stateContainer: {
     backgroundColor: "rgba(128, 128, 128, 0.1)",
@@ -467,12 +659,6 @@ const styles = StyleSheet.create({
     padding: 8,
   },
   stateText: {
-    fontSize: 12,
-    textAlign: "center",
-  },
-  firstSnapshotHint: {
-    fontSize: 11,
-    marginTop: 8,
     textAlign: "center",
   },
 });
