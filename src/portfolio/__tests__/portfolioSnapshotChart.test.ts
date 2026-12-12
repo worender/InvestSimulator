@@ -48,16 +48,32 @@ describe("getPortfolioSnapshotPoints", () => {
     expect(points).toEqual([{ snapshotDate: 100, value: 75 }]);
   });
 
-  it("ogranicza długą historię do 30 punktów, zachowując jej pierwszy i ostatni punkt", () => {
+  it("grupuje długą historię do 20 punktów — po ostatnim snapshocie z każdego okresu", () => {
+    // 100 dni, zysk = 10 × numer dnia, żeby było widać, który snapshot trafił do wyniku.
     const snapshots = Array.from({ length: 100 }, (_, index) =>
-      snapshot(index + 1, 1000 + index),
+      snapshot(index + 1, 0, 0, (index + 1) * 10),
     );
 
     const points = getPortfolioSnapshotPoints(snapshots, "1Y", 100);
 
-    expect(points).toHaveLength(30);
-    expect(points[0].snapshotDate).toBe(1);
+    // 100 dni / 20 słupków = okresy po 5 dni; z każdego zostaje ostatni dzień.
+    const expectedDays = Array.from(
+      { length: 20 },
+      (_, index) => (index + 1) * 5,
+    );
+    expect(points).toEqual(
+      expectedDays.map((day) => ({ snapshotDate: day, value: day * 10 })),
+    );
+    // Najnowszy snapshot jest zawsze ostatnim słupkiem.
     expect(points[points.length - 1].snapshotDate).toBe(100);
+  });
+
+  it("historii mieszczącej się w limicie nie grupuje", () => {
+    const snapshots = Array.from({ length: 20 }, (_, index) =>
+      snapshot(index + 1, 0, 0, index),
+    );
+
+    expect(getPortfolioSnapshotPoints(snapshots, "30D", 20)).toHaveLength(20);
   });
 });
 
@@ -74,5 +90,3 @@ describe("getSnapshotRangeForCount", () => {
     expect(getSnapshotRangeForCount(count)).toBe(range);
   });
 });
-
-
