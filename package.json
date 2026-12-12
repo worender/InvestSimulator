@@ -54,8 +54,8 @@
     "typescript": "~6.0.3"
   },
   "scripts": {
-    "test": "jest",
-    "test:coverage": "jest --coverage",
+    "test": "jest --selectProjects app backend",
+    "test:coverage": "jest --selectProjects app backend --coverage",
     "start": "expo start",
     "start:tailscale": "cross-env EXPO_PACKAGER_PROXY_URL=http://100.71.7.82:8081 expo start --lan --go",
     "reset-project": "node ./scripts/reset-project.js",
@@ -65,18 +65,61 @@
     "lint": "expo lint",
     "typecheck": "tsc --noEmit",
     "postinstall": "patch-package",
-    "docs": "typedoc"
+    "docs": "typedoc",
+    "test:backend": "jest --selectProjects backend",
+    "test:functional": "node tests/functional/run.mjs",
+    "test:perf": "jest --selectProjects perf",
+    "perf:api": "node tests/performance/api.mjs",
+    "perf:bundle": "node tests/performance/bundle.mjs",
+    "perf:web": "node tests/performance/web.mjs --prod",
+    "debug:trace": "node tests/debug/trace.mjs"
   },
   "private": true,
   "allowScripts": {
     "eslint@9.39.5": true
   },
   "jest": {
-    "preset": "jest-expo",
-    "collectCoverageFrom": [
-      "src/**/*.{ts,tsx}",
-      "!src/**/__tests__/**",
-      "!src/app/**"
+    "projects": [
+      {
+        "displayName": "app",
+        "preset": "jest-expo",
+        "testPathIgnorePatterns": [
+          "/node_modules/",
+          "<rootDir>/backend/"
+        ],
+        "collectCoverageFrom": [
+          "src/**/*.{ts,tsx}",
+          "!src/**/__tests__/**",
+          "!src/testing/**",
+          "!src/app/**"
+        ]
+      },
+      {
+        "displayName": "backend",
+        "testEnvironment": "node",
+        "roots": [
+          "<rootDir>/backend"
+        ],
+        "testMatch": [
+          "**/__tests__/**/*.test.js"
+        ],
+        "transform": {},
+        "collectCoverageFrom": [
+          "backend/**/*.js",
+          "!backend/**/__tests__/**",
+          "!backend/node_modules/**"
+        ]
+      },
+      {
+        "displayName": "perf",
+        "preset": "jest-expo",
+        "roots": [
+          "<rootDir>/tests/performance"
+        ],
+        "testMatch": [
+          "**/*.perf.ts"
+        ]
+      }
     ]
   }
 }

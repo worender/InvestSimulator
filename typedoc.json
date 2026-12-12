@@ -2,7 +2,12 @@
   "$schema": "https://typedoc.org/schema.json",
   "name": "InvestSimulator",
   "tsconfig": "./tsconfig.typedoc.json",
-  "entryPoints": ["./src", "./backend/server.js", "./backend/newsQuality.js"],
+  "entryPoints": [
+    "./src",
+    "./backend/server.js",
+    "./backend/newsQuality.js",
+    "./backend/logger.js"
+  ],
   "entryPointStrategy": "expand",
   "exclude": ["**/__tests__/**", "**/node_modules/**"],
   "out": "./docs",
