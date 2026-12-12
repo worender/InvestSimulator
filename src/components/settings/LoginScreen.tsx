@@ -218,11 +218,17 @@ export function LoginScreen() {
   // Nowe konto zostaje zaznaczone, ale logowanie nadal wymaga potwierdzenia
   // przez użytkownika (automatyczne logowanie to osobne zadanie, issue #42).
   const createAccount = useCallback(
-    async ({ name, avatarUri, password: newPassword }: CreateAccountInput) => {
+    async ({
+      name,
+      avatarUri,
+      password: newPassword,
+      biometric,
+    }: CreateAccountInput) => {
       const profile = await addAccount({
         username: name,
         avatarUri,
         password: newPassword,
+        biometric,
       });
       setSelectedId(profile.id);
       setPassword("");

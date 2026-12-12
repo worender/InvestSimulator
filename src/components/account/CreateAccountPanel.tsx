@@ -1,7 +1,9 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
+import * as LocalAuthentication from "expo-local-authentication";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  Platform,
   Pressable,
   StyleSheet,
   Text,
@@ -68,18 +70,49 @@ export function CreateAccountPanel({
   const [formError, setFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [passwordSupported, setPasswordSupported] = useState(false);
+  const [useBiometric, setUseBiometric] = useState(false);
+  const [biometricSupported, setBiometricSupported] = useState(false);
 
   useEffect(() => {
     let active = true;
     void isPasswordStorageAvailable().then((available) => {
       if (active) setPasswordSupported(available);
     });
+    // Biometria tylko na telefonie z czytnikiem i zapisanym odciskiem/twarzą.
+    if (Platform.OS !== "web") {
+      void Promise.all([
+        LocalAuthentication.hasHardwareAsync(),
+        LocalAuthentication.isEnrolledAsync(),
+      ])
+        .then(([hardware, enrolled]) => {
+          if (active) setBiometricSupported(hardware && enrolled);
+        })
+        .catch(() => {});
+    }
     return () => {
       active = false;
     };
   }, []);
 
   const withPassword = passwordSupported && usePassword;
+  const withBiometric = withPassword && biometricSupported && useBiometric;
+
+  // Włączenie wymaga potwierdzenia tożsamości — tak jak w ustawieniach konta.
+  const toggleBiometric = async (enabled: boolean) => {
+    if (!enabled) {
+      setUseBiometric(false);
+      return;
+    }
+    try {
+      const result = await LocalAuthentication.authenticateAsync({
+        promptMessage: "Włącz logowanie biometryczne",
+        cancelLabel: "Anuluj",
+      });
+      if (result.success) setUseBiometric(true);
+    } catch {
+      setUseBiometric(false);
+    }
+  };
 
   const errors = useMemo(
     () =>
@@ -125,6 +158,7 @@ export function CreateAccountPanel({
         name: name.trim(),
         avatarUri,
         password: withPassword ? password : null,
+        biometric: withBiometric,
       });
     } catch (error) {
       const message =
@@ -312,6 +346,45 @@ export function CreateAccountPanel({
             isNew
             onSubmitEditing={submit}
           />
+          {biometricSupported ? (
+            <Pressable
+              onPress={() => void toggleBiometric(!useBiometric)}
+              accessible={false}
+              style={[
+                styles.passwordToggle,
+                {
+                  backgroundColor: colors.surfaceMutedGlass,
+                  borderColor: colors.borderGlass,
+                },
+              ]}
+            >
+              <Ionicons
+                name="finger-print-outline"
+                size={20}
+                color={colors.accent}
+              />
+              <View style={styles.passwordToggleText}>
+                <Text
+                  style={[styles.passwordToggleTitle, { color: colors.text }]}
+                >
+                  Logowanie biometrią
+                </Text>
+                <Text
+                  style={[
+                    styles.passwordToggleSubtitle,
+                    { color: colors.textMuted },
+                  ]}
+                >
+                  Loguj się odciskiem palca lub twarzą zamiast wpisywać hasło.
+                </Text>
+              </View>
+              <SettingsToggle
+                value={useBiometric}
+                onChange={(value) => void toggleBiometric(value)}
+                accessibilityLabel="Włącz logowanie biometrią"
+              />
+            </Pressable>
+          ) : null}
         </View>
       ) : null}
 

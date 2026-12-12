@@ -940,11 +940,12 @@ export default function SettingsScreen() {
       {addAccountOpen ? (
         <CreateAccountSheet
           onClose={() => setAddAccountOpen(false)}
-          onSubmit={async ({ name, avatarUri, password }) => {
+          onSubmit={async ({ name, avatarUri, password, biometric }) => {
             const profile = await addAccount({
               username: name,
               avatarUri,
               password,
+              biometric,
             });
 
             setFontSizeDraft(null);

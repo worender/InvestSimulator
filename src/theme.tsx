@@ -292,6 +292,8 @@ type ThemeContextValue = {
     username: string;
     avatarUri?: string | null;
     password?: string | null;
+    /** Włącza logowanie biometrią — działa tylko razem z hasłem. */
+    biometric?: boolean;
   }) => Promise<UserProfile>;
   /**
    * Aktualizuje profil aktywnego konta. Zwraca `true` po sukcesie, `false` przy
@@ -591,6 +593,7 @@ export function ThemeProvider({ children }: PropsWithChildren) {
       username: string;
       avatarUri?: string | null;
       password?: string | null;
+      biometric?: boolean;
     }) => {
       const profile = await createUserProfile({
         username: input.username,
@@ -600,6 +603,10 @@ export function ThemeProvider({ children }: PropsWithChildren) {
       if (input.password) {
         try {
           await setPassword(profile.id, input.password);
+          // Biometria wymaga hasła, więc zapisujemy ją dopiero po udanym zapisie hasła.
+          if (input.biometric) {
+            await updateSettings({ user_id: profile.id, biometric_enabled: 1 });
+          }
         } catch {
           // Konto już istnieje, więc nie cofamy jego utworzenia — informujemy
           // tylko, że hasło trzeba ustawić ponownie w ustawieniach.

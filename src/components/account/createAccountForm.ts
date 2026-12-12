@@ -22,6 +22,8 @@ export type CreateAccountInput = {
   name: string;
   avatarUri: string | null;
   password: string | null;
+  /** Włącza logowanie biometrią (tylko gdy ustawiono hasło, na telefonie). */
+  biometric: boolean;
 };
 
 function messageOf(error: unknown): string {
