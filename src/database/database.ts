@@ -2269,6 +2269,7 @@ export async function createTransaction(
       }
 
       tax = roundMoney(calculateCapitalGainsTax(realizedProfit));
+      console.log(`Sprzedaż ${quantity} ${symbol} z portfela ${input.id_wallet}: zysk ${realizedProfit.toFixed(2)}, podatek ${tax.toFixed(2)}`);
       walletTotal = Math.max(0, roundMoney(creditedValue) - tax);
 
       await database.runAsync(
