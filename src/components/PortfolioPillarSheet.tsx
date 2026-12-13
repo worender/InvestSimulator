@@ -1,5 +1,6 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { Pressable, StyleSheet, Text, View } from "react-native";
+import { hapticSelection } from "../haptics";
 import {
   PORTFOLIO_PILLARS,
   type PortfolioPillarKey,
@@ -36,7 +37,10 @@ export function PortfolioPillarSheet({
           return (
             <Pressable
               key={option.key}
-              onPress={() => onSelect(option.key)}
+              onPress={() => {
+                hapticSelection();
+                onSelect(option.key);
+              }}
               disabled={selected}
               accessibilityRole="button"
               accessibilityLabel={`${option.title}${selected ? ", już dodano" : ""}`}

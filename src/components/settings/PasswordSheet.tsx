@@ -21,6 +21,7 @@ import {
   setPassword,
   verifyPassword,
 } from "../../database/passwords";
+import { hapticLight, hapticWarning } from "../../haptics";
 import { NOTIFICATION_GROUPS, notify } from "../../notificationBus";
 import { useTheme } from "../../theme";
 import { SettingsSheet, useSettingsSheetKeyboard } from "./SettingsSheet";
@@ -173,6 +174,7 @@ export function PasswordSheet({
       return;
     }
 
+    hapticLight();
     setSaving(true);
     try {
       if (configured) {
@@ -210,6 +212,7 @@ export function PasswordSheet({
   };
 
   const remove = async () => {
+    hapticWarning();
     setSaving(true);
     try {
       const valid = await verifyPassword(userId, currentPassword);

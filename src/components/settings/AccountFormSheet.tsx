@@ -15,6 +15,7 @@ import {
   View,
   type TextInputInstance,
 } from "react-native";
+import { hapticLight } from "../../haptics";
 import { useTheme } from "../../theme";
 import { AccountAvatar } from "./AccountAvatar";
 import { useAvatarPicker } from "./AvatarSourceModal";
@@ -74,6 +75,7 @@ export function AccountFormSheet({
     const trimmed = name.trim();
     if (!trimmed) return;
 
+    hapticLight();
     setSaving(true);
     try {
       await onSaved({ name: trimmed, avatarUri });

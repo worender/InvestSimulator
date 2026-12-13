@@ -41,6 +41,11 @@ import {
   type OrderExecutionResult,
 } from "../database/orders";
 import { useDisplayCurrency } from "../displayCurrency";
+import {
+  hapticLight,
+  hapticRigid,
+  hapticSelection,
+} from "../haptics";
 import { NOTIFICATION_GROUPS, notify } from "../notificationBus";
 import { NotificationHost } from "../notifications";
 import { getPillarOption, type PortfolioPillarKey } from "../portfolio/pillars";
@@ -317,6 +322,7 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
     `${formatNumber(num)} ${currencySymbol(currency)}`;
 
   const handleStepQuantity = (delta: number) => {
+    hapticSelection();
     if (inputMode === "amount") {
       const next = Math.max(0, parsedAmount + delta * 100);
       setAmountStr(formatAmountInput(next.toFixed(2)));
@@ -330,6 +336,7 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
   };
 
   const handleToggleInputMode = () => {
+    hapticLight();
     modeRotation.value = withTiming(modeRotation.value + 180, {
       duration: 320,
       easing: Easing.out(Easing.cubic),
@@ -350,6 +357,7 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
 
   const handleSetMaxForBuy = () => {
     if (buyUnitPrice <= 0) return;
+    hapticLight();
     const maxBudget = cashBalance / buyReserveFactor;
 
     if (inputMode === "amount") {
@@ -366,6 +374,7 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
   };
 
   const handleSetMaxForSell = () => {
+    hapticLight();
     if (inputMode === "amount") {
       setAmountStr(
         formatAmountInput((ownedQuantity * sellUnitPrice).toFixed(2)),
@@ -380,6 +389,10 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
   const openConfirmation = (draft: OrderDraft) => {
     setOrderDraft(draft);
     setTradeModal("confirmation");
+  };
+
+  const closeTradeModal = () => {
+    setTradeModal(null);
   };
 
   const handleExecuteBuy = () => {
@@ -529,6 +542,7 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
       return;
     }
 
+    hapticRigid();
     setBusy(true);
 
     try {
@@ -692,7 +706,10 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
               return (
                 <Pressable
                   key={value}
-                  onPress={() => setLeverage(value)}
+                  onPress={() => {
+                    hapticSelection();
+                    setLeverage(value);
+                  }}
                   accessibilityRole="button"
                   accessibilityLabel={`Ustaw dźwignię ${value}:1`}
                   style={[
@@ -958,7 +975,7 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
         >
           <Pressable
             style={StyleSheet.absoluteFill}
-            onPress={() => setTradeModal(null)}
+            onPress={closeTradeModal}
             disabled={busy}
             accessibilityLabel="Zamknij okno zlecenia"
           />
@@ -1002,7 +1019,7 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
                   </Text>
                   <View style={styles.modalActions}>
                     <Pressable
-                      onPress={() => setTradeModal(null)}
+                      onPress={closeTradeModal}
                       disabled={busy}
                       style={[
                         styles.modalAction,
@@ -1445,9 +1462,12 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
                           return (
                             <Pressable
                               key={value}
-                              onPress={() =>
-                                setToleranceStr(String(value).replace(".", ","))
-                              }
+                              onPress={() => {
+                                hapticSelection();
+                                setToleranceStr(
+                                  String(value).replace(".", ","),
+                                );
+                              }}
                               style={[
                                 styles.toleranceChip,
                                 {
@@ -1519,7 +1539,7 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
 
                   <View style={styles.modalActions}>
                     <Pressable
-                      onPress={() => setTradeModal(null)}
+                      onPress={closeTradeModal}
                       disabled={busy}
                       style={[
                         styles.modalAction,

@@ -23,6 +23,12 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { getSettings } from "../../database/database";
 import { hasPassword, verifyPassword } from "../../database/passwords";
+import {
+  hapticError,
+  hapticSelection,
+  hapticSuccess,
+  hapticWarning,
+} from "../../haptics";
 import { useTheme } from "../../theme";
 import { AccountAvatar } from "./AccountAvatar";
 
@@ -92,6 +98,7 @@ export function LoginScreen() {
       await switchAccount(selectedAccount.id);
     }
     await login();
+    hapticSuccess();
   }, [selectedAccount, activeAccount?.id, switchAccount, login]);
 
   const signIn = async () => {
@@ -103,6 +110,7 @@ export function LoginScreen() {
       if (protectedAccount) {
         const valid = await verifyPassword(selectedAccount.id, password);
         if (!valid) {
+          hapticError();
           setError("Nieprawidłowe hasło. Spróbuj ponownie.");
           return;
         }
@@ -133,6 +141,7 @@ export function LoginScreen() {
         const enrolled = await LocalAuthentication.isEnrolledAsync();
         if (!available || !enrolled) {
           if (!automatic) {
+            hapticWarning();
             setError("Biometria nie jest dostępna na tym urządzeniu.");
           }
           return;
@@ -154,6 +163,7 @@ export function LoginScreen() {
           return;
         }
 
+        hapticWarning();
         Alert.alert(
           "Logowanie biometryczne nie powiodło się",
           "Nie udało się potwierdzić tożsamości. Możesz spróbować ponownie lub podać hasło.",
@@ -256,6 +266,7 @@ export function LoginScreen() {
               <Pressable
                 key={account.id}
                 onPress={() => {
+                  hapticSelection();
                   setSelectedId(account.id);
                   setPassword("");
                   setError(null);
