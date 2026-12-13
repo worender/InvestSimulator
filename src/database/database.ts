@@ -59,6 +59,7 @@ let databasePromise: Promise<SQLite.SQLiteDatabase> | null = null;
  */
 let initializationPromise: Promise<void> | null = null;
 
+/** Maksymalna liczba portfeli jednego konta. */
 export const MAX_WALLETS_PER_ACCOUNT = 5;
 
 /**
@@ -90,6 +91,7 @@ export async function getDatabase() {
  */
 export type TransactionType = "BUY" | "SELL";
 
+/** Rodzaj aktywów, do którego należy kategoria (akcje, obligacje, CFD, krypto, ETF). */
 export type AssetCategoryKind = "stocks" | "bonds" | "cfd" | "crypto" | "etf";
 
 /**
@@ -652,6 +654,14 @@ export async function initializeDatabase(): Promise<void> {
   return initializationPromise;
 }
 
+/**
+ * Dodaje kolumnę do tabeli, jeśli jeszcze jej nie ma (migracja starszych baz).
+ *
+ * @param database - Otwarte połączenie z bazą.
+ * @param table - Nazwa tabeli.
+ * @param column - Nazwa dodawanej kolumny.
+ * @param definition - Typ i ograniczenia SQL, np. `"REAL NOT NULL DEFAULT 0"`.
+ */
 async function ensureColumn(
   database: SQLite.SQLiteDatabase,
   table: string,
@@ -667,6 +677,12 @@ async function ensureColumn(
   );
 }
 
+/**
+ * Uzupełnia brakujące kolumny w bazach utworzonych przez starsze wersje aplikacji.
+ * Operacja jest idempotentna — można ją wykonywać przy każdym starcie.
+ *
+ * @param database - Otwarte połączenie z bazą.
+ */
 async function migrateDatabase(database: SQLite.SQLiteDatabase): Promise<void> {
   await ensureColumn(database, "portfolio_snapshots", "profit", "REAL");
   await ensureColumn(database, "category_assets", "kind", "TEXT");
@@ -708,6 +724,12 @@ async function migrateDatabase(database: SQLite.SQLiteDatabase): Promise<void> {
   await ensureColumn(database, "orders", "leverage", "REAL NOT NULL DEFAULT 1");
 }
 
+/**
+ * Tworzy „Główny portfel” (10 000 PLN), jeśli konto nie ma jeszcze żadnego portfela.
+ *
+ * @param database - Otwarte połączenie z bazą.
+ * @param userId - Identyfikator konta.
+ */
 async function ensureDefaultWallet(
   database: SQLite.SQLiteDatabase,
   userId: number,
@@ -729,6 +751,12 @@ async function ensureDefaultWallet(
   );
 }
 
+/**
+ * Zakłada unikalny indeks nazw portfeli w obrębie konta. Błąd (np. gdy stara
+ * baza ma już duplikaty) jest pomijany, żeby nie blokować startu aplikacji.
+ *
+ * @param database - Otwarte połączenie z bazą.
+ */
 async function ensureWalletNameUniqueIndex(
   database: SQLite.SQLiteDatabase,
 ): Promise<void> {
@@ -975,6 +1003,49 @@ export async function getUserProfiles(): Promise<UserProfile[]> {
   );
 }
 
+/** Komunikat błędu, gdy nazwa konta jest już zajęta (pokazywany pod polem nazwy). */
+export const USERNAME_TAKEN_MESSAGE = "Konto o tej nazwie już istnieje";
+
+/**
+ * Sprawdza, czy nazwa konta jest już zajęta (bez rozróżniania wielkości liter
+ * dla znaków ASCII — `COLLATE NOCASE` w SQLite nie składa liter spoza ASCII).
+ *
+ * @param username Sprawdzana nazwa.
+ * @param excludeUserId Konto pomijane w sprawdzeniu, np. przy zmianie nazwy własnego profilu.
+ * @returns `true`, gdy inne konto ma już tę nazwę.
+ */
+export async function isUsernameTaken(
+  username: string,
+  excludeUserId?: number,
+): Promise<boolean> {
+  const validated = validateUserName(username);
+  if (excludeUserId !== undefined) validateUserId(excludeUserId);
+  const database = await getReadyDatabase();
+
+  const row = await database.getFirstAsync<{ id: number }>(
+    `SELECT id FROM users
+     WHERE username = ? COLLATE NOCASE AND id != ?
+     LIMIT 1`,
+    validated,
+    excludeUserId ?? 0,
+  );
+
+  return row !== null;
+}
+
+/**
+ * Rozpoznaje błąd SQLite naruszenia unikalności nazwy konta.
+ *
+ * @param error Złapany błąd.
+ * @returns `true` dla błędu `UNIQUE constraint failed: users.username`.
+ */
+function isUniqueUsernameError(error: unknown): boolean {
+  return (
+    error instanceof Error &&
+    /UNIQUE constraint failed: users\.username/i.test(error.message)
+  );
+}
+
 /**
  * Tworzy nowe konto wraz z portfelem „Główny portfel” (10 000 PLN), domyślnymi
  * ustawieniami i ustawieniami powiadomień — wszystko w jednej transakcji.
@@ -989,48 +1060,55 @@ export async function createUserProfile(input: {
   username: string;
   avatar_uri?: string | null;
 }): Promise<UserProfile> {
-  if (!input.username) throw new Error("Nazwa konta jest wymagana");
-
-  const username = validateUserName(input.username);
+  const username = validateUserName(input.username ?? "");
   const avatar_uri = input.avatar_uri
     ? validateAvatarUrl(input.avatar_uri)
     : null;
   const database = await getReadyDatabase();
-  console.log("Tworzenie profilu użytkownika:", username, avatar_uri);
+
+  if (await isUsernameTaken(username)) {
+    throw new Error(USERNAME_TAKEN_MESSAGE);
+  }
 
   let userId: number = 0;
 
-  await database.withTransactionAsync(async () => {
-    const result = await database.runAsync(
-      `INSERT INTO users (username, avatar_uri, created_at)
-       VALUES (?, ?, ?)`,
-      username,
-      avatar_uri ?? null,
-      Date.now(),
-    );
+  try {
+    await database.withTransactionAsync(async () => {
+      const result = await database.runAsync(
+        `INSERT INTO users (username, avatar_uri, created_at)
+         VALUES (?, ?, ?)`,
+        username,
+        avatar_uri ?? null,
+        Date.now(),
+      );
 
-    userId = result.lastInsertRowId;
+      userId = result.lastInsertRowId;
 
-    await ensureDefaultWallet(database, userId);
+      await ensureDefaultWallet(database, userId);
 
-    await database.runAsync(
-      `INSERT INTO settings
-       (user_id, dark_mode, color_mode, multi_currency, font_size,
-        biometric_enabled, currency)
-       VALUES (?, 1, 'default', 0, 'medium', 0, 'PLN')`,
-      userId,
-    );
+      await database.runAsync(
+        `INSERT INTO settings
+         (user_id, dark_mode, color_mode, multi_currency, font_size,
+          biometric_enabled, currency)
+         VALUES (?, 1, 'default', 0, 'medium', 0, 'PLN')`,
+        userId,
+      );
 
-    await database.runAsync(
-      `INSERT INTO notification_settings
-       (user_id, notifications_enabled,
-        portfolio, market, news, transactions, reminders)
-       VALUES (?, 1, 1, 1, 1, 1, 1)`,
-      userId,
-    );
+      await database.runAsync(
+        `INSERT INTO notification_settings
+         (user_id, notifications_enabled,
+          portfolio, market, news, transactions, reminders)
+         VALUES (?, 1, 1, 1, 1, 1, 1)`,
+        userId,
+      );
 
-    // return userId;
-  });
+      // return userId;
+    });
+  } catch (error) {
+    // Zabezpieczenie na wypadek wyścigu między sprawdzeniem a INSERT-em.
+    if (isUniqueUsernameError(error)) throw new Error(USERNAME_TAKEN_MESSAGE);
+    throw error;
+  }
 
   const profile = await getUserProfile(userId);
 
@@ -1066,24 +1144,39 @@ export async function updateUserProfile(
     changes.username !== undefined
       ? validateUserName(changes.username)
       : current.username;
+  // undefined = bez zmian, null = usunięcie zdjęcia, tekst = nowe zdjęcie.
   const validatedAvatarUrl =
-    changes.avatar_uri !== undefined && changes.avatar_uri !== null
-      ? validateAvatarUrl(changes.avatar_uri)
-      : current.avatar_uri;
+    changes.avatar_uri === undefined
+      ? current.avatar_uri
+      : changes.avatar_uri === null
+        ? null
+        : validateAvatarUrl(changes.avatar_uri);
 
   const next = {
     username: validatedUserName,
     avatarUri: validatedAvatarUrl,
   };
 
-  await database.runAsync(
-    `UPDATE users
-     SET username = ?, avatar_uri = ?
-     WHERE id = ?`,
-    next.username,
-    next.avatarUri,
-    userId,
-  );
+  if (
+    changes.username !== undefined &&
+    (await isUsernameTaken(validatedUserName, userId))
+  ) {
+    throw new Error(USERNAME_TAKEN_MESSAGE);
+  }
+
+  try {
+    await database.runAsync(
+      `UPDATE users
+       SET username = ?, avatar_uri = ?
+       WHERE id = ?`,
+      next.username,
+      next.avatarUri,
+      userId,
+    );
+  } catch (error) {
+    if (isUniqueUsernameError(error)) throw new Error(USERNAME_TAKEN_MESSAGE);
+    throw error;
+  }
 
   const profile = await getUserProfile(userId);
 
@@ -1092,6 +1185,77 @@ export async function updateUserProfile(
   }
 
   return profile;
+}
+
+/** Komunikat błędu przy próbie usunięcia jedynego konta. */
+export const LAST_ACCOUNT_MESSAGE = "Nie można usunąć jedynego konta";
+
+/**
+ * Usuwa konto razem ze wszystkimi jego danymi w jednej transakcji.
+ *
+ * Klucze obce nie mają `ON DELETE CASCADE`, więc tabele zależne są czyszczone
+ * ręcznie — od najgłębszych (pozycje) do samego wiersza w `users`.
+ * Ostatniego konta nie można usunąć — aplikacja zawsze potrzebuje aktywnego profilu.
+ *
+ * @param userId Identyfikator usuwanego konta.
+ * @throws Gdy konto nie istnieje albo jest jedynym kontem ({@link LAST_ACCOUNT_MESSAGE}).
+ */
+export async function deleteUserProfile(userId: number): Promise<void> {
+  validateUserId(userId);
+  const database = await getReadyDatabase();
+
+  await database.withTransactionAsync(async () => {
+    const user = await database.getFirstAsync<{ id: number }>(
+      `SELECT id FROM users WHERE id = ?`,
+      userId,
+    );
+    if (!user) throw new Error("Nie znaleziono konta");
+
+    const count = await database.getFirstAsync<{ total: number }>(
+      `SELECT COUNT(*) AS total FROM users`,
+    );
+    if ((count?.total ?? 0) <= 1) throw new Error(LAST_ACCOUNT_MESSAGE);
+
+    const userWallets = `SELECT id FROM wallet WHERE id_user = ?`;
+
+    await database.runAsync(
+      `DELETE FROM positions
+       WHERE category_id IN (
+         SELECT id FROM category_assets WHERE wallet_id IN (${userWallets})
+       )`,
+      userId,
+    );
+    await database.runAsync(
+      `DELETE FROM category_assets WHERE wallet_id IN (${userWallets})`,
+      userId,
+    );
+    await database.runAsync(
+      `DELETE FROM orders WHERE id_wallet IN (${userWallets})`,
+      userId,
+    );
+    await database.runAsync(
+      `DELETE FROM transactions WHERE id_wallet IN (${userWallets})`,
+      userId,
+    );
+    await database.runAsync(
+      `DELETE FROM portfolio_snapshots WHERE wallet_id IN (${userWallets})`,
+      userId,
+    );
+    await database.runAsync(`DELETE FROM wallet WHERE id_user = ?`, userId);
+
+    for (const table of [
+      "favorite_assets",
+      "notification_settings",
+      "settings",
+      "custom_accent_colors",
+      "saved_article",
+    ]) {
+      // Nazwy tabel pochodzą ze stałej listy powyżej, nie od użytkownika.
+      await database.runAsync(`DELETE FROM ${table} WHERE user_id = ?`, userId);
+    }
+
+    await database.runAsync(`DELETE FROM users WHERE id = ?`, userId);
+  });
 }
 
 /**
@@ -1505,6 +1669,14 @@ export async function updateWallet(
   });
 }
 
+/**
+ * Wpłaca środki do portfela konta.
+ *
+ * @param walletId - Identyfikator portfela.
+ * @param userId - Identyfikator właściciela portfela.
+ * @param amount - Kwota w walucie portfela (większa od zera).
+ * @throws Gdy kwota jest niepoprawna albo portfel nie należy do konta.
+ */
 export async function depositToWallet(
   walletId: number,
   userId: number,
@@ -1515,6 +1687,14 @@ export async function depositToWallet(
   await changeWalletBalance(walletId, userId, value);
 }
 
+/**
+ * Wypłaca środki z portfela konta.
+ *
+ * @param walletId - Identyfikator portfela.
+ * @param userId - Identyfikator właściciela portfela.
+ * @param amount - Kwota w walucie portfela (większa od zera).
+ * @throws Gdy kwota jest niepoprawna, brakuje środków albo portfel nie należy do konta.
+ */
 export async function withdrawFromWallet(
   walletId: number,
   userId: number,
@@ -1525,6 +1705,16 @@ export async function withdrawFromWallet(
   await changeWalletBalance(walletId, userId, -value);
 }
 
+/**
+ * Przelewa środki między dwoma portfelami tego samego konta (w jednej transakcji SQL).
+ *
+ * @param userId - Identyfikator właściciela obu portfeli.
+ * @param fromWalletId - Portfel źródłowy.
+ * @param toWalletId - Portfel docelowy (inny niż źródłowy).
+ * @param amount - Kwota pobierana z portfela źródłowego (w jego walucie).
+ * @param targetAmount - Kwota dopisywana do portfela docelowego (po przewalutowaniu).
+ * @throws Gdy portfele są te same, nie istnieją lub brakuje środków.
+ */
 export async function transferBetweenWallets(
   userId: number,
   fromWalletId: number,
@@ -1585,6 +1775,13 @@ export async function transferBetweenWallets(
   });
 }
 
+/**
+ * Zmienia saldo portfela o podaną wartość w transakcji SQL; nie pozwala zejść poniżej zera.
+ *
+ * @param walletId - Identyfikator portfela.
+ * @param userId - Identyfikator właściciela portfela.
+ * @param delta - Zmiana salda (dodatnia — wpłata, ujemna — wypłata).
+ */
 async function changeWalletBalance(
   walletId: number,
   userId: number,

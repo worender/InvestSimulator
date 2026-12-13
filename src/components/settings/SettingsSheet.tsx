@@ -116,7 +116,8 @@ export function SettingsSheet({
   useLockScreenWhileActive(true);
 
   const scrollToInput = useCallback((input: TextInputInstance | null) => {
-    if (!input) return;
+    // Na webie nie ma klawiatury ekranowej, a `findNodeHandle` rzuca wyjątek.
+    if (!input || Platform.OS === "web") return;
     focusedInputRef.current = input;
 
     const scroll = () => {

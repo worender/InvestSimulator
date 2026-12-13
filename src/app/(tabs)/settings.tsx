@@ -24,9 +24,11 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { PANEL_HEADER_HEIGHT, PanelHeader } from "../../components/PanelHeader";
 import { AccentColorPicker } from "../../components/settings/AccentColorPicker";
+import { CreateAccountSheet } from "../../components/account/CreateAccountSheet";
+import { DeleteAccountSheet } from "../../components/account/DeleteAccountSheet";
 import { AccountFormSheet } from "../../components/settings/AccountFormSheet";
 import { AccountSwitcher } from "../../components/settings/AccountSwitcher";
-import { useAvatarPicker } from "../../components/settings/AvatarSourceModal";
+import { useAvatarPicker } from "../../components/settings/useAvatarPicker";
 import {
   ChoiceSlider,
   type ChoiceOption,
@@ -142,9 +144,11 @@ export default function SettingsScreen() {
   const { isDesktop, isWeb } = useLayoutMode();
   const scrollRef = useRef<ScrollViewInstance>(null);
   const router = useRouter();
+  const { pick: pickAvatar, cropper: avatarCropper } = useAvatarPicker();
   const params = useLocalSearchParams<{
     section?: string;
     openAccounts?: string;
+    addAccount?: string;
   }>();
   const isDark = mode === "dark";
   const appName = Constants.expoConfig?.name ?? "InvestSimulator";
@@ -168,6 +172,7 @@ export default function SettingsScreen() {
     { mode: "add" } | { mode: "edit"; custom: CustomAccentColor } | null
   >(null);
   const [logoutOpen, setLogoutOpen] = useState(false);
+  const [deleteAccountOpen, setDeleteAccountOpen] = useState(false);
   const [leaveOpen, setLeaveOpen] = useState(false);
   const [resetDatabaseOpen, setResetDatabaseOpen] = useState(false);
 
@@ -200,6 +205,18 @@ export default function SettingsScreen() {
 
     return () => clearTimeout(timeout);
   }, [params.openAccounts, router]);
+
+  // Wejście z menu konta („Dodaj konto”) otwiera od razu panel zakładania konta.
+  useEffect(() => {
+    if (params.addAccount !== "1") return;
+
+    const timeout = setTimeout(() => {
+      setAddAccountOpen(true);
+      router.setParams({ addAccount: undefined });
+    }, 0);
+
+    return () => clearTimeout(timeout);
+  }, [params.addAccount, router]);
 
   useEffect(() => {
     if (params.section !== "account" || accountSectionY <= 0) return;
@@ -241,19 +258,30 @@ export default function SettingsScreen() {
     }, 90);
   };
 
-  const { pick: changeAvatar, modal: avatarSourceModal } = useAvatarPicker(
-    async (avatarUri) => {
-      const success = await updateAccount({ avatar_uri: avatarUri });
-      if (!success) return;
-
+  const changeAvatar = async () => {
+    let avatarUri: string | null;
+    try {
+      avatarUri = await pickAvatar();
+    } catch {
       notify({
-        variant: "success",
-        title: "Zdjęcie profilowe zmienione",
+        variant: "error",
+        title: "Nie udało się wczytać zdjęcia",
         category: NOTIFICATION_GROUPS.account,
-        message: "Nowe zdjęcie jest już widoczne na Twoim koncie.",
+        message: "Spróbuj wybrać inny plik (PNG, JPG lub WebP).",
       });
-    },
-  );
+      return;
+    }
+    if (!avatarUri) return;
+
+    // Błąd zapisu zgłasza już updateAccount — nie pokazujemy wtedy sukcesu.
+    if (!(await updateAccount({ avatar_uri: avatarUri }))) return;
+    notify({
+      variant: "success",
+      title: "Zdjęcie profilowe zmienione",
+      category: NOTIFICATION_GROUPS.account,
+      message: "Nowe zdjęcie jest już widoczne na Twoim koncie.",
+    });
+  };
 
   const toggleBiometrics = async (enabled: boolean) => {
     if (Platform.OS === "web") return;
@@ -785,6 +813,30 @@ export default function SettingsScreen() {
             </Pressable>
 
             <Pressable
+              onPress={() => setDeleteAccountOpen(true)}
+              accessibilityRole="button"
+              accessibilityLabel="Usuń konto"
+              style={({ pressed }) => [
+                styles.logoutButton,
+                {
+                  borderColor: colors.negative,
+                  backgroundColor: pressed
+                    ? colors.negativeGlass
+                    : "transparent",
+                },
+              ]}
+            >
+              <Ionicons
+                name="person-remove-outline"
+                size={19}
+                color={colors.negative}
+              />
+              <Text style={[styles.logoutText, { color: colors.negative }]}>
+                Usuń konto
+              </Text>
+            </Pressable>
+
+            <Pressable
               onPress={() => setLeaveOpen(true)}
               accessibilityRole="button"
               accessibilityLabel={`Opuść ${appName}`}
@@ -865,24 +917,44 @@ export default function SettingsScreen() {
         </ScrollView>
       </BlurTargetView>
 
-      {addAccountOpen ? (
-        <AccountFormSheet
-          title="Nowe konto"
-          subtitle="Dodaj konto"
-          submitLabel="Utwórz konto"
-          onClose={() => setAddAccountOpen(false)}
-          onSaved={async ({ name, avatarUri }) => {
+      {avatarCropper}
+
+      {deleteAccountOpen && activeAccount ? (
+        <DeleteAccountSheet
+          account={activeAccount}
+          isLastAccount={accounts.length <= 1}
+          onClose={() => setDeleteAccountOpen(false)}
+          onDeleted={(username) => {
             setFontSizeDraft(null);
             setCurrencyDraft(null);
-            const profile = await addAccount({ username: name, avatarUri });
+            notify({
+              variant: "success",
+              title: "Konto usunięte",
+              category: NOTIFICATION_GROUPS.account,
+              message: `Konto ${username} i jego dane zostały usunięte.`,
+            });
+          }}
+        />
+      ) : null}
 
-            if (!profile) return;
+      {addAccountOpen ? (
+        <CreateAccountSheet
+          onClose={() => setAddAccountOpen(false)}
+          onSubmit={async ({ name, avatarUri, password, biometric }) => {
+            const profile = await addAccount({
+              username: name,
+              avatarUri,
+              password,
+              biometric,
+            });
 
+            setFontSizeDraft(null);
+            setCurrencyDraft(null);
             notify({
               variant: "success",
               title: "Konto utworzone",
               category: NOTIFICATION_GROUPS.account,
-              message: `${name} jest teraz aktywnym kontem.`,
+              message: `${profile.username} jest teraz aktywnym kontem.`,
             });
           }}
         />
@@ -1003,7 +1075,6 @@ export default function SettingsScreen() {
         />
       ) : null}
 
-      {avatarSourceModal}
     </View>
   );
 }
