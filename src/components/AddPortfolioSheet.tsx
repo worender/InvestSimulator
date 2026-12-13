@@ -1,5 +1,5 @@
 /**
- * Arkusz tworzenia nowego portfela: nazwa, waluta i filary.
+ * Formularz tworzenia portfolio lub edycji jego nazwy.
  *
  * @module src/components/AddPortfolioSheet
  */
@@ -20,48 +20,81 @@ import {
   PORTFOLIO_PILLARS,
   type PortfolioPillarKey,
 } from "../portfolio/pillars";
+import { hexToHsv, hsvToHex } from "../settings/color";
 import { SettingsSheet } from "./settings/SettingsSheet";
 import { useWebDialog } from "./web/webDialogBase";
 import { webDialogStyles } from "./web/webDialogStyles";
 
-/** Dane nowego portfela przekazywane do {@link AddPortfolioSheet}.onAdd. */
+/**
+ * Dane przekazywane po zatwierdzeniu formularza portfolio.
+ */
 export interface AddPortfolioInput {
-  /** Nazwa portfela (bez spacji na końcach). */
+  /** Nazwa portfolio po usunięciu białych znaków z początku i końca. */
   name: string;
   /** Waluta portfela. */
   currency: Currency;
-  /** Filary, dla których od razu powstaną kategorie. */
+  /** Filary, dla których mają powstać kategorie. */
   pillars: PortfolioPillarKey[];
 }
 
-/** Właściwości {@link AddPortfolioSheet}. */
+/**
+ * Właściwości {@link AddPortfolioSheet}.
+ * @inline
+ */
 interface AddPortfolioSheetProps {
-  /** Zamyka arkusz. */
+  /** Zamyka formularz bez zatwierdzania zmian. */
   onClose: () => void;
-  /** Tworzy portfel z podanych danych. */
+  /** Zatwierdza dane formularza. */
   onAdd: (input: AddPortfolioInput) => void;
-  /** Czy trwa zapisywanie — blokuje przycisk. */
+  /** Czy trwa zapisywanie formularza. */
   submitting?: boolean;
+  /** Tryb formularza: tworzenie portfolio albo edycja jego nazwy. */
+  mode?: "create" | "edit";
+  /** Wartości początkowe wyświetlane w trybie edycji. */
+  initialValues?: {
+    /** Bieżąca nazwa portfolio. */
+    name: string;
+    /** Bieżąca waluta portfolio. */
+    currency: string;
+    /** Filary aktualnie należące do portfolio. */
+    pillars: PortfolioPillarKey[];
+  };
 }
 
 /** Waluty, w których można założyć portfel. */
 const CURRENCIES: Currency[] = ["PLN", "EUR", "USD"];
 
 /**
- * Arkusz tworzenia portfela (na szerokim ekranie w przeglądarce — okno dialogowe).
+ * Formularz tworzenia portfolio lub edycji jego nazwy.
  *
- * @param props Właściwości arkusza.
+ * W trybie edycji nazwa pozostaje edytowalna, a waluta i filary są wyświetlane
+ * jako niezmienne wartości początkowe.
+ *
+ * @param props Właściwości formularza.
  */
 export function AddPortfolioSheet({
   onClose,
   onAdd,
   submitting = false,
+  mode = "create",
+  initialValues,
 }: AddPortfolioSheetProps) {
   const { colors } = useTheme();
   const isWeb = useWebDialog();
-  const [name, setName] = useState("");
-  const [currency, setCurrency] = useState<Currency>("PLN");
-  const [pillars, setPillars] = useState<PortfolioPillarKey[]>([]);
+  const isEditing = mode === "edit";
+  const accentHsv = hexToHsv(colors.accent);
+  const disabledAccent = hsvToHex(
+    accentHsv.h,
+    accentHsv.s,
+    accentHsv.v * 0.72,
+  );
+  const [name, setName] = useState(initialValues?.name ?? "");
+  const [currency, setCurrency] = useState<Currency>(
+    () => CURRENCIES.find((option) => option === initialValues?.currency) ?? "PLN",
+  );
+  const [pillars, setPillars] = useState<PortfolioPillarKey[]>(
+    initialValues?.pillars ?? [],
+  );
 
   const togglePillar = (key: PortfolioPillarKey) => {
     hapticSelection();
@@ -85,11 +118,33 @@ export function AddPortfolioSheet({
   };
 
   const canSubmit = name.trim().length > 0 && !submitting;
+  const choiceStyle = (selected: boolean) => ({
+    borderColor: isEditing
+      ? selected
+        ? disabledAccent
+        : colors.borderGlass
+      : selected
+        ? colors.accent
+        : "transparent",
+    backgroundColor: isEditing
+      ? colors.surfaceMuted
+      : selected
+        ? colors.accentGlass
+        : "transparent",
+  });
+  const choiceColor = (selected: boolean) =>
+    isEditing
+      ? selected
+        ? disabledAccent
+        : colors.textMuted
+      : selected
+        ? colors.accent
+        : colors.text;
 
   return (
     <SettingsSheet
-      title={name.trim() || "Nowy portfel"}
-      subtitle="UTWÓRZ PORTFEL"
+      title={name.trim() || (isEditing ? "Edytuj portfel" : "Nowy portfel")}
+      subtitle={isEditing ? "EDYTUJ PORTFEL" : "UTWÓRZ PORTFEL"}
       height="auto"
       onClose={onClose}
     >
@@ -121,22 +176,18 @@ export function AddPortfolioSheet({
                 hapticSelection();
                 setCurrency(option);
               }}
+              disabled={isEditing}
               accessibilityRole="button"
-              accessibilityState={{ selected }}
+              accessibilityState={{ selected, disabled: isEditing }}
               style={[
                 styles.currencyOption,
-                {
-                  borderColor: selected ? colors.accent : "transparent",
-                  backgroundColor: selected
-                    ? colors.accentGlass
-                    : "transparent",
-                },
+                choiceStyle(selected),
               ]}
             >
               <Text
                 style={[
                   styles.currencyText,
-                  { color: selected ? colors.accent : colors.text },
+                  { color: choiceColor(selected) },
                 ]}
               >
                 {option}
@@ -156,27 +207,25 @@ export function AddPortfolioSheet({
             <Pressable
               key={pillar.key}
               onPress={() => togglePillar(pillar.key)}
+              disabled={isEditing}
               accessibilityRole="button"
-              accessibilityState={{ selected }}
+              accessibilityState={{ selected, disabled: isEditing }}
               style={[
                 styles.pillarOption,
-                {
-                  borderColor: selected ? colors.accent : "transparent",
-                  backgroundColor: selected
-                    ? colors.accentGlass
-                    : "transparent",
-                },
+                choiceStyle(selected),
               ]}
             >
               <Ionicons
                 name={pillar.icon}
                 size={16}
-                color={selected ? colors.accent : colors.textMuted}
+                color={
+                  isEditing ? choiceColor(selected) : colors.textMuted
+                }
               />
               <Text
                 style={[
                   styles.pillarText,
-                  { color: selected ? colors.accent : colors.text },
+                  { color: choiceColor(selected) },
                 ]}
               >
                 {pillar.title}
@@ -185,7 +234,7 @@ export function AddPortfolioSheet({
                 <Ionicons
                   name="checkmark-circle"
                   size={17}
-                  color={colors.accent}
+                  color={choiceColor(true)}
                 />
               ) : null}
             </Pressable>
@@ -212,7 +261,7 @@ export function AddPortfolioSheet({
           <Text
             style={[styles.submitText, isWeb && webDialogStyles.submitText]}
           >
-            Dodaj portfel
+            {isEditing ? "Zapisz zmiany" : "Dodaj portfel"}
           </Text>
         )}
       </Pressable>
