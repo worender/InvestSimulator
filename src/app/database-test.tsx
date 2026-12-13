@@ -548,19 +548,34 @@ export default function DatabaseTestScreen() {
             createdAt: 1700000000000,
           });
 
+          assert(
+            transaction.total_wallet !== null,
+            "Brak łącznej kwoty kupna",
+          );
+          if (transaction.total_wallet === null) return;
+
           const wallet = await getWallet(userId, walletId);
 
           assertEqual(transaction.type, "BUY", "Niepoprawny typ transakcji");
+          assertEqual(transaction.tax, 0, "Kupno nie powinno naliczać podatku");
           assert(wallet !== null, "Nie znaleziono portfela");
 
           if (wallet === null) return;
-          assertEqual(wallet.balance, 800, "Kupno nie zmniejszyło salda");
+          assertEqual(
+            wallet.balance,
+            1000 - transaction.total_wallet,
+            "Saldo nie uwzględnia kosztu kupna",
+          );
         },
       ],
       [
         "Sprzedaż aktywa",
         async () => {
-          await createTransaction({
+          const walletBeforeSell = await getWallet(userId, walletId);
+          assert(walletBeforeSell !== null, "Nie znaleziono portfela przed sprzedażą");
+          if (walletBeforeSell === null) return;
+
+          const transaction = await createTransaction({
             id_wallet: walletId,
             symbol: "AAPL",
             type: "SELL",
@@ -569,11 +584,25 @@ export default function DatabaseTestScreen() {
             createdAt: 1700000001000,
           });
 
+          assert(
+            transaction.total_wallet !== null,
+            "Brak kwoty sprzedaży po podatku",
+          );
+          if (transaction.total_wallet === null) return;
+
           const wallet = await getWallet(userId, walletId);
 
           assert(wallet !== null, "Nie znaleziono portfela");
           if (wallet === null) return;
-          assertEqual(wallet.balance, 950, "Sprzedaż nie zwiększyła salda");
+          assert(
+            transaction.tax > 0,
+            "Sprzedaż z zyskiem nie naliczyła podatku",
+          );
+          assertEqual(
+            wallet.balance,
+            walletBeforeSell.balance + transaction.total_wallet,
+            "Saldo nie uwzględnia wpływu ze sprzedaży po podatku",
+          );
         },
       ],
       [
@@ -621,6 +650,12 @@ export default function DatabaseTestScreen() {
             createdAt: 1700000010000,
           });
       
+          assert(
+            transaction.total_wallet !== null,
+            "Brak łącznej kwoty transakcji kupna",
+          );
+          if (transaction.total_wallet === null) return;
+
           const walletAfter = await getWallet(userId, walletId);
           const categoriesAfter = await getCategories(walletId);
           const positionsAfter = await getPositions(walletId);
@@ -645,13 +680,14 @@ export default function DatabaseTestScreen() {
             walletId,
             "Transakcja ma niepoprawny portfel",
           );
+          assertEqual(transaction.tax, 0, "Kupno nie powinno naliczać podatku");
       
           assert(walletAfter !== null, "Portfel nie istnieje po transakcji");
           if (walletAfter === null) return;
           assertEqual(
             walletAfter.balance,
-            700,
-            "Saldo portfela nie zostało pomniejszone o wartość transakcji",
+            1000 - transaction.total_wallet,
+            "Saldo portfela nie uwzględnia kosztu transakcji",
           );
       
           assertEqual(
@@ -776,6 +812,12 @@ export default function DatabaseTestScreen() {
             quantity: 1,
             price: 60,
           });
+
+          assert(
+            sellTransaction.total_wallet !== null,
+            "Brak kwoty sprzedaży po podatku",
+          );
+          if (sellTransaction.total_wallet === null) return;
       
           const walletAfterSell = await getWallet(userId, walletId);
           const positionsAfterSell = await getPositions(walletId);
@@ -789,11 +831,16 @@ export default function DatabaseTestScreen() {
 
           if (walletAfterSell === null || categoryAfter === undefined) return;
       
-          // wallet: saldo wzrosło o wartość sprzedaży
+          assert(
+            sellTransaction.tax > 0,
+            "Sprzedaż z zyskiem nie naliczyła podatku",
+          );
+
+          // total_wallet zawiera kwotę po odliczeniu podatku.
           assertEqual(
             walletAfterSell.balance,
-            walletBeforeSell.balance + 60,
-            "Saldo portfela nie zostało zwiększone po sprzedaży",
+            walletBeforeSell.balance + sellTransaction.total_wallet,
+            "Saldo portfela nie uwzględnia wpływu po podatku",
           );
       
           // position: pozostała ilość zmniejszyła się
