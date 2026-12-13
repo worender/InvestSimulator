@@ -16,6 +16,7 @@ import {
   type TextInputInstance,
 } from "react-native";
 import { USERNAME_MAX_LENGTH } from "../../database/checkSecurityParam";
+import { hapticLight } from "../../haptics";
 import { NOTIFICATION_GROUPS, notify } from "../../notificationBus";
 import { useTheme } from "../../theme";
 import { AccountAvatar } from "./AccountAvatar";
@@ -85,6 +86,7 @@ export function AccountFormSheet({
     const trimmed = name.trim();
     if (!trimmed) return;
 
+    hapticLight();
     setSaving(true);
     try {
       await onSaved({ name: trimmed, avatarUri });

@@ -7,13 +7,14 @@
 import { useContext, useMemo, type ComponentProps, type ReactNode } from 'react';
 import { Platform, StyleSheet, type GestureResponderEvent, type PointerEvent } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
-import Animated, { useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
+import Animated, { runOnJS, useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
 import Svg, { Line, Rect } from 'react-native-svg';
 import {
   CandlestickChart,
   CandlestickChartCrosshairTooltipContext,
   CandlestickChartDimensionsContext,
 } from 'react-native-wagmi-charts';
+import { hapticSelection } from '../haptics';
 import { snapCursorToCandle, type CandleCursorChart } from './candleCursor';
 
 /** Właściwości `CandlestickChart.Candles` z wagmi. */
@@ -73,7 +74,8 @@ type CrosshairProps = {
  * wysokości ceny zamknięcia wskazanej świecy, po stronie z większą ilością miejsca.
  * Kursor zasila wspólny stan wykresu wagmi (`currentX`, `currentY`,
  * `currentIndex`), dzięki czemu data pod wykresem (`DatetimeText`) i
- * `onCurrentIndexChange` działają bez zmian.
+ * `onCurrentIndexChange` działają bez zmian. Na telefonie każde przejście
+ * kursora na kolejną świecę daje delikatną wibrację.
  *
  * @param props Właściwości komponentu.
  */
@@ -82,6 +84,7 @@ export function ChartCrosshair({ color, minDurationMs = 0, children }: Crosshair
   const { currentX, currentY, currentIndex, step, data, domain } = CandlestickChart.useChart();
   const tooltipPosition = useSharedValue<'left' | 'right'>('left');
   const opacity = useSharedValue(0);
+  const hapticIndex = useSharedValue(-1);
 
   // Zwykły obiekt (bez tablicy świec), żeby dało się go przekazać do workletu gestu.
   const chart = useMemo<CandleCursorChart>(
@@ -105,11 +108,16 @@ export function ChartCrosshair({ color, minDurationMs = 0, children }: Crosshair
     currentY.set(cursor.y);
     currentIndex.set(cursor.index);
     opacity.set(1);
+    if (hapticIndex.get() !== cursor.index) {
+      hapticIndex.set(cursor.index);
+      runOnJS(hapticSelection)();
+    }
   };
 
   const hide = () => {
     'worklet';
     opacity.set(0);
+    hapticIndex.set(-1);
     currentY.set(-1);
     currentX.set(-1);
     currentIndex.set(-1);

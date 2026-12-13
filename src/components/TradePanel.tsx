@@ -34,13 +34,21 @@ import {
   parseAmountInput,
   roundMoney,
 } from "../currency";
-import { createCategory } from "../database/database";
+import {
+  createCategory,
+  estimateSaleSettlement,
+} from "../database/database";
 import {
   createOrder,
   executeOrder,
   type OrderExecutionResult,
 } from "../database/orders";
 import { useDisplayCurrency } from "../displayCurrency";
+import {
+  hapticLight,
+  hapticRigid,
+  hapticSelection,
+} from "../haptics";
 import { NOTIFICATION_GROUPS, notify } from "../notificationBus";
 import { NotificationHost } from "../notifications";
 import { getPillarOption, type PortfolioPillarKey } from "../portfolio/pillars";
@@ -54,7 +62,6 @@ import {
 import { useInstrumentQuote } from "../quotes";
 import { useTheme } from "../theme";
 import { DEFAULT_LEVERAGE, getMaxLeverage } from "../trading/leverage";
-import { calculateCapitalGainsTax } from "../trading/tax";
 import {
   formatMarketDateTime,
   getMarketSchedule,
@@ -83,6 +90,8 @@ interface OrderDraft {
   leverage: number;
   categoryId?: number;
   tax?: number;
+  walletCredit?: number;
+  accountCredit?: number;
 }
 
 export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
@@ -203,22 +212,6 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
         (symbolAlias !== null && itemSymbol === symbolAlias)
       );
     });
-  const heldProfitWallet = heldAsset
-    ? convertCurrency(
-        heldAsset.profitCurrency,
-        heldAsset.currency,
-        portfolioCurrency,
-        rates,
-      )
-    : 0;
-  const estimateSellTax = (quantity: number) =>
-    heldAsset && ownedQuantity > 0
-      ? roundMoney(
-          calculateCapitalGainsTax(
-            (heldProfitWallet * quantity) / ownedQuantity,
-          ),
-        )
-      : 0;
   const marketSchedule = getMarketSchedule(
     instrument.exchange,
     instrument.symbol,
@@ -272,10 +265,6 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
           rates,
         )
       : 0;
-  const orderDraftSellCredit =
-    heldAsset && heldAsset.ownedQuantity > 0 && orderDraft
-      ? (heldAssetValue * orderDraft.quantity) / heldAsset.ownedQuantity
-      : orderDraftTotal;
   const heldLeverage = heldAsset?.leverage ?? 1;
   const sellCredit =
     heldAsset && heldAsset.ownedQuantity > 0 && sellQuantity > 0
@@ -289,9 +278,7 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
     orderDraft?.type === "BUY"
       ? (orderDraftTotal / draftLeverage) *
         (isInstantTrade || marketOpenNow ? 1 : 1 + effectiveTolerance / 100)
-      : heldLeverage > 1
-        ? orderDraftSellCredit
-        : orderDraftTotal;
+      : (orderDraft?.walletCredit ?? orderDraftTotal);
 
   const orderDraftChargeLabel =
     orderDraft?.type !== "BUY"
@@ -317,6 +304,7 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
     `${formatNumber(num)} ${currencySymbol(currency)}`;
 
   const handleStepQuantity = (delta: number) => {
+    hapticSelection();
     if (inputMode === "amount") {
       const next = Math.max(0, parsedAmount + delta * 100);
       setAmountStr(formatAmountInput(next.toFixed(2)));
@@ -330,6 +318,7 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
   };
 
   const handleToggleInputMode = () => {
+    hapticLight();
     modeRotation.value = withTiming(modeRotation.value + 180, {
       duration: 320,
       easing: Easing.out(Easing.cubic),
@@ -350,6 +339,7 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
 
   const handleSetMaxForBuy = () => {
     if (buyUnitPrice <= 0) return;
+    hapticLight();
     const maxBudget = cashBalance / buyReserveFactor;
 
     if (inputMode === "amount") {
@@ -366,6 +356,7 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
   };
 
   const handleSetMaxForSell = () => {
+    hapticLight();
     if (inputMode === "amount") {
       setAmountStr(
         formatAmountInput((ownedQuantity * sellUnitPrice).toFixed(2)),
@@ -380,6 +371,10 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
   const openConfirmation = (draft: OrderDraft) => {
     setOrderDraft(draft);
     setTradeModal("confirmation");
+  };
+
+  const closeTradeModal = () => {
+    setTradeModal(null);
   };
 
   const handleExecuteBuy = () => {
@@ -437,7 +432,7 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
     setTradeModal("missing-pillar");
   };
 
-  const handleExecuteSell = () => {
+  const handleExecuteSell = async () => {
     if (!activePortfolio) {
       notify({
         variant: "warning",
@@ -468,17 +463,44 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
       return;
     }
 
-    openConfirmation({
-      type: "SELL",
-      quantity: sellQuantity,
-      nativePrice: effectiveInstrumentPrice,
-      unitPrice: sellUnitPrice,
-      total: sellTotal,
-      fxRate,
-      pillarKey: instrument.pillarKey,
-      leverage: heldAsset?.leverage ?? DEFAULT_LEVERAGE,
-      tax: estimateSellTax(sellQuantity),
-    });
+    setBusy(true);
+    try {
+      const settlement = await estimateSaleSettlement({
+        id_wallet: activePortfolio.walletId,
+        symbol: instrument.symbol,
+        quantity: sellQuantity,
+        price: effectiveInstrumentPrice,
+        currency: instrumentCurrency,
+        exchange: instrument.exchange,
+        fxRate,
+      });
+
+      openConfirmation({
+        type: "SELL",
+        quantity: sellQuantity,
+        nativePrice: effectiveInstrumentPrice,
+        unitPrice: sellUnitPrice,
+        total: sellTotal,
+        fxRate,
+        pillarKey: instrument.pillarKey,
+        leverage: heldAsset?.leverage ?? DEFAULT_LEVERAGE,
+        tax: settlement.tax,
+        walletCredit: settlement.walletCredit,
+        accountCredit: settlement.accountCredit,
+      });
+    } catch (error) {
+      notify({
+        variant: "error",
+        title: "Nie udało się oszacować sprzedaży",
+        category: NOTIFICATION_GROUPS.transactions,
+        message:
+          error instanceof Error
+            ? error.message
+            : "Spróbuj ponownie za chwilę.",
+      });
+    } finally {
+      setBusy(false);
+    }
   };
 
   const handleConfirmMissingPillar = async () => {
@@ -529,6 +551,7 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
       return;
     }
 
+    hapticRigid();
     setBusy(true);
 
     try {
@@ -692,7 +715,10 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
               return (
                 <Pressable
                   key={value}
-                  onPress={() => setLeverage(value)}
+                  onPress={() => {
+                    hapticSelection();
+                    setLeverage(value);
+                  }}
                   accessibilityRole="button"
                   accessibilityLabel={`Ustaw dźwignię ${value}:1`}
                   style={[
@@ -958,7 +984,7 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
         >
           <Pressable
             style={StyleSheet.absoluteFill}
-            onPress={() => setTradeModal(null)}
+            onPress={closeTradeModal}
             disabled={busy}
             accessibilityLabel="Zamknij okno zlecenia"
           />
@@ -1002,7 +1028,7 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
                   </Text>
                   <View style={styles.modalActions}>
                     <Pressable
-                      onPress={() => setTradeModal(null)}
+                      onPress={closeTradeModal}
                       disabled={busy}
                       style={[
                         styles.modalAction,
@@ -1261,7 +1287,7 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
                             { color: colors.textMuted },
                           ]}
                         >
-                          PODATEK
+                          PODATEK (SZAC.)
                         </Text>
                         <Text
                           style={[styles.summaryVal, { color: colors.text }]}
@@ -1279,17 +1305,18 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
                             { color: colors.textMuted },
                           ]}
                         >
-                          NA KONTO
+                          NA KONTO (SZAC.)
                         </Text>
                         <Text
                           style={[styles.summaryVal, { color: colors.text }]}
                         >
                           {formatNativeMoney(
-                            Math.max(
-                              0,
-                              roundMoney(orderDraftCharge) -
-                                (orderDraft.tax ?? 0),
-                            ),
+                            orderDraft.accountCredit ??
+                              Math.max(
+                                0,
+                                roundMoney(orderDraftCharge) -
+                                  (orderDraft.tax ?? 0),
+                              ),
                             portfolioCurrency,
                           )}
                         </Text>
@@ -1445,9 +1472,12 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
                           return (
                             <Pressable
                               key={value}
-                              onPress={() =>
-                                setToleranceStr(String(value).replace(".", ","))
-                              }
+                              onPress={() => {
+                                hapticSelection();
+                                setToleranceStr(
+                                  String(value).replace(".", ","),
+                                );
+                              }}
                               style={[
                                 styles.toleranceChip,
                                 {
@@ -1519,7 +1549,7 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
 
                   <View style={styles.modalActions}>
                     <Pressable
-                      onPress={() => setTradeModal(null)}
+                      onPress={closeTradeModal}
                       disabled={busy}
                       style={[
                         styles.modalAction,

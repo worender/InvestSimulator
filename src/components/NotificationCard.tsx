@@ -20,6 +20,7 @@ import Reanimated, {
   withTiming,
 } from 'react-native-reanimated';
 import type { AppNotification, NotificationVariant } from '../notificationBus';
+import { hapticLight } from '../haptics';
 import { useTheme } from '../theme';
 
 /**
@@ -158,6 +159,7 @@ export function NotificationCard({
           if (closingUp) {
             if (isClosing.value) return;
             isClosing.value = 1;
+            runOnJS(hapticLight)();
             translateY.value = withTiming(
               -EXIT_DISTANCE,
               { duration: 200, easing: Easing.out(Easing.cubic) },

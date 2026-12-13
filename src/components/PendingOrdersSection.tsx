@@ -1,3 +1,8 @@
+/**
+ * Sekcja zleceń oczekujących na ekranie portfela.
+ *
+ * @module src/components/PendingOrdersSection
+ */
 import Ionicons from "@expo/vector-icons/Ionicons";
 import {
   ActivityIndicator,
@@ -11,13 +16,19 @@ import type { PendingOrderItem } from "../portfolio/types";
 import { useTheme } from "../theme";
 import { Section } from "./Section";
 
+/** Właściwości {@link PendingOrdersSection}. */
 interface PendingOrdersSectionProps {
+  /** Zlecenia oczekujące aktywnego portfela. */
   orders: PendingOrderItem[];
+  /** Waluta portfela (kwoty zarezerwowane). */
   portfolioCurrency: string;
+  /** Zlecenie w trakcie anulowania — pokazuje wskaźnik ładowania. */
   cancellingOrderId: number | null;
+  /** Anuluje zlecenie. */
   onCancelOrder: (order: PendingOrderItem) => void;
 }
 
+/** Liczba bez znaku w formacie pl-PL z ustaloną liczbą miejsc po przecinku. */
 function formatNumber(value: number, decimals = 2): string {
   return Math.abs(value).toLocaleString("pl-PL", {
     minimumFractionDigits: decimals,
@@ -25,6 +36,7 @@ function formatNumber(value: number, decimals = 2): string {
   });
 }
 
+/** Data realizacji zlecenia w formacie DD.MM.RRRR. */
 function formatOrderDate(timestamp: number): string {
   return new Date(timestamp).toLocaleDateString("pl-PL", {
     day: "2-digit",
@@ -35,6 +47,8 @@ function formatOrderDate(timestamp: number): string {
 
 /**
  * Sekcja wyświetlająca oczekujące zlecenia aktywnego portfela nad filarami.
+ *
+ * @param props Właściwości sekcji.
  */
 export function PendingOrdersSection({
   orders,

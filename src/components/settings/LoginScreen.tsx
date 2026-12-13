@@ -27,6 +27,12 @@ import {
   hasPassword,
   PASSWORD_UNREADABLE_MESSAGE,
 } from "../../database/passwords";
+import {
+  hapticError,
+  hapticSelection,
+  hapticSuccess,
+  hapticWarning,
+} from "../../haptics";
 import { NOTIFICATION_GROUPS, notify } from "../../notificationBus";
 import { useTheme } from "../../theme";
 import type { CreateAccountInput } from "../account/CreateAccountPanel";
@@ -107,6 +113,7 @@ export function LoginScreen() {
       await switchAccount(selectedAccount.id);
     }
     await login();
+    hapticSuccess();
   }, [selectedAccount, activeAccount?.id, switchAccount, login]);
 
   const signIn = async () => {
@@ -118,6 +125,7 @@ export function LoginScreen() {
       if (protectedAccount) {
         const result = await checkPassword(selectedAccount.id, password);
         if (result !== "ok") {
+          hapticError();
           setError(
             result === "unreadable"
               ? PASSWORD_UNREADABLE_MESSAGE
@@ -152,6 +160,7 @@ export function LoginScreen() {
         const enrolled = await LocalAuthentication.isEnrolledAsync();
         if (!available || !enrolled) {
           if (!automatic) {
+            hapticWarning();
             setError("Biometria nie jest dostępna na tym urządzeniu.");
           }
           return;
@@ -173,6 +182,7 @@ export function LoginScreen() {
           return;
         }
 
+        hapticWarning();
         Alert.alert(
           "Logowanie biometryczne nie powiodło się",
           "Nie udało się potwierdzić tożsamości. Możesz spróbować ponownie lub podać hasło.",
@@ -313,6 +323,7 @@ export function LoginScreen() {
               <Pressable
                 key={account.id}
                 onPress={() => {
+                  hapticSelection();
                   setSelectedId(account.id);
                   setPassword("");
                   setError(null);
