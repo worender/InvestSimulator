@@ -20,10 +20,10 @@ import Reanimated, {
 } from "react-native-reanimated";
 import { useDisplayCurrency } from "../displayCurrency";
 import {
+  type OpenPositionHistoryItem,
   type Portfolio,
   type PortfolioAssetItem,
   type PortfolioCategory,
-  type TransactionHistoryItem,
 } from "../portfolio/types";
 import { useTheme } from "../theme";
 import { SettingsSheet } from "./settings/SettingsSheet";
@@ -114,7 +114,7 @@ function PurchaseHistoryRow({
   currency,
   formatCurrency,
 }: {
-  transaction: TransactionHistoryItem;
+  transaction: OpenPositionHistoryItem;
   currentPrice: number;
   currency: string;
   formatCurrency: (value: number, sourceCurrency: string) => string;
@@ -135,7 +135,13 @@ function PurchaseHistoryRow({
     <View style={[styles.historyRow, { borderTopColor: colors.borderGlass }]}>
       <Metric
         align="left"
-        label={transaction.date}
+        label={`${transaction.date}${
+          leverage > 1
+            ? ` · ${leverage.toLocaleString("pl-PL", {
+                maximumFractionDigits: 2,
+              })}:1`
+            : ""
+        }`}
         value={`${formatNumber(transaction.quantity, transaction.quantity < 1 ? 3 : 2)}`}
         subValue={`@ ${formatCurrency(transaction.price, currency)}`}
       />
@@ -145,7 +151,7 @@ function PurchaseHistoryRow({
         value={formatCurrency(equity, currency)}
         subValue={
           leverage > 1
-            ? `Depozyt: ${formatCurrency(margin, currency)}`
+            ? `Likwidacja: ${formatCurrency(transaction.liquidationPrice, currency)}`
             : `Zakup: ${formatCurrency(transaction.total, currency)}`
         }
       />
@@ -191,6 +197,8 @@ function AssetRow({
   const height = useSharedValue(0);
   const rotation = useSharedValue(expanded ? 1 : 0);
   const canExpand = asset.purchaseHistory.length > 1;
+  const showSinglePositionLeverage =
+    asset.purchaseHistory.length === 1 && asset.leverage > 1;
 
   useEffect(() => {
     height.value = withTiming(expanded ? contentHeight : 0, {
@@ -245,7 +253,7 @@ function AssetRow({
             </Text>
             <Text style={[styles.assetType, { color: colors.textMuted }]}>
               {asset.exchange}
-              {asset.leverage > 1
+              {showSinglePositionLeverage
                 ? ` · ${asset.leverage.toLocaleString("pl-PL", {
                     maximumFractionDigits: 2,
                   })}:1`
@@ -308,7 +316,7 @@ function AssetRow({
         </View>
       )}
 
-      {asset.leverage > 1 && (
+      {showSinglePositionLeverage && (
         <Text
           style={[
             styles.leverageNotice,

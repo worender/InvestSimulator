@@ -496,6 +496,66 @@ describe("createTransaction — sprzedaż", () => {
     expect(remaining).toEqual([0, 5]);
   });
 
+  it("sprzedaje wskazaną pozycję i szacuje dla niej taki sam podatek", async () => {
+    const { wallet, category } = await setupStocks();
+    await buy(wallet.id, category.id, 100, T0);
+    await buy(wallet.id, category.id, 120, T0 + DAY);
+    const [newestPosition] = await db.getPositions(wallet.id);
+    const saleInput = {
+      id_wallet: wallet.id,
+      symbol: "PKO",
+      type: "SELL" as const,
+      quantity: 5,
+      price: 150,
+      createdAt: T0 + 2 * DAY,
+      positionId: newestPosition.id,
+    };
+
+    const settlement = await db.estimateSaleSettlement(saleInput);
+    const sell = await db.createTransaction(saleInput);
+
+    expect(sell.tax).toBe(settlement.tax);
+    expect(
+      (await db.getPositions(wallet.id))
+        .sort((a, b) => a.opened_at - b.opened_at)
+        .map((position) => position.remaining_quantity),
+    ).toEqual([10, 5]);
+  });
+
+  it("wymaga wskazania konkretnej pozycji z dźwignią", async () => {
+    const wallet = await mainWallet();
+    const category = await db.createCategory(wallet.id, {
+      name: "Krypto",
+      kind: "crypto",
+    });
+    await db.createTransaction({
+      id_wallet: wallet.id,
+      category_id: category.id,
+      symbol: "BTC-USD",
+      type: "BUY",
+      quantity: 1,
+      price: 100,
+      leverage: 5,
+      createdAt: T0,
+    });
+    const [position] = await db.getPositions(wallet.id);
+    const sale = {
+      id_wallet: wallet.id,
+      symbol: "BTC-USD",
+      type: "SELL" as const,
+      quantity: 1,
+      price: 120,
+    };
+
+    await expect(db.createTransaction(sale)).rejects.toThrow(
+      "Wybierz konkretną pozycję z dźwignią do sprzedaży",
+    );
+    await expect(
+      db.createTransaction({ ...sale, positionId: position.id }),
+    ).resolves.toMatchObject({ type: "SELL", quantity: 1 });
+    expect((await db.getPositions(wallet.id))[0].remaining_quantity).toBe(0);
+  });
+
   it("szacuje podatek i kwotę na konto zgodnie z rozliczeniem sprzedaży", async () => {
     const { wallet, category } = await setupStocks();
     await buy(wallet.id, category.id, 100, T0);
@@ -570,6 +630,85 @@ describe("createTransaction — sprzedaż", () => {
       "SELL",
       "BUY",
     ]);
+  });
+});
+
+describe("dywidendy", () => {
+  it("rozlicza ułamkowe udziały posiadane w ex-date po podatku i kursie FX tylko raz", async () => {
+    const { wallet, category } = await setupStocks();
+    await db.createTransaction({
+      id_wallet: wallet.id,
+      category_id: category.id,
+      symbol: "AAPL",
+      type: "BUY",
+      quantity: 1.25,
+      price: 100,
+      createdAt: T0,
+    });
+    await db.createTransaction({
+      id_wallet: wallet.id,
+      symbol: "AAPL",
+      type: "SELL",
+      quantity: 0.25,
+      price: 110,
+      createdAt: T0 + 2 * DAY,
+    });
+    const exDate = T0 + DAY;
+    const balanceBefore = await balanceOf(wallet.id);
+
+    const payment = await db.creditStockDividend({
+      id_wallet: wallet.id,
+      symbol: "AAPL",
+      exDate,
+      amountPerShare: 2,
+      currency: "USD",
+      fxRate: 4,
+    });
+
+    expect(payment).toMatchObject({
+      quantity: 1.25,
+      gross_amount: 10,
+      tax_amount: 1.9,
+      net_amount: 8.1,
+      fx_rate: 4,
+    });
+    expect(await balanceOf(wallet.id)).toBeCloseTo(balanceBefore + 8.1, 6);
+
+    await expect(
+      db.creditStockDividend({
+        id_wallet: wallet.id,
+        symbol: "AAPL",
+        exDate,
+        amountPerShare: 2,
+        currency: "USD",
+        fxRate: 4,
+      }),
+    ).resolves.toBeNull();
+    expect(await balanceOf(wallet.id)).toBeCloseTo(balanceBefore + 8.1, 6);
+  });
+
+  it("czyści zaksięgowane dywidendy przed usunięciem portfeli", async () => {
+    const { wallet, category } = await setupStocks();
+    await db.createTransaction({
+      id_wallet: wallet.id,
+      category_id: category.id,
+      symbol: "AAPL",
+      type: "BUY",
+      quantity: 1,
+      price: 100,
+      createdAt: T0,
+    });
+    await db.creditStockDividend({
+      id_wallet: wallet.id,
+      symbol: "AAPL",
+      exDate: T0 + DAY,
+      amountPerShare: 1,
+      currency: "PLN",
+      fxRate: 1,
+    });
+
+    await expect(db.clearLocalDatabase()).resolves.toBeUndefined();
+    await expect(db.getWallets(USER)).resolves.toHaveLength(0);
   });
 });
 

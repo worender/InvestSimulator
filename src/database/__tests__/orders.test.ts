@@ -19,9 +19,16 @@ type FakeCategory = {
   kind: string | null;
   name: string;
 };
+type FakePosition = {
+  id: number;
+  wallet_id: number;
+  symbol: string;
+  remaining_quantity: number;
+};
 type FakeState = {
   wallets: Map<number, FakeWallet>;
   categories: Map<number, FakeCategory>;
+  positions: Map<number, FakePosition>;
   orders: Map<number, Order>;
   nextOrderId: number;
 };
@@ -29,6 +36,7 @@ type FakeState = {
 const mockState: FakeState = {
   wallets: new Map(),
   categories: new Map(),
+  positions: new Map(),
   orders: new Map(),
   nextOrderId: 1,
 };
@@ -36,6 +44,7 @@ const mockState: FakeState = {
 const cloneState = (state: FakeState): FakeState => ({
   wallets: new Map([...state.wallets].map(([k, v]) => [k, { ...v }])),
   categories: new Map(state.categories),
+  positions: new Map([...state.positions].map(([k, v]) => [k, { ...v }])),
   orders: new Map([...state.orders].map(([k, v]) => [k, { ...v }])),
   nextOrderId: state.nextOrderId,
 });
@@ -55,6 +64,14 @@ const mockDatabase = {
       const category = mockState.categories.get(args[0] as number);
       return category && category.wallet_id === args[1]
         ? { ...category }
+        : null;
+    }
+    if (query.includes("FROM positions")) {
+      const position = mockState.positions.get(args[0] as number);
+      return position &&
+        position.wallet_id === args[1] &&
+        position.symbol === args[2]
+        ? { id: position.id, remaining_quantity: position.remaining_quantity }
         : null;
     }
     if (query === "SELECT * FROM orders WHERE id = ?") {
@@ -113,6 +130,7 @@ const mockDatabase = {
         fx_rate,
         reserved_amount,
         leverage,
+        position_id,
         scheduled_at,
         created_at,
       ] = args as never[];
@@ -132,6 +150,7 @@ const mockDatabase = {
         fx_rate,
         reserved_amount,
         leverage,
+        position_id,
         status: "PENDING",
         scheduled_at,
         created_at,
@@ -277,6 +296,7 @@ const seedOrder = (overrides: Partial<Order> = {}): Order => {
     fx_rate: null,
     reserved_amount: 1050,
     leverage: 1,
+    position_id: null,
     status: "PENDING",
     scheduled_at: NOW - DAY,
     created_at: NOW - 2 * DAY,
@@ -332,6 +352,7 @@ beforeEach(() => {
       },
     ],
   ]);
+  mockState.positions = new Map();
   mockState.orders = new Map();
   mockState.nextOrderId = 1;
 
@@ -487,6 +508,38 @@ describe("createOrder — rezerwacja środków", () => {
     });
     expect(balance()).toBe(10_000);
   });
+
+  it("weryfikuje i zapisuje pozycję wskazaną w zleceniu sprzedaży", async () => {
+    mockState.positions.set(101, {
+      id: 101,
+      wallet_id: WALLET_ID,
+      symbol: "PKO",
+      remaining_quantity: 8,
+    });
+
+    const order = await orders.createOrder(
+      orderInput({
+        type: "SELL",
+        quantity: 5,
+        positionId: 101,
+        category_id: undefined,
+      }),
+    );
+
+    expect(order.position_id).toBe(101);
+    await expect(
+      orders.createOrder(
+        orderInput({
+          type: "SELL",
+          quantity: 9,
+          positionId: 101,
+          category_id: undefined,
+        }),
+      ),
+    ).rejects.toThrow(
+      "Wybrana pozycja nie zawiera wystarczającej liczby jednostek",
+    );
+  });
 });
 
 /* ------------------------------------------------------------------ */
@@ -589,6 +642,30 @@ describe("executeOrder", () => {
         variant: "success",
         title: "Zlecenie kupna zrealizowane",
         message: expect.stringContaining("Zwrot 50,00 PLN"),
+      }),
+    );
+  });
+
+  it("przekazuje wybraną pozycję do transakcji sprzedaży", async () => {
+    const order = seedOrder({
+      type: "SELL",
+      category_id: null,
+      quantity: 2,
+      reserved_amount: 0,
+      position_id: 101,
+    });
+
+    await orders.executeOrder(order, {
+      immediate: true,
+      price: 102,
+      now: NOW,
+    });
+
+    expect(mockCreateTransaction).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: "SELL",
+        quantity: 2,
+        positionId: 101,
       }),
     );
   });

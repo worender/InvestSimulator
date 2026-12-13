@@ -29,6 +29,22 @@ export interface TransactionHistoryItem {
   financingCost?: number;
 }
 
+/** Otwarta partia aktywa wraz z danymi potrzebnymi do jej indywidualnej likwidacji. */
+export interface OpenPositionHistoryItem extends TransactionHistoryItem {
+  /** Dźwignia zastosowana dla tej partii. */
+  leverage: number;
+  /** Naliczony koszt finansowania tej partii. */
+  financingCost: number;
+  /** Identyfikator partii w bazie danych. */
+  positionId: number;
+  /** Czas otwarcia pozycji w milisekundach od epoki Unix. */
+  openedAt: number;
+  /** Cena rynkowa, przy której pozycja osiąga próg likwidacji. */
+  liquidationPrice: number;
+  /** Czy aktualna cena przekroczyła próg likwidacji. */
+  needsLiquidation: boolean;
+}
+
 /** Zlecenie oczekujące na realizację (np. do otwarcia sesji). */
 export interface PendingOrderItem {
   id: number;
@@ -47,6 +63,8 @@ export interface PendingOrderItem {
   createdAt: number;
   /** Gotówka zablokowana pod zlecenie (w walucie portfela). */
   reservedAmount: number;
+  /** Pozycja zamykana przez oczekujące zlecenie sprzedaży. */
+  positionId?: number;
 }
 
 /** Otwarta pozycja na jednym instrumencie — zagregowane loty z jednej kategorii. */
@@ -78,6 +96,7 @@ export interface PortfolioAssetItem {
   profitCurrency: number;
   /** Zysk w % względem depozytu. */
   profitPercent: number;
+  /** Data zakupu najstarszej otwartej partii. */
   firstPurchasedDate: string;
   /** Czas otwarcia najstarszego lotu (ms). */
   firstPurchasedAt: number;
@@ -94,7 +113,7 @@ export interface PortfolioAssetItem {
   description: string;
   assetClassInfo: string;
   riskLevel: "Niski" | "Umiarkowany" | "Wysoki" | "Bardzo wysoki";
-  purchaseHistory: TransactionHistoryItem[];
+  purchaseHistory: OpenPositionHistoryItem[];
   salesHistory: TransactionHistoryItem[];
 }
 

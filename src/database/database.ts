@@ -142,6 +142,36 @@ export interface Transaction {
 }
 
 /**
+ * Zaksięgowana wypłata dywidendy oraz jej podatek (tabela `dividend_payments`).
+ */
+export interface DividendPayment {
+  /** Identyfikator wpisu. */
+  id: number;
+  /** Portfel, na który wpłynęła dywidenda. */
+  id_wallet: number;
+  /** Symbol akcji. */
+  symbol: string;
+  /** Data ex-dividend w ms. */
+  ex_date: number;
+  /** Liczba udziałów uprawniających do dywidendy. */
+  quantity: number;
+  /** Dywidenda brutto za jeden udział w walucie instrumentu. */
+  amount_per_share: number;
+  /** Waluta dywidendy. */
+  currency: string;
+  /** Kwota brutto przeliczona na walutę portfela. */
+  gross_amount: number;
+  /** Podatek potrącony w walucie portfela. */
+  tax_amount: number;
+  /** Kwota netto wpłacona na saldo portfela. */
+  net_amount: number;
+  /** Kurs użyty do przeliczenia na walutę portfela. */
+  fx_rate: number;
+  /** Czas zaksięgowania (ms). */
+  processed_at: number;
+}
+
+/**
  * Zagregowana pozycja w portfelu — wynik {@link getPortfolio}.
  */
 export interface PortfolioItem {
@@ -203,8 +233,9 @@ export interface FavoriteAsset {
 /**
  * Partia zakupu aktywa (tabela `positions`).
  *
- * Każde kupno tworzy nową pozycję. Sprzedaż zmniejsza `remaining_quantity`
- * pozycji od najstarszej (FIFO) — patrz {@link createTransaction}.
+ * Każde kupno tworzy nową pozycję. Sprzedaż może wskazać konkretną pozycję
+ * przez `positionId`; pozycje z dźwignią wymagają wskazania konkretnej partii,
+ * a pozostałe bez niego są rozliczane FIFO.
  */
 export interface Position {
   /** Identyfikator pozycji. */
@@ -324,6 +355,8 @@ export interface CreateTransactionInput {
   price: number;
   /** Data transakcji (ms); domyślnie teraz. */
   createdAt?: number;
+  /** Pozycja zamykana przez sprzedaż; wymagana dla partii z dźwignią. */
+  positionId?: number;
   /** Portfel. */
   id_wallet: number;
   /** Kategoria aktywów — wymagana przy kupnie, ignorowana przy sprzedaży. */
@@ -522,6 +555,23 @@ export async function initializeDatabase(): Promise<void> {
           FOREIGN KEY (id_wallet) REFERENCES wallet (id)
         );
 
+        CREATE TABLE IF NOT EXISTS dividend_payments (
+          id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+          id_wallet INTEGER NOT NULL,
+          symbol TEXT NOT NULL,
+          ex_date INTEGER NOT NULL,
+          quantity REAL NOT NULL,
+          amount_per_share REAL NOT NULL,
+          currency TEXT NOT NULL,
+          gross_amount REAL NOT NULL,
+          tax_amount REAL NOT NULL,
+          net_amount REAL NOT NULL,
+          fx_rate REAL NOT NULL,
+          processed_at INTEGER NOT NULL,
+          UNIQUE (id_wallet, symbol, ex_date),
+          FOREIGN KEY (id_wallet) REFERENCES wallet (id)
+        );
+
         CREATE TABLE IF NOT EXISTS orders (
           id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
           id_wallet INTEGER NOT NULL,
@@ -537,6 +587,7 @@ export async function initializeDatabase(): Promise<void> {
           fx_rate REAL,
           reserved_amount REAL NOT NULL DEFAULT 0,
           leverage REAL NOT NULL DEFAULT 1,
+          position_id INTEGER,
           status TEXT NOT NULL DEFAULT 'PENDING',
           scheduled_at INTEGER NOT NULL,
           created_at INTEGER NOT NULL,
@@ -721,7 +772,13 @@ async function migrateDatabase(database: SQLite.SQLiteDatabase): Promise<void> {
     "reserved_amount",
     "REAL NOT NULL DEFAULT 0",
   );
-  await ensureColumn(database, "orders", "leverage", "REAL NOT NULL DEFAULT 1");
+  await ensureColumn(
+    database,
+    "orders",
+    "leverage",
+    "REAL NOT NULL DEFAULT 1",
+  );
+  await ensureColumn(database, "orders", "position_id", "INTEGER");
 }
 
 /**
@@ -1956,6 +2013,12 @@ export async function deleteWallet(
     );
 
     await database.runAsync(
+      `DELETE FROM dividend_payments
+       WHERE id_wallet = ?`,
+      walletId,
+    );
+
+    await database.runAsync(
       `DELETE FROM wallet
        WHERE id = ? AND id_user = ?`,
       walletId,
@@ -2234,6 +2297,108 @@ export async function getTransactions(
   );
 }
 
+/**
+ * Rozlicza jedną dywidendę historyczną, jeżeli portfel posiadał akcje przed
+ * ex-date. Zapis i zmiana salda są atomowe, a unikalność wydarzenia zapobiega
+ * ponownemu naliczeniu przy kolejnych uruchomieniach.
+ *
+ * @param input Dane wydarzenia i kurs przeliczeniowy.
+ * @returns Zaksięgowana wypłata albo `null`, gdy wydarzenie było już
+ * rozliczone.
+ * @throws Gdy portfel lub dane wydarzenia są nieprawidłowe.
+ */
+export async function creditStockDividend(input: {
+  id_wallet: number;
+  symbol: string;
+  exDate: number;
+  amountPerShare: number;
+  currency: string;
+  fxRate: number;
+}): Promise<DividendPayment | null> {
+  validateWalletId(input.id_wallet);
+  const symbol = normalizeAndValidateSymbol(input.symbol);
+  const exDate = validateDate(input.exDate);
+  const amountPerShare = validateNumberReal(input.amountPerShare);
+  const currency = validateCurrencyCode(input.currency);
+  const fxRate = validateNumberReal(input.fxRate);
+
+  if (amountPerShare <= 0 || fxRate <= 0) {
+    throw new Error("Nieprawidłowe dane dywidendy");
+  }
+
+  const database = await getReadyDatabase();
+  let paymentId = 0;
+
+  await database.withTransactionAsync(async () => {
+    const wallet = await database.getFirstAsync<Wallet>(
+      `SELECT * FROM wallet WHERE id = ?`,
+      input.id_wallet,
+    );
+    if (!wallet) {
+      throw new Error("Nie znaleziono portfela");
+    }
+
+    const ownership = await database.getFirstAsync<{ quantity: number }>(
+      `SELECT COALESCE(
+         SUM(CASE WHEN type = 'BUY' THEN quantity ELSE -quantity END),
+         0
+       ) AS quantity
+       FROM transactions
+       WHERE id_wallet = ? AND symbol = ? AND created_at < ?`,
+      input.id_wallet,
+      symbol,
+      exDate,
+    );
+    const quantity = Math.max(0, ownership?.quantity ?? 0);
+    const grossAmount = roundMoney(
+      quantity * amountPerShare * fxRate,
+    );
+    const taxAmount = roundMoney(calculateCapitalGainsTax(grossAmount));
+    const netAmount = roundMoney(Math.max(0, grossAmount - taxAmount));
+    const processedAt = Date.now();
+
+    const result = await database.runAsync(
+      `INSERT OR IGNORE INTO dividend_payments
+       (id_wallet, symbol, ex_date, quantity, amount_per_share, currency,
+        gross_amount, tax_amount, net_amount, fx_rate, processed_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      input.id_wallet,
+      symbol,
+      exDate,
+      quantity,
+      amountPerShare,
+      currency,
+      grossAmount,
+      taxAmount,
+      netAmount,
+      fxRate,
+      processedAt,
+    );
+
+    if (result.changes === 0) return;
+
+    if (netAmount > 0) {
+      await database.runAsync(
+        `UPDATE wallet SET balance = balance + ? WHERE id = ?`,
+        netAmount,
+        input.id_wallet,
+      );
+    }
+    paymentId = result.lastInsertRowId;
+  });
+
+  if (paymentId === 0) return null;
+
+  const payment = await database.getFirstAsync<DividendPayment>(
+    `SELECT * FROM dividend_payments WHERE id = ?`,
+    paymentId,
+  );
+  if (!payment) {
+    throw new Error("Nie udało się odczytać zaksięgowanej dywidendy");
+  }
+  return payment;
+}
+
 /** Wynik szacowanej sprzedaży w walucie portfela. */
 export interface SaleSettlementEstimate {
   /** Wpływ przed odjęciem podatku. */
@@ -2244,11 +2409,13 @@ export interface SaleSettlementEstimate {
   tax: number;
 }
 
+/** Dane potrzebne do oszacowania sprzedaży. */
 export interface SaleEstimateInput {
   id_wallet: number;
   symbol: string;
   quantity: number;
   price: number;
+  positionId?: number;
   createdAt?: number;
   exchange?: string;
   currency?: string;
@@ -2329,6 +2496,10 @@ export async function estimateSaleSettlement(
   const symbol = normalizeAndValidateSymbol(input.symbol);
   const quantity = validateNumberReal(input.quantity);
   const price = validateNumberReal(input.price);
+  const positionId =
+    input.positionId !== undefined
+      ? validateId(input.positionId, "identyfikator pozycji")
+      : undefined;
   const createdAt =
     input.createdAt !== undefined ? validateDate(input.createdAt) : Date.now();
 
@@ -2357,7 +2528,7 @@ export async function estimateSaleSettlement(
     input.symbol,
     input.exchange,
   );
-  const positions = await database.getAllAsync<SalePosition>(
+  const matchingPositions = await database.getAllAsync<SalePosition>(
     `SELECT p.*, c.kind AS category_kind
      FROM positions p
      INNER JOIN category_assets c
@@ -2369,6 +2540,16 @@ export async function estimateSaleSettlement(
     input.id_wallet,
     symbol,
   );
+  if (
+    positionId === undefined &&
+    matchingPositions.some((position) => position.leverage > 1)
+  ) {
+    throw new Error("Wybierz konkretną pozycję z dźwignią do sprzedaży");
+  }
+  const positions =
+    positionId === undefined
+      ? matchingPositions
+      : matchingPositions.filter((position) => position.id === positionId);
 
   const availableQuantity = positions.reduce(
     (sum, position) => sum + position.remaining_quantity,
@@ -2400,9 +2581,11 @@ export async function estimateSaleSettlement(
  * - **BUY** — sprawdza, czy w portfelu jest dość gotówki (`quantity * price`)
  *   i czy kategoria należy do portfela; tworzy nową pozycję i zmniejsza saldo,
  * - **SELL** — sprawdza, czy w portfelu jest dość jednostek danego symbolu;
- *   zmniejsza pozostałe ilości pozycji od najstarszej (FIFO) i zwiększa saldo.
+ *   zamyka wskazaną pozycję albo rozlicza partie FIFO; pozycje z dźwignią
+ *   wymagają `positionId`.
  *
  * @param input Dane transakcji; przy kupnie wymagane `category_id`.
+ * Przy sprzedaży można podać `positionId`, aby zamknąć konkretną pozycję.
  * @returns Zapisana transakcja.
  * @throws Gdy dane są niepoprawne, portfel nie istnieje, brakuje środków lub
  *   jednostek do sprzedaży, albo kategoria nie należy do portfela.
@@ -2431,6 +2614,10 @@ export async function createTransaction(
   const price = validateNumberReal(input.price);
   const createdAt =
     input.createdAt !== undefined ? validateDate(input.createdAt) : Date.now();
+  const positionId =
+    input.positionId !== undefined
+      ? validateId(input.positionId, "identyfikator pozycji")
+      : undefined;
   const prepaidAmount =
     input.prepaidAmount !== undefined
       ? validateNumberReal(input.prepaidAmount)
@@ -2545,7 +2732,7 @@ export async function createTransaction(
         input.id_wallet,
       );
     } else {
-      const positions = await database.getAllAsync<SalePosition>(
+      const matchingPositions = await database.getAllAsync<SalePosition>(
         `SELECT p.*, c.kind AS category_kind
          FROM positions p
          INNER JOIN category_assets c
@@ -2557,6 +2744,16 @@ export async function createTransaction(
         input.id_wallet,
         symbol,
       );
+      if (
+        positionId === undefined &&
+        matchingPositions.some((position) => position.leverage > 1)
+      ) {
+        throw new Error("Wybierz konkretną pozycję z dźwignią do sprzedaży");
+      }
+      const positions =
+        positionId === undefined
+          ? matchingPositions
+          : matchingPositions.filter((position) => position.id === positionId);
 
       const availableQuantity = positions.reduce(
         (sum, position) => sum + position.remaining_quantity,
@@ -3038,6 +3235,7 @@ export async function clearLocalDatabase(): Promise<void> {
     await database.runAsync("DELETE FROM category_article");
 
     await database.runAsync("DELETE FROM portfolio_snapshots");
+    await database.runAsync("DELETE FROM dividend_payments");
     await database.runAsync("DELETE FROM positions");
     await database.runAsync("DELETE FROM orders");
     await database.runAsync("DELETE FROM transactions");

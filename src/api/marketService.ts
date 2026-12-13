@@ -1136,6 +1136,62 @@ export interface StockQuoteDetails {
 }
 
 /**
+ * Historyczne zdarzenie dywidendowe zwrócone przez
+ * {@link getStockDividendEvents}.
+ */
+export interface StockDividendEvent {
+  /** Ex-date w ms od epoki Unix. */
+  exDate: number;
+  /** Kwota brutto na jeden udział w walucie instrumentu. */
+  amountPerShare: number;
+  /** Waluta kwoty dywidendy. */
+  currency: string;
+}
+
+/**
+ * Sprawdza pojedynczy rekord zdarzenia dywidendowego otrzymany z backendu.
+ *
+ * @param value Wartość JSON do sprawdzenia.
+ * @returns `true`, gdy rekord zawiera poprawną datę i kwotę na udział.
+ */
+const isDividendApiEvent = (
+  value: unknown,
+): value is Omit<StockDividendEvent, "currency"> => {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const event = value as Record<string, unknown>;
+  return (
+    typeof event.exDate === "number" &&
+    Number.isFinite(event.exDate) &&
+    event.exDate > 0 &&
+    typeof event.amountPerShare === "number" &&
+    Number.isFinite(event.amountPerShare) &&
+    event.amountPerShare > 0
+  );
+};
+
+/**
+ * Sprawdza kształt kompletnej odpowiedzi historii dywidend.
+ *
+ * @param value Wartość JSON do sprawdzenia.
+ * @returns `true`, gdy odpowiedź zawiera walutę i poprawne zdarzenia.
+ */
+const isDividendApiResponse = (
+  value: unknown,
+): value is {
+  currency: string;
+  dividends: Omit<StockDividendEvent, "currency">[];
+} => {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const response = value as Record<string, unknown>;
+  return (
+    typeof response.currency === "string" &&
+    response.currency.length === 3 &&
+    Array.isArray(response.dividends) &&
+    response.dividends.every(isDividendApiEvent)
+  );
+};
+
+/**
  * Pełne dane finansowe instrumentu do ekranu szczegółów — odpowiedź
  * `GET /api/instruments/financials`. Procenty są w skali 0–100,
  * brakujące wartości liczbowe mają wartość `0`.
@@ -1631,6 +1687,53 @@ export const getStockData = async (
   return withInFlight(`financials_${cacheKey}`, () =>
     fetchStockDataFromApi(symbol, exchange),
   );
+};
+
+/**
+ * Pobiera historię wypłat dywidend od daty zakupu przez
+ * `GET /api/instruments/dividends`.
+ *
+ * @param symbol Symbol instrumentu.
+ * @param exchange Giełda instrumentu.
+ * @param fromTimestamp Początek historii w ms od epoki Unix.
+ * @returns Zdarzenia posortowane od najstarszej daty.
+ * @throws Gdy serwer lub odpowiedź nie zawierają poprawnej historii.
+ */
+export const getStockDividendEvents = async (
+  symbol: string,
+  exchange: string | undefined,
+  fromTimestamp: number,
+): Promise<StockDividendEvent[]> => {
+  if (!Number.isFinite(fromTimestamp) || fromTimestamp <= 0) {
+    throw new Error("Nieprawidłowa data początkowa historii dywidend");
+  }
+
+  const exchangeParam = exchange
+    ? `&exchange=${encodeURIComponent(exchange)}`
+    : "";
+  const endpoint =
+    `/api/instruments/dividends?symbol=${encodeURIComponent(symbol)}` +
+    `${exchangeParam}&period1=${Math.floor(fromTimestamp / 1000)}`;
+  const response = await authenticatedFetch(endpoint);
+  if (!response) {
+    throw new Error("Brak połączenia z serwerem historii dywidend");
+  }
+  if (!response.ok) {
+    throw new Error(`Błąd serwera historii dywidend (${response.status})`);
+  }
+
+  const data: unknown = await response.json();
+  if (!isDividendApiResponse(data)) {
+    throw new Error("Nieprawidłowy format historii dywidend");
+  }
+
+  return data.dividends.map((dividend) => {
+    return {
+      exDate: dividend.exDate,
+      amountPerShare: dividend.amountPerShare,
+      currency: data.currency,
+    };
+  });
 };
 
 /**

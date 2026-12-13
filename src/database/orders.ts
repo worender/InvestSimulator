@@ -80,6 +80,8 @@ export interface Order {
   reserved_amount: number;
   /** Dźwignia (1 = bez dźwigni). */
   leverage: number;
+  /** Identyfikator pozycji zamykanej przez zlecenie sprzedaży. */
+  position_id: number | null;
   status: OrderStatus;
   /** Czas (ms), od którego zlecenie może zostać zrealizowane. */
   scheduled_at: number;
@@ -95,7 +97,7 @@ export interface Order {
 
 /**
  * Dane nowego zlecenia dla {@link createOrder}. Pola mają to samo znaczenie
- * co w {@link Order}.
+ * co w {@link Order}; typ obejmuje zlecenia kupna i sprzedaży.
  */
 export interface CreateOrderInput {
   id_wallet: number;
@@ -116,6 +118,8 @@ export interface CreateOrderInput {
   currency?: string;
   /** Domyślnie {@link DEFAULT_LEVERAGE}; maksimum zależy od filaru kategorii. */
   leverage?: number;
+  /** Pozycja, którą ma zamknąć zlecenie sprzedaży. */
+  positionId?: number;
 }
 
 /** Stan zlecenia po próbie realizacji (`PENDING` — nadal czeka, np. brak danych cenowych). */
@@ -222,6 +226,10 @@ function notifyExecuted(
     order.type === "SELL" && tax > 0 && walletCurrency
       ? ` Odprowadzono podatek w kwocie ${formatPrice(tax, walletCurrency)}.`
       : "";
+  const positionText =
+    order.type === "SELL" && order.position_id
+      ? ` Zamknięto pozycję #${order.position_id}.`
+      : "";
   notify({
     variant: "success",
     title:
@@ -229,7 +237,7 @@ function notifyExecuted(
         ? "Zlecenie kupna zrealizowane"
         : "Zlecenie sprzedaży zrealizowane",
     category: NOTIFICATION_GROUPS.transactions,
-    message: `${order.symbol}: ${order.quantity} szt. po ${formatPrice(price, order.currency)}. Zlecenie z ${formatOrderDate(order.created_at)}.${refundText}${taxText}`,
+    message: `${order.symbol}: ${order.quantity} szt. po ${formatPrice(price, order.currency)}. Zlecenie z ${formatOrderDate(order.created_at)}.${positionText}${refundText}${taxText}`,
   });
 }
 
@@ -348,9 +356,16 @@ export async function createOrder(input: CreateOrderInput): Promise<Order> {
     input.leverage !== undefined
       ? validateNumberReal(input.leverage)
       : DEFAULT_LEVERAGE;
+  const positionId =
+    input.positionId !== undefined
+      ? validateId(input.positionId, "identyfikator pozycji")
+      : null;
 
   if (requestedLeverage < DEFAULT_LEVERAGE || requestedLeverage > 100) {
     throw new Error("Nieprawidłowa dźwignia finansowa");
+  }
+  if (positionId !== null && input.type !== "SELL") {
+    throw new Error("Pozycję można wskazać tylko dla zlecenia sprzedaży");
   }
 
   const isImmediate = scheduledAt <= createdAt + 60_000;
@@ -381,6 +396,26 @@ export async function createOrder(input: CreateOrderInput): Promise<Order> {
 
     if (!wallet) {
       throw new Error("Nie znaleziono portfela");
+    }
+
+    if (positionId !== null) {
+      const position = await database.getFirstAsync<{
+        id: number;
+        remaining_quantity: number;
+      }>(
+        `SELECT p.id, p.remaining_quantity
+         FROM positions p
+         INNER JOIN category_assets c ON c.id = p.category_id
+         WHERE p.id = ? AND c.wallet_id = ? AND p.symbol = ?`,
+        positionId,
+        input.id_wallet,
+        symbol,
+      );
+      if (!position || position.remaining_quantity < quantity) {
+        throw new Error(
+          "Wybrana pozycja nie zawiera wystarczającej liczby jednostek",
+        );
+      }
     }
 
     if (categoryId !== null) {
@@ -459,8 +494,8 @@ export async function createOrder(input: CreateOrderInput): Promise<Order> {
       `INSERT INTO orders
         (id_wallet, category_id, symbol, name, exchange, currency, type,
          quantity, reference_price, tolerance_percent, fx_rate, reserved_amount,
-         leverage, status, scheduled_at, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?, ?)`,
+         leverage, position_id, status, scheduled_at, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?, ?)`,
       input.id_wallet,
       categoryId,
       symbol,
@@ -474,6 +509,7 @@ export async function createOrder(input: CreateOrderInput): Promise<Order> {
       fxRate,
       reservedAmount,
       orderLeverage,
+      positionId,
       scheduledAt,
       createdAt,
     );
@@ -849,6 +885,7 @@ export async function executeOrder(
         fxRate: order.fx_rate ?? undefined,
         prepaidAmount: order.type === "BUY" ? order.reserved_amount : undefined,
         leverage: order.leverage > 0 ? order.leverage : 1,
+        positionId: order.position_id ?? undefined,
       });
     } catch (error) {
       const reason =
