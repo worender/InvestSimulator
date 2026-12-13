@@ -4,76 +4,12 @@ import { beforeEach, describe, expect, it, jest } from "@jest/globals";
  * Testy działają na prawdziwym SQLite: `expo-sqlite` jest podmienione na
  * cienką nakładkę na wbudowany w Node moduł `node:sqlite` (Node 22.13+).
  * Dzięki temu sprawdzamy prawdziwy schemat, migracje i zapytania SQL,
- * a każdy test dostaje własną, pustą bazę w pamięci.
+ * a każdy test dostaje własną, pustą bazę w pamięci (src/testing/nodeSqlite).
  */
-jest.mock("expo-sqlite", () => {
-  type MockParam = string | number | bigint | null | Uint8Array;
-  // Projekt nie ma @types/node, więc opisujemy tylko używaną część API.
-  type MockStatement = {
-    run: (...mockParams: MockParam[]) => {
-      changes: number | bigint;
-      lastInsertRowid: number | bigint;
-    };
-    get: (...mockParams: MockParam[]) => unknown;
-    all: (...mockParams: MockParam[]) => unknown[];
-  };
-  type MockDatabaseSync = new (mockPath: string) => {
-    exec: (mockSql: string) => void;
-    prepare: (mockSql: string) => MockStatement;
-    close: () => void;
-  };
-  const { DatabaseSync } =
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    require("node:sqlite") as { DatabaseSync: MockDatabaseSync };
-
-  const toParams = (params: unknown[]): MockParam[] => {
-    const list =
-      params.length === 1 && Array.isArray(params[0]) ? params[0] : params;
-    return list.map((value) => {
-      if (value === undefined) return null;
-      if (typeof value === "boolean") return value ? 1 : 0;
-      return value as MockParam;
-    });
-  };
-  // node:sqlite zwraca obiekty bez prototypu — zamieniamy je na zwykłe.
-  const toRow = (row: unknown) => (row ? { ...(row as object) } : null);
-
-  return {
-    openDatabaseAsync: async () => {
-      const db = new DatabaseSync(":memory:");
-      return {
-        execAsync: async (sql: string) => {
-          db.exec(sql);
-        },
-        runAsync: async (sql: string, ...params: unknown[]) => {
-          const result = db.prepare(sql).run(...toParams(params));
-          return {
-            changes: Number(result.changes),
-            lastInsertRowId: Number(result.lastInsertRowid),
-          };
-        },
-        getFirstAsync: async (sql: string, ...params: unknown[]) =>
-          toRow(db.prepare(sql).get(...toParams(params))),
-        getAllAsync: async (sql: string, ...params: unknown[]) =>
-          db
-            .prepare(sql)
-            .all(...toParams(params))
-            .map((row) => toRow(row)),
-        withTransactionAsync: async (task: () => Promise<void>) => {
-          db.exec("BEGIN");
-          try {
-            await task();
-            db.exec("COMMIT");
-          } catch (error) {
-            db.exec("ROLLBACK");
-            throw error;
-          }
-        },
-        closeAsync: async () => db.close(),
-      };
-    },
-  };
-});
+jest.mock("expo-sqlite", () =>
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  require("../../testing/nodeSqlite").createExpoSqliteMock(),
+);
 
 type DatabaseModule = typeof import("../database");
 let db: DatabaseModule;

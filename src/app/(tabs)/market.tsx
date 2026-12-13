@@ -198,6 +198,9 @@ export default function MarketScreen() {
   const [selectedStock, setSelectedStock] = useState<
     MarketInstrument & { currency: string }
   >(() => withResolvedCurrency(initialSelected));
+  // Instrument wybrany z wyszukiwarki (`symbol_exchange`). Zwykle nie ma go
+  // na liście bieżącej zakładki, a prawy panel i tak ma go pokazać.
+  const [searchPick, setSearchPick] = useState<string | null>(null);
 
   // Modal view state
   const [modalVisible, setModalVisible] = useState(false);
@@ -337,6 +340,9 @@ export default function MarketScreen() {
   const panelInstrument = useMemo<
     (MarketInstrument & { currency: string }) | null
   >(() => {
+    if (searchPick === `${selectedStock.symbol}_${selectedStock.exchange}`) {
+      return selectedStock;
+    }
     if (currentInstruments.length === 0) return null;
     const selected = currentInstruments.find(
       (instrument) =>
@@ -344,10 +350,16 @@ export default function MarketScreen() {
         instrument.exchange === selectedStock.exchange,
     );
     return withResolvedCurrency(selected ?? currentInstruments[0]);
-  }, [currentInstruments, selectedStock.exchange, selectedStock.symbol]);
+  }, [currentInstruments, searchPick, selectedStock]);
 
   // Kategoria szablonu danych rynkowych dla prawego panelu na desktopie
   const panelMarketCategory = useMemo<InstrumentMarketCategory>(() => {
+    if (panelInstrument && panelInstrument === selectedStock && searchPick) {
+      return resolveMarketCategory({
+        symbol: panelInstrument.symbol,
+        exchange: panelInstrument.exchange,
+      });
+    }
     if (selectedTab === "cfd") return "cfd";
     if (selectedTab === "crypto") return "crypto";
     if (!panelInstrument) return "stocks";
@@ -355,7 +367,7 @@ export default function MarketScreen() {
       symbol: panelInstrument.symbol,
       exchange: panelInstrument.exchange,
     });
-  }, [panelInstrument, selectedTab]);
+  }, [panelInstrument, searchPick, selectedStock, selectedTab]);
 
   // Dynamiczne zakładki: lista z Yahoo, cache 10 min po stronie klienta i serwera
   const applyDynamicAssets = useCallback(
@@ -402,6 +414,7 @@ export default function MarketScreen() {
   // Zmiana zakładki
   const handleTabChange = (tab: MarketTabKey) => {
     setSelectedTab(tab);
+    setSearchPick(null);
 
     if (isDynamicMarketTab(tab)) {
       loadDynamicTab(tab);
@@ -693,6 +706,7 @@ export default function MarketScreen() {
                           });
                         }
 
+                        setSearchPick(`${item.symbol}_${item.exchange}`);
                         pressInstrument(
                           {
                             symbol: item.symbol,
