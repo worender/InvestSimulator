@@ -1,5 +1,7 @@
 # Logowanie i uwierzytelnianie
 
+> [← Powrót do README](../README.md#31-uruchamianie) · [Ustawienia autoryzacji](../README.md#36-ustawienia) · [Architektura (Dostawcy kontekstu)](architektura.md#dostawcy-kontekstu) · [Baza danych](dokumentacja_bazy_danych.md#users)
+
 ## Przegląd rozwiązania
 
 Mechanizm logowania zabezpiecza dostęp do aplikacji przed rozpoczęciem ładowania danych rynkowych i ekranu ładowania (`LoadingScreen`). Stan uwierzytelnienia jest weryfikowany podczas inicjalizacji aplikacji w `ThemeProvider` (`src/theme.tsx`) jeszcze zanim `AppStack` (`src/app/_layout.tsx`) uruchomi wstępne pobieranie danych (`preloadMarketData`) oraz nawigację główną `(tabs)`.

@@ -1,5 +1,7 @@
 # Dokumentacja integracji z API Yahoo Finance (`yahoo-finance2`)
 
+> [← Powrót do README](../README.md#22-yahoo-finance2) · [Architektura](architektura.md#dane-rynkowe-po-stronie-klienta) · [Studium przypadków (Zmiana API)](studium_przypadkow_invest_simulator.md#2-zmiana-api-giełdowego-z-finnhub-na-yahoo-finance2) · [Dynamiczna analiza](dynamiczna_analiza_oprogramowania.md)
+
 Niniejszy dokument opisuje architekturę, zakres pobieranych danych, mechanizmy wyszukiwania i normalizacji oraz ograniczenia techniczne wynikające z wykorzystania biblioteki `yahoo-finance2` w aplikacji.
 
 ### Słowa kluczowe

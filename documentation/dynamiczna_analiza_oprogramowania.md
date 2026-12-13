@@ -1,5 +1,7 @@
 # Dynamiczna analiza oprogramowania - InvestSimulator
 
+> [← Powrót do README](../README.md#5-dynamiczna-analiza-oprogramowania) · [Architektura (Testy)](architektura.md#testy-i-dokumentacja) · [Baza danych (Testy)](dokumentacja_bazy_danych.md#testy) · [Studium przypadków](studium_przypadkow_invest_simulator.md)
+
 Niniejszy dokument opisuje, w jaki sposób weryfikujemy działanie aplikacji **w trakcie jej rzeczywistego wykonywania**. Obejmuje to zarówno automatyczne testy jednostkowe, integracyjne, funkcjonalne i wydajnościowe, jak i sposoby diagnozowania błędów (debugowania) oraz zasady doboru wykorzystanych narzędzi. Wszystkie opisane poniżej mechanizmy i testy znajdują się bezpośrednio w repozytorium projektu i można je uruchomić za pomocą pojedynczych poleceń. Przedstawione wyniki pochodzą z rzeczywistych przebiegów wykonanych 12 grudnia 2026 roku.
 
 ## Spis treści

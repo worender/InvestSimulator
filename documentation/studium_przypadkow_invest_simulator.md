@@ -1,5 +1,7 @@
 # InvestSimulator – Studium przypadków i cykl życia aplikacji
 
+> [← Powrót do README](../README.md#6-napotkane-problemy---studium-przypadku) · [Architektura](architektura.md) · [Baza danych](dokumentacja_bazy_danych.md) · [API Yahoo Finance](dokumentacja_api_yahoo_finance.md) · [Dynamiczna analiza](dynamiczna_analiza_oprogramowania.md)
+
 Dokument przedstawia proces powstawania, ewolucję architektury oraz najważniejsze wyzwania techniczne i projektowe napotkane podczas tworzenia aplikacji InvestSimulator (React Native / Expo dla iOS, Androida i Webu z lokalną bazą SQLite oraz serwerem pośredniczącym Node.js).
 
 ---
