@@ -25,6 +25,7 @@ import { PanelHeader, PANEL_HEADER_HEIGHT } from "../../components/PanelHeader";
 import { PendingOrdersSection } from "../../components/PendingOrdersSection";
 import { PortfolioCashSheet } from "../../components/PortfolioCashSheet";
 import { PortfolioCategoryModal } from "../../components/PortfolioCategoryModal";
+import { PortfolioTransactionHistorySheet } from "../../components/PortfolioTransactionHistorySheet";
 import {
   PORTFOLIO_PILLARS,
   PortfolioPillarSheet,
@@ -79,6 +80,7 @@ export default function PortfolioScreen() {
   const [creatingPortfolio, setCreatingPortfolio] = useState(false);
   const creatingPortfolioRef = useRef(false);
   const [cashSheetOpen, setCashSheetOpen] = useState(false);
+  const [transactionHistoryOpen, setTransactionHistoryOpen] = useState(false);
   const [cancellingOrderId, setCancellingOrderId] = useState<number | null>(
     null,
   );
@@ -120,6 +122,7 @@ export default function PortfolioScreen() {
     setPillarSheetOpen(false);
     setAddPortfolioSheetOpen(false);
     setCashSheetOpen(false);
+    setTransactionHistoryOpen(false);
     setSelectedCategoryId(null);
     setSelectedAsset(null);
   });
@@ -454,6 +457,50 @@ export default function PortfolioScreen() {
                       </View>
                     </Pressable>
                   )}
+
+                  <Pressable
+                    onPress={() => setTransactionHistoryOpen(true)}
+                    accessibilityRole="button"
+                    accessibilityLabel="Otwórz historię transakcji portfela"
+                    style={({ pressed }) => [
+                      styles.addCard,
+                      {
+                        borderColor: colors.accent + "99",
+                        backgroundColor: colors.background,
+                        transform: [{ scale: pressed ? 0.98 : 1 }],
+                        opacity: pressed ? 0.92 : 1,
+                      },
+                    ]}
+                  >
+                    <View style={styles.addCardClip}>
+                      <View style={styles.addCardContent}>
+                        <View
+                          style={[
+                            styles.addCardButton,
+                            {
+                              backgroundColor: colors.background,
+                              borderColor: colors.accent + "99",
+                            },
+                          ]}
+                        >
+                          <Ionicons
+                            name="receipt-outline"
+                            size={21}
+                            color={colors.accent}
+                          />
+                        </View>
+                        <Text
+                          style={[
+                            styles.addCardLabel,
+                            { color: colors.text, textAlign: "center" },
+                          ]}
+                          numberOfLines={2}
+                        >
+                          Historia transakcji
+                        </Text>
+                      </View>
+                    </View>
+                  </Pressable>
                 </View>
               </Section>
             </>
@@ -504,6 +551,15 @@ export default function PortfolioScreen() {
           }))}
           onClose={() => setCashSheetOpen(false)}
           onConfirm={handleCashOperation}
+        />
+      )}
+
+      {transactionHistoryOpen && activePortfolio && (
+        <PortfolioTransactionHistorySheet
+          walletId={activePortfolio.walletId}
+          portfolioName={activePortfolio.name}
+          portfolioCurrency={activePortfolio.currency}
+          onClose={() => setTransactionHistoryOpen(false)}
         />
       )}
 

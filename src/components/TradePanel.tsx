@@ -34,7 +34,10 @@ import {
   parseAmountInput,
   roundMoney,
 } from "../currency";
-import { createCategory } from "../database/database";
+import {
+  createCategory,
+  estimateSaleSettlement,
+} from "../database/database";
 import {
   createOrder,
   executeOrder,
@@ -54,7 +57,6 @@ import {
 import { useInstrumentQuote } from "../quotes";
 import { useTheme } from "../theme";
 import { DEFAULT_LEVERAGE, getMaxLeverage } from "../trading/leverage";
-import { calculateCapitalGainsTax } from "../trading/tax";
 import {
   formatMarketDateTime,
   getMarketSchedule,
@@ -83,6 +85,8 @@ interface OrderDraft {
   leverage: number;
   categoryId?: number;
   tax?: number;
+  walletCredit?: number;
+  accountCredit?: number;
 }
 
 export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
@@ -203,22 +207,6 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
         (symbolAlias !== null && itemSymbol === symbolAlias)
       );
     });
-  const heldProfitWallet = heldAsset
-    ? convertCurrency(
-        heldAsset.profitCurrency,
-        heldAsset.currency,
-        portfolioCurrency,
-        rates,
-      )
-    : 0;
-  const estimateSellTax = (quantity: number) =>
-    heldAsset && ownedQuantity > 0
-      ? roundMoney(
-          calculateCapitalGainsTax(
-            (heldProfitWallet * quantity) / ownedQuantity,
-          ),
-        )
-      : 0;
   const marketSchedule = getMarketSchedule(
     instrument.exchange,
     instrument.symbol,
@@ -272,10 +260,6 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
           rates,
         )
       : 0;
-  const orderDraftSellCredit =
-    heldAsset && heldAsset.ownedQuantity > 0 && orderDraft
-      ? (heldAssetValue * orderDraft.quantity) / heldAsset.ownedQuantity
-      : orderDraftTotal;
   const heldLeverage = heldAsset?.leverage ?? 1;
   const sellCredit =
     heldAsset && heldAsset.ownedQuantity > 0 && sellQuantity > 0
@@ -289,9 +273,7 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
     orderDraft?.type === "BUY"
       ? (orderDraftTotal / draftLeverage) *
         (isInstantTrade || marketOpenNow ? 1 : 1 + effectiveTolerance / 100)
-      : heldLeverage > 1
-        ? orderDraftSellCredit
-        : orderDraftTotal;
+      : (orderDraft?.walletCredit ?? orderDraftTotal);
 
   const orderDraftChargeLabel =
     orderDraft?.type !== "BUY"
@@ -437,7 +419,7 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
     setTradeModal("missing-pillar");
   };
 
-  const handleExecuteSell = () => {
+  const handleExecuteSell = async () => {
     if (!activePortfolio) {
       notify({
         variant: "warning",
@@ -468,17 +450,44 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
       return;
     }
 
-    openConfirmation({
-      type: "SELL",
-      quantity: sellQuantity,
-      nativePrice: effectiveInstrumentPrice,
-      unitPrice: sellUnitPrice,
-      total: sellTotal,
-      fxRate,
-      pillarKey: instrument.pillarKey,
-      leverage: heldAsset?.leverage ?? DEFAULT_LEVERAGE,
-      tax: estimateSellTax(sellQuantity),
-    });
+    setBusy(true);
+    try {
+      const settlement = await estimateSaleSettlement({
+        id_wallet: activePortfolio.walletId,
+        symbol: instrument.symbol,
+        quantity: sellQuantity,
+        price: effectiveInstrumentPrice,
+        currency: instrumentCurrency,
+        exchange: instrument.exchange,
+        fxRate,
+      });
+
+      openConfirmation({
+        type: "SELL",
+        quantity: sellQuantity,
+        nativePrice: effectiveInstrumentPrice,
+        unitPrice: sellUnitPrice,
+        total: sellTotal,
+        fxRate,
+        pillarKey: instrument.pillarKey,
+        leverage: heldAsset?.leverage ?? DEFAULT_LEVERAGE,
+        tax: settlement.tax,
+        walletCredit: settlement.walletCredit,
+        accountCredit: settlement.accountCredit,
+      });
+    } catch (error) {
+      notify({
+        variant: "error",
+        title: "Nie udało się oszacować sprzedaży",
+        category: NOTIFICATION_GROUPS.transactions,
+        message:
+          error instanceof Error
+            ? error.message
+            : "Spróbuj ponownie za chwilę.",
+      });
+    } finally {
+      setBusy(false);
+    }
   };
 
   const handleConfirmMissingPillar = async () => {
@@ -1261,7 +1270,7 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
                             { color: colors.textMuted },
                           ]}
                         >
-                          PODATEK
+                          PODATEK (SZAC.)
                         </Text>
                         <Text
                           style={[styles.summaryVal, { color: colors.text }]}
@@ -1279,17 +1288,18 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
                             { color: colors.textMuted },
                           ]}
                         >
-                          NA KONTO
+                          NA KONTO (SZAC.)
                         </Text>
                         <Text
                           style={[styles.summaryVal, { color: colors.text }]}
                         >
                           {formatNativeMoney(
-                            Math.max(
-                              0,
-                              roundMoney(orderDraftCharge) -
-                                (orderDraft.tax ?? 0),
-                            ),
+                            orderDraft.accountCredit ??
+                              Math.max(
+                                0,
+                                roundMoney(orderDraftCharge) -
+                                  (orderDraft.tax ?? 0),
+                              ),
                             portfolioCurrency,
                           )}
                         </Text>
