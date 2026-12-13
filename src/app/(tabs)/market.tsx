@@ -52,6 +52,7 @@ import { isTreasuryBond } from "../../bonds";
 import { StockCandleChart } from "../../components/StockCandleChart";
 import { resolveCurrency } from "../../currency";
 import { addCounterToFavoriteAsset, getWatchlistAssets } from "../../database/database";
+import { hapticSelection } from "../../haptics";
 import {
   resolveMarketCategory,
   type InstrumentMarketCategory,
@@ -486,6 +487,7 @@ export default function MarketScreen() {
     item: MarketInstrument,
     categoryOverride?: InstrumentMarketCategory,
   ) => {
+    hapticSelection();
     if (!isDesktop) {
       openStockModal(
         item,

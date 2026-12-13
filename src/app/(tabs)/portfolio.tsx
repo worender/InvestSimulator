@@ -42,6 +42,7 @@ import {
   withdrawFromWallet,
 } from "../../database/database";
 import { cancelOrder } from "../../database/orders";
+import { hapticWarning } from "../../haptics";
 import { resolveMarketCategory } from "../../instrumentCategories";
 import { NOTIFICATION_GROUPS, notify } from "../../notificationBus";
 import { usePortfolios } from "../../portfolio/PortfolioProvider";
@@ -310,6 +311,7 @@ export default function PortfolioScreen() {
 
   const handleCancelOrder = async (order: PendingOrderItem) => {
     if (cancellingOrderId !== null) return;
+    hapticWarning();
     setCancellingOrderId(order.id);
     try {
       await cancelOrder(order.id);

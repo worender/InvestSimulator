@@ -37,6 +37,7 @@ import {
   MARKET_CATEGORY_LABELS,
   MARKET_INSTRUMENT_INFO,
 } from "../instrumentCategories";
+import { hapticLight } from "../haptics";
 import { useLockScreenWhileActive } from "../interactionLock";
 import { NotificationHost } from "../notifications";
 import {
@@ -262,6 +263,8 @@ export function InstrumentCard({
 
   const toggleFavorite = async () => {
     if (!activeAccount || !activeSymbol) return;
+
+    hapticLight();
 
     try {
       const asset = await getFavoriteAsset(activeAccount.id, activeSymbol);
