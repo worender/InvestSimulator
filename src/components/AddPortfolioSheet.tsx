@@ -8,6 +8,7 @@ import {
   TextInput,
   View,
 } from "react-native";
+import { MAX_PROFILE_NAME_LENGTH } from "../database/checkSecurityParam";
 import type { Currency } from "../theme";
 import { useTheme } from "../theme";
 import {
@@ -74,7 +75,7 @@ export function AddPortfolioSheet({
         onChangeText={setName}
         placeholder="np. Portfel emerytalny"
         placeholderTextColor={colors.textMuted}
-        maxLength={40}
+        maxLength={MAX_PROFILE_NAME_LENGTH}
         style={[
           styles.input,
           {

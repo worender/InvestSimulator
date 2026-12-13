@@ -38,19 +38,33 @@ export function normalizeAndValidateSymbol(value: string): string {
 }
 
 /**
- * Sprawdza nazwę konta: 1–30 znaków (po przycięciu), tylko litery łacińskie,
- * cyfry, spacje, `.`, `_` i `-`.
+ * Maksymalna długość nazwy konta i portfela (po przycięciu).
+ *
+ * Współdzielona z polami formularzy, aby `maxLength` w UI zgadzał się
+ * z walidacją zapisu do bazy.
+ */
+export const MAX_PROFILE_NAME_LENGTH = 30;
+
+/**
+ * Dozwolone znaki nazwy konta i portfela: litery łacińskie (także polskie),
+ * cyfry, spacja, `.`, `_` i `-`.
+ */
+const PROFILE_NAME_PATTERN = /^[a-zA-Z0-9ąćęłńóśźżĄĆĘŁŃÓŚŹŻ._ -]+$/;
+
+/**
+ * Sprawdza nazwę konta: 1–30 znaków (po przycięciu), litery łacińskie
+ * (także polskie), cyfry, spacje, `.`, `_` i `-`.
  *
  * @param value Nazwa konta.
- * @returns Przycięta nazwa.
+ * @returns Przycięta nazwa w normalizacji NFC.
  * @throws Gdy nazwa jest pusta, za długa lub ma niedozwolone znaki.
  */
 export function validateUserName(value: string): string {
-  const userName = value.trim();
+  const userName = value.normalize("NFC").trim();
 
-  if (userName.length === 0 || userName.length > 30) {
+  if (userName.length === 0 || userName.length > MAX_PROFILE_NAME_LENGTH) {
     throw new Error("Nieprawidłowa nazwa użytkownika");
-  } else if (!/^[a-zA-Z0-9._ -]+$/.test(userName)) {
+  } else if (!PROFILE_NAME_PATTERN.test(userName)) {
     throw new Error(
       "Nazwa użytkownika może zawierać tylko litery, cyfry, kropki, podkreślenia i myślniki",
     );
@@ -64,15 +78,15 @@ export function validateUserName(value: string): string {
  * spacje, `.`, `_` i `-`.
  *
  * @param value Nazwa portfela.
- * @returns Przycięta nazwa.
+ * @returns Przycięta nazwa w normalizacji NFC.
  * @throws Gdy nazwa jest pusta, za długa lub ma niedozwolone znaki.
  */
 export function validateWalletName(value: string): string {
-  const userName = value.trim();
+  const userName = value.normalize("NFC").trim();
 
-  if (userName.length === 0 || userName.length > 30) {
+  if (userName.length === 0 || userName.length > MAX_PROFILE_NAME_LENGTH) {
     throw new Error("Nieprawidłowa nazwa portfela");
-  } else if (!/^[a-zA-Z0-9ąćęłńóśźżĄĆĘŁŃÓŚŹŻ._ -]+$/.test(userName)) {
+  } else if (!PROFILE_NAME_PATTERN.test(userName)) {
     // Polskie litery są dozwolone — domyślny portfel to „Główny portfel”.
     throw new Error(
       "Nazwa portfela może zawierać tylko litery, cyfry, kropki, podkreślenia i myślniki",

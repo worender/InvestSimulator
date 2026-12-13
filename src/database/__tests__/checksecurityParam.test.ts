@@ -36,6 +36,15 @@ describe("validateUserName", () => {
     expect(validateUserName(" Jan Kowalski ")).toBe("Jan Kowalski");
   });
 
+  it("akceptuje polskie litery", () => {
+    expect(validateUserName("Łukasz Żółć")).toBe("Łukasz Żółć");
+    expect(validateUserName("Konto ĄĆĘŁŃÓŚŹŻ")).toBe("Konto ĄĆĘŁŃÓŚŹŻ");
+  });
+
+  it("akceptuje nazwę o maksymalnej długości", () => {
+    expect(validateUserName("a".repeat(30))).toBe("a".repeat(30));
+  });
+
   it.each([
     "",
     " ".repeat(3),
@@ -55,6 +64,10 @@ describe("validateWalletName", () => {
   it("akceptuje polskie litery", () => {
     expect(validateWalletName("Główny portfel")).toBe("Główny portfel");
     expect(validateWalletName("ŻÓŁTE Oszczędności")).toBe("ŻÓŁTE Oszczędności");
+  });
+
+  it("akceptuje nazwę o maksymalnej długości", () => {
+    expect(validateWalletName("a".repeat(30))).toBe("a".repeat(30));
   });
 
   it.each([

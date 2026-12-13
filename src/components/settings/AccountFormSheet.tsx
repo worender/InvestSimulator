@@ -15,6 +15,7 @@ import {
   View,
   type TextInputInstance,
 } from "react-native";
+import { MAX_PROFILE_NAME_LENGTH } from "../../database/checkSecurityParam";
 import { useTheme } from "../../theme";
 import { AccountAvatar } from "./AccountAvatar";
 import { useAvatarPicker } from "./AvatarSourceModal";
@@ -149,7 +150,7 @@ export function AccountFormSheet({
         onChangeText={setName}
         placeholder="np. Konto inwestora"
         placeholderTextColor={colors.textMuted}
-        maxLength={32}
+        maxLength={MAX_PROFILE_NAME_LENGTH}
         autoCorrect={false}
         style={[
           styles.input,
