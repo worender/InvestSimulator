@@ -16,7 +16,12 @@
  *
  * Zmienne środowiskowe (plik `backend/.env`):
  * - `JWT_SECRET` — sekret do podpisywania tokenów JWT (wymagany),
- * - `PORT` — port HTTP, domyślnie `3000`.
+ * - `PORT` — port HTTP, domyślnie `3000`,
+ * - `LOG_LEVEL` — szczegółowość logów: `silent`, `error`, `warn`, `info`
+ *   (domyślnie), `debug` (każde żądanie z czasem) — patrz {@link backend/logger}.
+ *
+ * Każda odpowiedź ma nagłówki `X-Request-Id` (ten sam identyfikator jest
+ * w liniach logu) i `Server-Timing` (czas obsługi po stronie serwera).
  *
  * Przy starcie serwer zapisuje swój adres w sieci lokalnej do pliku
  * `backend/server-address.json` (patrz {@link getLocalIpv4Address}).
@@ -52,7 +57,8 @@
  * @module backend/server
  */
 
-require("dotenv").config();
+// `quiet` wyłącza komunikat dotenv „injected env” przy każdym starcie.
+require("dotenv").config({ quiet: true });
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
@@ -61,15 +67,21 @@ const cors = require("cors");
 const jwt = require("jsonwebtoken");
 const YahooFinance = require("yahoo-finance2").default;
 const { filterNewsWithContent } = require("./newsQuality");
+const { createLogger, maskToken, requestTracing } = require("./logger");
+
+/** Logger serwera — poziom z `LOG_LEVEL` (patrz {@link backend/logger}). */
+const log = createLogger();
 /** Klient biblioteki `yahoo-finance2` współdzielony przez wszystkie endpointy. */
 const yahooFinance = new YahooFinance();
 
 /**
- * Aplikacja Express z włączonym CORS i parsowaniem JSON w body żądań.
- * Wszystkie trasy API są rejestrowane na tym obiekcie.
+ * Aplikacja Express ze śledzeniem żądań ({@link requestTracing}), CORS
+ * i parsowaniem JSON w body żądań. Wszystkie trasy API są rejestrowane na tym obiekcie.
  */
 const app = express();
-app.use(cors());
+app.use(requestTracing(log));
+// Udostępnia przeglądarce nagłówki diagnostyczne (DevTools, `fetch` w aplikacji).
+app.use(cors({ exposedHeaders: ["X-Request-Id", "Server-Timing"] }));
 app.use(express.json());
 
 /** Sekret do podpisywania i weryfikacji tokenów JWT (`process.env.JWT_SECRET`). */
@@ -111,19 +123,6 @@ const localAddress = getLocalIpv4Address();
  * przez `GET /api/config`.
  */
 const serverAddressFile = path.join(__dirname, "server-address.json");
-
-// Zapis adresu serwera do pliku — błąd zapisu nie zatrzymuje startu serwera.
-try {
-  fs.writeFileSync(
-    serverAddressFile,
-    `${JSON.stringify({ host: localAddress, port: PORT, url: `http://${localAddress}:${PORT}` }, null, 2)}\n`,
-  );
-} catch (error) {
-  console.warn(
-    "Nie udało się zapisać pliku server-address.json:",
-    error.message,
-  );
-}
 
 // MEMORY CACHE
 // Każdy cache to Map<klucz, { timestamp: number, data: unknown }>.
@@ -514,7 +513,8 @@ app.post("/api/guest", (req, res) => {
   if (!deviceId) return res.status(400).json({ error: "Brak ID urządzenia" });
 
   const token = jwt.sign({ deviceId }, JWT_SECRET, { expiresIn: "7d" });
-  console.log("Generowanie nowego tokenu JWT:", token);
+  // Pełny token w logach pozwoliłby przejąć sesję urządzenia — logujemy skrót.
+  req.log.debug(`Wydano token JWT ${maskToken(token)}`);
   res.json({ token });
 });
 
@@ -575,7 +575,7 @@ app.get("/api/instruments/search", authenticateToken, async (req, res) => {
 
     res.json(instruments);
   } catch (error) {
-    console.error("Błąd wyszukiwania instrumentów:", error.message);
+    req.log.error("Błąd wyszukiwania instrumentów:", error.message);
     res.status(502).json({ error: "Nie udało się wyszukać instrumentów" });
   }
 });
@@ -616,7 +616,7 @@ app.get("/api/instruments/quote", authenticateToken, async (req, res) => {
       isOpen: activeStates.has(marketState),
     });
   } catch (error) {
-    console.error(
+    req.log.error(
       `Błąd pobierania statusu giełdy dla ${symbol}:`,
       error.message,
     );
@@ -668,7 +668,7 @@ app.get("/api/trends", authenticateToken, async (req, res) => {
     trendsCache.set(cacheKey, { timestamp: now, data });
     res.json(data);
   } catch (error) {
-    console.error(`Błąd pobierania trendów ${category}:`, error.message);
+    req.log.error(`Błąd pobierania trendów ${category}:`, error.message);
     res
       .status(502)
       .json({ error: "Nie udało się pobrać dynamicznych trendów" });
@@ -714,7 +714,7 @@ app.get("/api/news", authenticateToken, async (req, res) => {
     newsCache.set(cacheKey, { timestamp: now, data });
     res.json(data);
   } catch (error) {
-    console.error(`Błąd pobierania newsów (${topic}):`, error.message);
+    req.log.error(`Błąd pobierania newsów (${topic}):`, error.message);
     res
       .status(502)
       .json({ error: "Nie udało się pobrać newsów z Yahoo Finance" });
@@ -748,7 +748,7 @@ app.get("/api/candles", authenticateToken, async (req, res) => {
   if (!symbol) return res.status(400).json({ error: "Brak symbolu akcji" });
 
   symbol = normalizeYahooSymbol(symbol, exchange);
-  console.log(
+  req.log.debug(
     `Normalizacja symbolu: ${requestedSymbol} [${exchange || "domyślna giełda"}] -> ${symbol}`,
   );
 
@@ -759,13 +759,13 @@ app.get("/api/candles", authenticateToken, async (req, res) => {
   if (stockCache.has(cacheKey)) {
     const cached = stockCache.get(cacheKey);
     if (now - cached.timestamp < CACHE_TTL) {
-      console.log(`Zwracam świece z cache: ${cacheKey}`);
+      req.log.debug(`Zwracam świece z cache: ${cacheKey}`);
       return res.json(cached.data);
     }
   }
 
   try {
-    console.log(`Pobieram świece z giełdy: ${cacheKey}`);
+    req.log.debug(`Pobieram świece z giełdy: ${cacheKey}`);
 
     // Obliczenie daty początkowej (np. 30 dni wstecz)
     const period1 = new Date(now - Number(days) * 24 * 60 * 60 * 1000);
@@ -800,7 +800,7 @@ app.get("/api/candles", authenticateToken, async (req, res) => {
 
     res.json(formattedCandles);
   } catch (error) {
-    console.error(`Błąd pobierania świec dla ${symbol}:`, error.message);
+    req.log.error(`Błąd pobierania świec dla ${symbol}:`, error.message);
     res
       .status(500)
       .json({ error: "Błąd podczas pobierania danych historycznych" });
@@ -896,7 +896,7 @@ const calculatePerformance = async (symbol) => {
     performanceCache.set(cacheKey, { timestamp: now, data: perfData });
     return perfData;
   } catch (error) {
-    console.warn(
+    log.warn(
       `Nie udało się obliczyć wyników historycznych dla ${symbol}:`,
       error.message,
     );
@@ -964,11 +964,11 @@ app.get("/api/instruments/financials", authenticateToken, async (req, res) => {
           { validate: false },
         )
         .catch((err) => {
-          console.warn(`Błąd quoteSummary dla ${symbol}:`, err.message);
+          req.log.warn(`Błąd quoteSummary dla ${symbol}:`, err.message);
           return null;
         }),
       yahooFinance.quote(symbol, {}, { validate: false }).catch((err) => {
-        console.warn(`Błąd quote dla ${symbol}:`, err.message);
+        req.log.warn(`Błąd quote dla ${symbol}:`, err.message);
         return null;
       }),
       calculatePerformance(symbol).catch(() => null),
@@ -1121,7 +1121,7 @@ app.get("/api/instruments/financials", authenticateToken, async (req, res) => {
     financialsCache.set(cacheKey, { timestamp: now, data: result });
     res.json(result);
   } catch (error) {
-    console.error(
+    req.log.error(
       `Błąd pobierania danych finansowych dla ${symbol}:`,
       error.message,
     );
@@ -1154,7 +1154,7 @@ app.get("/api/instruments/performance", authenticateToken, async (req, res) => {
     }
     res.json(perf);
   } catch (error) {
-    console.error(`Błąd pobierania wyników dla ${symbol}:`, error.message);
+    req.log.error(`Błąd pobierania wyników dla ${symbol}:`, error.message);
     res.status(500).json({ error: "Błąd pobierania wyników historycznych" });
   }
 });
@@ -1239,7 +1239,7 @@ app.get(
       quoteDetailsCache.set(cacheKey, { timestamp: now, data });
       res.json(data);
     } catch (error) {
-      console.error(
+      req.log.error(
         `Błąd pobierania szczegółów notowania dla ${symbol}:`,
         error.message,
       );
@@ -1314,7 +1314,7 @@ app.post("/api/instruments/quotes", authenticateToken, async (req, res) => {
         if (quote?.symbol) fetched.set(quote.symbol.toUpperCase(), quote);
       }
     } catch (error) {
-      console.warn("Błąd wsadowego pobierania notowań:", error.message);
+      req.log.warn("Błąd wsadowego pobierania notowań:", error.message);
     }
 
     const missing = pending.filter(
@@ -1331,7 +1331,7 @@ app.post("/api/instruments/quotes", authenticateToken, async (req, res) => {
             );
             if (quote?.symbol) fetched.set(quote.symbol.toUpperCase(), quote);
           } catch (error) {
-            console.warn(
+            req.log.warn(
               `Błąd pobierania notowania ${item.yahooSymbol}:`,
               error.message,
             );
@@ -1376,7 +1376,7 @@ app.get("/api/quote", authenticateToken, async (req, res) => {
       changePercent: quote?.regularMarketChangePercent ?? 0,
     });
   } catch (error) {
-    console.error(`Błąd pobierania notowania dla ${symbol}:`, error.message);
+    req.log.error(`Błąd pobierania notowania dla ${symbol}:`, error.message);
     res.status(500).json({ error: "Błąd notowania" });
   }
 });
@@ -1392,21 +1392,73 @@ app.get("/api/config", (req, res) => {
     const config = fs.readFileSync(serverAddressFile, "utf8");
     res.json(JSON.parse(config));
   } catch (error) {
-    console.error("Błąd pobierania konfiguracji API:", error.message);
+    req.log.error("Błąd pobierania konfiguracji API:", error.message);
     res.status(500).json({ error: "Nie udało się pobrać konfiguracji API" });
   }
 });
 
-// Start serwera na wszystkich interfejsach, aby był dostępny z telefonu w sieci lokalnej
-app.listen(PORT, "0.0.0.0", () => {
-  console.log(`Backend działa pod adresem http://${localAddress}:${PORT}`);
-  console.log(`Adres zapisano w pliku ${serverAddressFile}`);
-});
+/**
+ * Czyści wszystkie cache w pamięci (świece, dane finansowe, stopy zwrotu,
+ * notowania, newsy, trendy). Używane w testach integracyjnych, żeby każdy
+ * test zaczynał od pustego cache.
+ */
+const clearCaches = () => {
+  for (const cache of [
+    stockCache,
+    financialsCache,
+    performanceCache,
+    quoteDetailsCache,
+    newsCache,
+    trendsCache,
+  ]) {
+    cache.clear();
+  }
+};
 
-// Eksport na potrzeby dokumentacji TypeDoc (pokazuje tylko eksportowane symbole).
-// Nie zmienia działania serwera — `npm start` nadal uruchamia go przez `node server.js`.
+/**
+ * Uruchamia serwer: zapisuje adres w sieci lokalnej do
+ * {@link serverAddressFile} i nasłuchuje na wszystkich interfejsach
+ * (dostęp z telefonu w tej samej sieci).
+ *
+ * Wywoływana tylko przy `node server.js` / `npm start` — samo
+ * `require("./server")` (testy, TypeDoc) nie startuje serwera.
+ *
+ * @param {number} [port=PORT] Port HTTP.
+ * @returns {import("http").Server} Uruchomiony serwer HTTP.
+ */
+const startServer = (port = PORT) => {
+  // Błąd zapisu nie zatrzymuje startu serwera.
+  try {
+    fs.writeFileSync(
+      serverAddressFile,
+      `${JSON.stringify({ host: localAddress, port, url: `http://${localAddress}:${port}` }, null, 2)}\n`,
+    );
+  } catch (error) {
+    log.warn("Nie udało się zapisać pliku server-address.json:", error.message);
+  }
+
+  return app.listen(port, "0.0.0.0", (error) => {
+    // Express 5 przekazuje tu błąd startu (np. zajęty port `EADDRINUSE`)
+    if (error) {
+      log.error(`Nie udało się uruchomić backendu: ${error.message}`);
+      process.exitCode = 1;
+      return;
+    }
+    log.info(`Backend działa pod adresem http://${localAddress}:${port}`);
+    log.info(`Adres zapisano w pliku ${serverAddressFile}`);
+  });
+};
+
+if (require.main === module) {
+  startServer();
+}
+
+// Eksport na potrzeby testów integracyjnych i dokumentacji TypeDoc.
+// `npm start` nadal uruchamia serwer przez `node server.js`.
 module.exports = {
   app,
+  startServer,
+  clearCaches,
   PORT,
   CACHE_TTL,
   NEWS_CACHE_TTL,

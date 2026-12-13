@@ -27,6 +27,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { CandlestickChart } from "react-native-wagmi-charts";
 import { CandleData, getStockCandles } from "../api/marketService";
 import { useDisplayCurrency } from "../displayCurrency";
+import { hapticSelection } from "../haptics";
 import { useLockScreenWhileActive } from "../interactionLock";
 import { NotificationHost } from "../notifications";
 import { useTheme } from "../theme";
@@ -839,6 +840,8 @@ type ThemeColors = ReturnType<typeof useTheme>["colors"];
 /**
  * Przycisk wyboru zakresu lub interwału.
  *
+ * Naciśnięcie wywołuje delikatną wibrację wyboru.
+ *
  * @param props Właściwości przycisku.
  * @param props.label Etykieta.
  * @param props.active Czy opcja jest wybrana.
@@ -863,7 +866,10 @@ function ChartButton({
   return (
     <Pressable
       disabled={disabled}
-      onPress={onPress}
+      onPress={() => {
+        hapticSelection();
+        onPress();
+      }}
       accessibilityRole="button"
       accessibilityState={{ selected: active, disabled }}
       hitSlop={6}

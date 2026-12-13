@@ -51,3 +51,9 @@ example
 
 # Raport pokrycia testów (npm run test:coverage)
 /coverage
+
+# wyniki testów funkcjonalnych (raporty, zrzuty ekranu)
+tests/functional/results/
+# wyniki testów wydajności (raporty, zbudowana paczka web-dist)
+tests/performance/results/
+tests/debug/results/

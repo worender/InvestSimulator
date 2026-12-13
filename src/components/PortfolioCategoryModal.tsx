@@ -1,3 +1,8 @@
+/**
+ * Modal z pozycjami jednej kategorii portfela.
+ *
+ * @module src/components/PortfolioCategoryModal
+ */
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { useEffect, useState } from "react";
 import {
@@ -23,10 +28,15 @@ import {
 import { useTheme } from "../theme";
 import { SettingsSheet } from "./settings/SettingsSheet";
 
+/** Właściwości {@link PortfolioCategoryModal}. */
 interface PortfolioCategoryModalProps {
+  /** Portfel, do którego należy kategoria. */
   portfolio: Portfolio;
+  /** Kategoria do pokazania. */
   category: PortfolioCategory;
+  /** Zamyka modal. */
   onClose: () => void;
+  /** Otwiera szczegóły wybranej pozycji. */
   onOpenAsset: (asset: PortfolioAssetItem) => void;
 }
 
@@ -151,12 +161,15 @@ function PurchaseHistoryRow({
 }
 
 /**
- * Komponent wyświetlający modal z informacjami o kategorii portfela.
- * @param portfolio Obiekt reprezentujący portfel użytkownika.
- * @param category Obiekt reprezentujący kategorię portfela.
- * @param onClose Funkcja wywoływana po zamknięciu modalu.
- * @param onOpenAsset Funkcja wywoływana po kliknięciu w instrument, otwierająca szczegóły instrumentu.
- * @returns JSX.Element reprezentujący modal kategorii portfela.
+ * Wiersz pozycji w kategorii: symbol, wartość i zysk. Gdy pozycja ma kilka
+ * zakupów, wiersz rozwija się z animacją i pokazuje historię zakupów.
+ * @param asset Pozycja.
+ * @param showSeparator Czy rysować linię oddzielającą od następnego wiersza.
+ * @param expanded Czy historia zakupów jest rozwinięta.
+ * @param onToggle Rozwija lub zwija historię.
+ * @param onDetails Otwiera szczegóły instrumentu.
+ * @param formatCurrency Formatuje kwotę w walucie wyświetlanej.
+ * @returns Wiersz pozycji.
  */
 function AssetRow({
   asset,
@@ -350,6 +363,12 @@ function AssetRow({
   );
 }
 
+/**
+ * Modal kategorii portfela: zainwestowana kwota, wynik kategorii i lista
+ * pozycji z rozwijaną historią zakupów.
+ * @param props Właściwości modalu.
+ * @returns Modal kategorii.
+ */
 export function PortfolioCategoryModal({
   portfolio,
   category,

@@ -4,76 +4,12 @@ import { beforeEach, describe, expect, it, jest } from "@jest/globals";
  * Testy działają na prawdziwym SQLite: `expo-sqlite` jest podmienione na
  * cienką nakładkę na wbudowany w Node moduł `node:sqlite` (Node 22.13+).
  * Dzięki temu sprawdzamy prawdziwy schemat, migracje i zapytania SQL,
- * a każdy test dostaje własną, pustą bazę w pamięci.
+ * a każdy test dostaje własną, pustą bazę w pamięci (src/testing/nodeSqlite).
  */
-jest.mock("expo-sqlite", () => {
-  type MockParam = string | number | bigint | null | Uint8Array;
-  // Projekt nie ma @types/node, więc opisujemy tylko używaną część API.
-  type MockStatement = {
-    run: (...mockParams: MockParam[]) => {
-      changes: number | bigint;
-      lastInsertRowid: number | bigint;
-    };
-    get: (...mockParams: MockParam[]) => unknown;
-    all: (...mockParams: MockParam[]) => unknown[];
-  };
-  type MockDatabaseSync = new (mockPath: string) => {
-    exec: (mockSql: string) => void;
-    prepare: (mockSql: string) => MockStatement;
-    close: () => void;
-  };
-  const { DatabaseSync } =
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    require("node:sqlite") as { DatabaseSync: MockDatabaseSync };
-
-  const toParams = (params: unknown[]): MockParam[] => {
-    const list =
-      params.length === 1 && Array.isArray(params[0]) ? params[0] : params;
-    return list.map((value) => {
-      if (value === undefined) return null;
-      if (typeof value === "boolean") return value ? 1 : 0;
-      return value as MockParam;
-    });
-  };
-  // node:sqlite zwraca obiekty bez prototypu — zamieniamy je na zwykłe.
-  const toRow = (row: unknown) => (row ? { ...(row as object) } : null);
-
-  return {
-    openDatabaseAsync: async () => {
-      const db = new DatabaseSync(":memory:");
-      return {
-        execAsync: async (sql: string) => {
-          db.exec(sql);
-        },
-        runAsync: async (sql: string, ...params: unknown[]) => {
-          const result = db.prepare(sql).run(...toParams(params));
-          return {
-            changes: Number(result.changes),
-            lastInsertRowId: Number(result.lastInsertRowid),
-          };
-        },
-        getFirstAsync: async (sql: string, ...params: unknown[]) =>
-          toRow(db.prepare(sql).get(...toParams(params))),
-        getAllAsync: async (sql: string, ...params: unknown[]) =>
-          db
-            .prepare(sql)
-            .all(...toParams(params))
-            .map((row) => toRow(row)),
-        withTransactionAsync: async (task: () => Promise<void>) => {
-          db.exec("BEGIN");
-          try {
-            await task();
-            db.exec("COMMIT");
-          } catch (error) {
-            db.exec("ROLLBACK");
-            throw error;
-          }
-        },
-        closeAsync: async () => db.close(),
-      };
-    },
-  };
-});
+jest.mock("expo-sqlite", () =>
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  require("../../testing/nodeSqlite").createExpoSqliteMock(),
+);
 
 type DatabaseModule = typeof import("../database");
 let db: DatabaseModule;
@@ -529,13 +465,17 @@ describe("createTransaction — sprzedaż", () => {
     await buy(wallet.id, category.id, 120, T0 + DAY);
     const balanceBefore = await balanceOf(wallet.id);
 
-    const sell = await db.createTransaction({
+    const saleInput = {
       id_wallet: wallet.id,
       symbol: "PKO",
-      type: "SELL",
       quantity: 15,
       price: 150,
       createdAt: T0 + 2 * DAY,
+    };
+    const estimate = await db.estimateSaleSettlement(saleInput);
+    const sell = await db.createTransaction({
+      ...saleInput,
+      type: "SELL",
     });
 
     // Sprzedaż 15 × 150 minus połowa spreadu = 2246,625 PLN.
@@ -543,6 +483,8 @@ describe("createTransaction — sprzedaż", () => {
     // = 496,25 + 147,975 = 644,225 → podatek 19% = 122,40 PLN.
     expect(sell.tax).toBeCloseTo(122.4, 6);
     expect(sell.total_wallet).toBeCloseTo(2246.63 - 122.4, 6);
+    expect(estimate.tax).toBe(sell.tax);
+    expect(estimate.accountCredit).toBe(sell.total_wallet);
     expect(await balanceOf(wallet.id)).toBeCloseTo(
       balanceBefore + 2246.63 - 122.4,
       6,
@@ -552,6 +494,29 @@ describe("createTransaction — sprzedaż", () => {
       .sort((a, b) => a.opened_at - b.opened_at)
       .map((p) => p.remaining_quantity);
     expect(remaining).toEqual([0, 5]);
+  });
+
+  it("szacuje podatek i kwotę na konto zgodnie z rozliczeniem sprzedaży", async () => {
+    const { wallet, category } = await setupStocks();
+    await buy(wallet.id, category.id, 100, T0);
+
+    const saleInput = {
+      id_wallet: wallet.id,
+      symbol: "PKO",
+      quantity: 10,
+      price: 100.1,
+      createdAt: T0 + DAY,
+    };
+    const estimate = await db.estimateSaleSettlement(saleInput);
+    const sale = await db.createTransaction({
+      ...saleInput,
+      type: "SELL",
+    });
+
+    expect(estimate.tax).toBe(0);
+    expect(estimate.walletCredit).toBeCloseTo(999.4985, 6);
+    expect(estimate.accountCredit).toBe(sale.total_wallet);
+    expect(estimate.tax).toBe(sale.tax);
   });
 
   it("przy stracie nie pobiera podatku", async () => {

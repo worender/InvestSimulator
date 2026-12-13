@@ -1,5 +1,11 @@
+/**
+ * Arkusz wyboru filaru portfela; ponownie eksportuje {@link PORTFOLIO_PILLARS}.
+ *
+ * @module src/components/PortfolioPillarSheet
+ */
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { Pressable, StyleSheet, Text, View } from "react-native";
+import { hapticSelection } from "../haptics";
 import {
   PORTFOLIO_PILLARS,
   type PortfolioPillarKey,
@@ -10,12 +16,21 @@ import { SettingsSheet } from "./settings/SettingsSheet";
 export type { PortfolioPillarKey };
 export { PORTFOLIO_PILLARS };
 
+/** Właściwości {@link PortfolioPillarSheet}. */
 interface PortfolioPillarSheetProps {
+  /** Filary już dodane do portfela — wyszarzone i nieaktywne. */
   selectedKeys: PortfolioPillarKey[];
+  /** Zamyka arkusz. */
   onClose: () => void;
+  /** Dodaje wybrany filar. */
   onSelect: (key: PortfolioPillarKey) => void;
 }
 
+/**
+ * Arkusz wyboru filaru do dodania do portfela.
+ *
+ * @param props Właściwości arkusza.
+ */
 export function PortfolioPillarSheet({
   selectedKeys,
   onClose,
@@ -36,7 +51,10 @@ export function PortfolioPillarSheet({
           return (
             <Pressable
               key={option.key}
-              onPress={() => onSelect(option.key)}
+              onPress={() => {
+                hapticSelection();
+                onSelect(option.key);
+              }}
               disabled={selected}
               accessibilityRole="button"
               accessibilityLabel={`${option.title}${selected ? ", już dodano" : ""}`}

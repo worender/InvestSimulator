@@ -13,6 +13,7 @@ import {
   View,
   type LayoutChangeEvent,
 } from "react-native";
+import { hapticLight } from "../../haptics";
 import { hexToHsv, hsvToHex, readableTextColor } from "../../settings/color";
 import { useTheme } from "../../theme";
 import { useWebDialog } from "../web/webDialogBase";
@@ -224,7 +225,10 @@ export function ColorPickerSheet({
           ]}
         />
         <Pressable
-          onPress={() => onSelect(color)}
+          onPress={() => {
+            hapticLight();
+            onSelect(color);
+          }}
           accessibilityRole="button"
           style={({ pressed }) => [
             styles.addButton,

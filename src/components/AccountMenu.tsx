@@ -140,6 +140,7 @@ export function AccountMenu({ onClose }: AccountMenuProps) {
   const openSettings = (params: {
     section?: string;
     openAccounts?: string;
+    addAccount?: string;
   }) => {
     router.navigate({ pathname: "/settings", params });
     close();
@@ -277,7 +278,7 @@ export function AccountMenu({ onClose }: AccountMenuProps) {
         <MenuRow
           icon="add-circle-outline"
           label="Dodaj konto"
-          onPress={() => openSettings({ openAccounts: "1" })}
+          onPress={() => openSettings({ addAccount: "1" })}
         />
 
         <MenuRow

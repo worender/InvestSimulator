@@ -30,6 +30,7 @@ import Reanimated, {
   useSharedValue,
   withTiming,
 } from "react-native-reanimated";
+import { hapticSelection } from "../haptics";
 import { useTheme } from "../theme";
 
 /**
@@ -361,7 +362,8 @@ function CategoryItem<T extends string>({
  *
  * Działa w trybie kontrolowanym (`value` + `onChange`) lub niekontrolowanym.
  * Gdy `value` nie pasuje do żadnej opcji, wybrana jest pierwsza. Po zmianie
- * wyboru lista przewija się tak, aby wybrana opcja była widoczna.
+ * wyboru lista przewija się tak, aby wybrana opcja była widoczna, a urządzenie
+ * wydaje delikatną wibrację wyboru.
  *
  * @typeParam T Typ klucza opcji.
  * @param props Właściwości komponentu (patrz {@link CategorySelectorProps}).
@@ -395,12 +397,14 @@ export function CategorySelector<T extends string>({
 
   const handleSelect = useCallback(
     (key: T) => {
+      if (key === activeKey) return;
+      hapticSelection();
       setInternalValue(key);
       if (onChange && key !== value) {
         onChange(key);
       }
     },
-    [onChange, value],
+    [activeKey, onChange, value],
   );
 
   const onItemLayout = useCallback((key: string, event: LayoutChangeEvent) => {

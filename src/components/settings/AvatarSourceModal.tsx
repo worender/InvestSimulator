@@ -1,30 +1,23 @@
 /**
  * Modalne okno wyboru źródła zdjęcia profilowego (dla iOS i Androida).
  *
- * Na webie wybór pliku odbywa się bezpośrednio przez menedżer plików.
+ * Na webie wybór pliku odbywa się bezpośrednio przez przeglądarkę (bez tego okna).
  * Na iOS i Androidzie wyświetla spójny, wyśrodkowany dialog dopasowany do motywu aplikacji.
+ * Używane przez hook `useAvatarPicker` z `./useAvatarPicker`.
  *
  * @module src/components/settings/AvatarSourceModal
  */
 
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { BlurView } from "expo-blur";
-import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Modal,
-  Platform,
   Pressable,
   StyleSheet,
   Text,
   View,
 } from "react-native";
 import { NotificationHost } from "../../notifications";
-import {
-  pickAvatar,
-  pickAvatarFromDisk,
-  pickAvatarFromLibrary,
-  takeAvatarPhoto,
-} from "../../settings/avatars";
 import { useTheme } from "../../theme";
 
 /**
@@ -177,59 +170,6 @@ export function AvatarSourceModal({
       </View>
     </Modal>
   );
-}
-
-/**
- * Hook obsługujący wybór zdjęcia profilowego na wszystkich platformach:
- * - na webie otwiera wybór pliku z dysku,
- * - na iOS i Androidzie wyświetla spójny, wyśrodkowany {@link AvatarSourceModal}.
- *
- * @param onPicked Callback wywoływany z adresem wybranego zdjęcia.
- * @returns Funkcję `pick` uruchamiającą wybór oraz element `modal` do wyrenderowania w JSX.
- */
-export function useAvatarPicker(onPicked: (uri: string) => void | Promise<void>) {
-  const [open, setOpen] = useState(false);
-  const onPickedRef = useRef(onPicked);
-  useEffect(() => {
-    onPickedRef.current = onPicked;
-  }, [onPicked]);
-
-  const runPicker = useCallback(async (action: () => Promise<string | null>) => {
-    setOpen(false);
-    const uri = await action();
-    if (uri) {
-      await onPickedRef.current(uri);
-    }
-  }, []);
-
-  const pick = useCallback(async () => {
-    if (Platform.OS === "web") {
-      const uri = await pickAvatar();
-      if (uri) {
-        await onPickedRef.current(uri);
-      }
-      return;
-    }
-
-    setOpen(true);
-  }, []);
-
-  const modal = open ? (
-    <AvatarSourceModal
-      onPickCamera={() => {
-        void runPicker(takeAvatarPhoto);
-      }}
-      onPickLibrary={() => {
-        void runPicker(pickAvatarFromLibrary);
-      }}
-      onPickDisk={() => {
-        void runPicker(pickAvatarFromDisk);
-      }}
-      onClose={() => setOpen(false)}
-    />
-  ) : null;
-
-  return { pick, modal };
 }
 
 const styles = StyleSheet.create({

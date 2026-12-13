@@ -7,6 +7,7 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { BlurView } from "expo-blur";
 import { Modal, Pressable, StyleSheet, Text, View } from "react-native";
+import { hapticLight, hapticWarning } from "../../haptics";
 import { NotificationHost } from "../../notifications";
 import { useTheme } from "../../theme";
 import { useWebDialog } from "../web/WebDialog";
@@ -163,7 +164,14 @@ export function ConfirmDialog({
             </Pressable>
 
             <Pressable
-              onPress={onConfirm}
+              onPress={() => {
+                if (destructive) {
+                  hapticWarning();
+                } else {
+                  hapticLight();
+                }
+                onConfirm();
+              }}
               style={({ pressed }) => [
                 styles.confirm,
                 {

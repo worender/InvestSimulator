@@ -15,12 +15,15 @@ import {
   View,
   type TextInputInstance,
 } from "react-native";
+import { USERNAME_MAX_LENGTH } from "../../database/checkSecurityParam";
+import { hapticLight } from "../../haptics";
+import { NOTIFICATION_GROUPS, notify } from "../../notificationBus";
 import { useTheme } from "../../theme";
 import { useWebDialog } from "../web/webDialogBase";
 import { webDialogStyles } from "../web/webDialogStyles";
 import { AccountAvatar } from "./AccountAvatar";
-import { useAvatarPicker } from "./AvatarSourceModal";
 import { SettingsSheet, useSettingsSheetKeyboard } from "./SettingsSheet";
+import { useAvatarPicker } from "./useAvatarPicker";
 
 /**
  * Właściwości {@link AccountFormSheet}.
@@ -61,22 +64,32 @@ export function AccountFormSheet({
 }: AccountFormSheetProps) {
   const { colors } = useTheme();
   const isWeb = useWebDialog();
+  const { pick: pickAvatar, cropper } = useAvatarPicker();
   const { scrollToInput } = useSettingsSheetKeyboard();
   const nameInputRef = useRef<TextInputInstance | null>(null);
   const [name, setName] = useState(initialName);
   const [avatarUri, setAvatarUri] = useState<string | null>(initialAvatar);
   const [saving, setSaving] = useState(false);
 
-  const { pick: chooseAvatar, modal: avatarSourceModal } = useAvatarPicker(
-    (picked) => {
-      setAvatarUri(picked);
-    },
-  );
+  const chooseAvatar = async () => {
+    try {
+      const picked = await pickAvatar();
+      if (picked) setAvatarUri(picked);
+    } catch {
+      notify({
+        variant: "error",
+        title: "Nie udało się wczytać zdjęcia",
+        category: NOTIFICATION_GROUPS.account,
+        message: "Spróbuj wybrać inny plik (PNG, JPG lub WebP).",
+      });
+    }
+  };
 
   const save = async () => {
     const trimmed = name.trim();
     if (!trimmed) return;
 
+    hapticLight();
     setSaving(true);
     try {
       await onSaved({ name: trimmed, avatarUri });
@@ -94,7 +107,12 @@ export function AccountFormSheet({
       onClose={onClose}
     >
       <View style={styles.avatarBlock}>
-        <AccountAvatar uri={avatarUri} name={name || "Konto"} size={88} accentBorder />
+        <AccountAvatar
+          uri={avatarUri}
+          name={name || "Konto"}
+          size={88}
+          accentBorder
+        />
         <View style={styles.avatarActions}>
           <Pressable
             onPress={chooseAvatar}
@@ -152,7 +170,7 @@ export function AccountFormSheet({
         onChangeText={setName}
         placeholder="np. Konto inwestora"
         placeholderTextColor={colors.textMuted}
-        maxLength={32}
+        maxLength={USERNAME_MAX_LENGTH}
         autoCorrect={false}
         style={[
           styles.input,
@@ -196,7 +214,7 @@ export function AccountFormSheet({
           </>
         )}
       </Pressable>
-      {avatarSourceModal}
+      {cropper}
     </SettingsSheet>
   );
 }

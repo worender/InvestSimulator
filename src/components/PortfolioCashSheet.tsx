@@ -20,6 +20,7 @@ import {
   FX_FEE_PERCENT,
   parseAmountInput,
 } from "../currency";
+import { hapticRigid, hapticSelection } from "../haptics";
 import { NotificationHost } from "../notifications";
 import type { Currency } from "../theme";
 import { useTheme } from "../theme";
@@ -141,6 +142,7 @@ export function PortfolioCashSheet({
 
   const confirmOperation = async () => {
     if (busy) return;
+    hapticRigid();
     setBusy(true);
     try {
       return await onConfirm({
@@ -202,7 +204,10 @@ export function PortfolioCashSheet({
             return (
               <Pressable
                 key={option.key}
-                onPress={() => setOperation(option.key)}
+                onPress={() => {
+                  hapticSelection();
+                  setOperation(option.key);
+                }}
                 style={[
                   styles.segmentOption,
                   {
@@ -244,7 +249,10 @@ export function PortfolioCashSheet({
                 return (
                   <Pressable
                     key={portfolio.id}
-                    onPress={() => setTargetPortfolioId(portfolio.id)}
+                    onPress={() => {
+                      hapticSelection();
+                      setTargetPortfolioId(portfolio.id);
+                    }}
                     style={[
                       styles.targetOption,
                       {
@@ -318,7 +326,10 @@ export function PortfolioCashSheet({
               return (
                 <Pressable
                   key={currency}
-                  onPress={() => setSourceCurrency(currency)}
+                  onPress={() => {
+                    hapticSelection();
+                    setSourceCurrency(currency);
+                  }}
                   style={[
                     styles.currencyIcon,
                     {

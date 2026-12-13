@@ -1,3 +1,9 @@
+/**
+ * Wykres słupkowy dziennego wyniku portfela z podglądem wartości po
+ * przytrzymaniu słupka (telefon) lub najechaniu kursorem (web).
+ *
+ * @module src/components/PortfolioValueBarChart
+ */
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Platform,
@@ -12,6 +18,7 @@ import {
   type PortfolioSnapshot,
 } from "../database/database";
 import { useDisplayCurrency } from "../displayCurrency";
+import { hapticSelection } from "../haptics";
 import {
   createRandomPortfolioSnapshots,
   getPortfolioSnapshotPoints,
@@ -102,7 +109,7 @@ interface DisplayedSnapshotPoint {
  * Wskazanie słupka przekazuje jego wynik do karty portfela przez
  * `onSelectPoint`. Na webie wystarczy najechanie kursorem, a na urządzeniach
  * dotykowych trzeba słupek przytrzymać i można przesuwać palcem po kolejnych
- * słupkach.
+ * słupkach. Każdy nowy słupek pod palcem daje delikatną wibrację.
  *
  * @param props Właściwości komponentu.
  */
@@ -221,6 +228,7 @@ export function PortfolioValueBarChart({
   }, [displayedPoints.length, hasSelectedPoint, onSelectPoint, selectedDate]);
 
   const selectPoint = (point: DisplayedSnapshotPoint) => {
+    hapticSelection();
     onSelectPoint({
       snapshotDate: point.snapshotDate,
       profit: point.value,

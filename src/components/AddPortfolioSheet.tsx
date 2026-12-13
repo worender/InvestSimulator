@@ -13,6 +13,7 @@ import {
   TextInput,
   View,
 } from "react-native";
+import { hapticLight, hapticSelection } from "../haptics";
 import type { Currency } from "../theme";
 import { useTheme } from "../theme";
 import {
@@ -63,6 +64,7 @@ export function AddPortfolioSheet({
   const [pillars, setPillars] = useState<PortfolioPillarKey[]>([]);
 
   const togglePillar = (key: PortfolioPillarKey) => {
+    hapticSelection();
     setPillars((current) =>
       current.includes(key)
         ? current.filter((pillar) => pillar !== key)
@@ -74,6 +76,7 @@ export function AddPortfolioSheet({
     const trimmedName = name.trim();
     if (!trimmedName || submitting) return;
 
+    hapticLight();
     onAdd({
       name: trimmedName,
       currency,
@@ -114,7 +117,10 @@ export function AddPortfolioSheet({
           return (
             <Pressable
               key={option}
-              onPress={() => setCurrency(option)}
+              onPress={() => {
+                hapticSelection();
+                setCurrency(option);
+              }}
               accessibilityRole="button"
               accessibilityState={{ selected }}
               style={[

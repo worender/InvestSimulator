@@ -1,15 +1,29 @@
+/**
+ * Wsteczne wykrywanie likwidacji: na podstawie historii świec ustala, czy i
+ * kiedy cena dotknęła ceny likwidacji, gdy aplikacja była zamknięta.
+ * Interwał świec rośnie z wiekiem pozycji, żeby ograniczyć ilość danych.
+ *
+ * @module src/trading/liquidationHistory
+ */
 import type { CandleData } from "../api/marketService";
 
+/** Interwał świec używany do sprawdzania likwidacji. */
 export type LiquidationCandleInterval = "5m" | "15m" | "1h" | "1d";
 
+/** Wynik likwidacji: cena i czas zamknięcia pozycji. */
 export interface LiquidationFill {
+  /** Cena realizacji. */
   price: number;
+  /** Czas realizacji (ms). */
   timestamp: number;
 }
 
+/** Liczba milisekund w dobie. */
 const DAY_MS = 24 * 60 * 60 * 1000;
+/** Liczba milisekund w minucie. */
 const MINUTE_MS = 60 * 1000;
 
+/** Długość świecy dla każdego interwału. */
 const CANDLE_DURATION_MS: Record<LiquidationCandleInterval, number> = {
   "5m": 5 * MINUTE_MS,
   "15m": 15 * MINUTE_MS,
@@ -17,6 +31,12 @@ const CANDLE_DURATION_MS: Record<LiquidationCandleInterval, number> = {
   "1d": DAY_MS,
 };
 
+/**
+ * Interwał świec dla wieku pozycji: do 2 dni 5m, do 14 dni 15m, do 60 dni 1h, dalej 1d.
+ *
+ * @param elapsedMs Czas od otwarcia pozycji (ms).
+ * @returns Interwał.
+ */
 export function getLiquidationCandleInterval(
   elapsedMs: number,
 ): LiquidationCandleInterval {
@@ -27,10 +47,22 @@ export function getLiquidationCandleInterval(
   return "1d";
 }
 
+/**
+ * Ile dni historii pobrać dla wieku pozycji.
+ *
+ * @param elapsedMs Czas od otwarcia pozycji (ms).
+ * @returns Pełne dni + 1, w zakresie 1…3650.
+ */
 export function getLiquidationCandleDays(elapsedMs: number): number {
   return Math.min(3650, Math.max(1, Math.ceil(elapsedMs / DAY_MS) + 1));
 }
 
+/**
+ * Długość świecy w ms.
+ *
+ * @param interval Interwał.
+ * @returns Długość świecy.
+ */
 export function getLiquidationCandleDurationMs(
   interval: LiquidationCandleInterval,
 ): number {
@@ -47,6 +79,12 @@ export function getLiquidationCandleDurationMs(
  *
  * Ceną realizacji jest cena likwidacji, a przy luce w dół — cena otwarcia
  * świecznika.
+ *
+ * @param candles Świece instrumentu.
+ * @param liquidationPrice Cena likwidacji.
+ * @param openedAt Czas otwarcia pozycji (ms).
+ * @param candleDurationMs Długość świecy; 0 = nieznana (świece sprzed otwarcia są pomijane).
+ * @returns Cena i czas likwidacji albo `null`, gdy cena nie została przebita.
  */
 export function findLiquidationFill(
   candles: CandleData[],

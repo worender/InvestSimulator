@@ -74,6 +74,7 @@ type TestResult = {
 /** Funkcja testu — kończy się błędem, gdy test nie przechodzi. */
 type TestFunction = () => Promise<void>;
 
+/** Wartość zapisywana w pamięci podręcznej w teście cache. */
 type CacheTestData = {
   value: string;
   updatedAt: number;

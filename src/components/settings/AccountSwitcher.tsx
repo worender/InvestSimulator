@@ -20,6 +20,7 @@ import Reanimated, {
   withTiming,
 } from "react-native-reanimated";
 import type { UserProfile } from "../../database/database";
+import { hapticSelection } from "../../haptics";
 import { useTheme } from "../../theme";
 import { AccountAvatar } from "./AccountAvatar";
 
@@ -145,7 +146,10 @@ export function AccountSwitcher({
               return (
                 <Pressable
                   key={account.id}
-                  onPress={() => onSelect(account)}
+                  onPress={() => {
+                    hapticSelection();
+                    onSelect(account);
+                  }}
                   accessibilityRole="button"
                   accessibilityState={{ selected: isActive }}
                   style={({ pressed }) => [

@@ -1,3 +1,9 @@
+/**
+ * Dane do wykresu historii wyniku portfela: zakresy czasu, wybór punktów z
+ * dziennych snapshotów i ograniczenie ich liczby do rysowania.
+ *
+ * @module src/portfolio/portfolioSnapshotChart
+ */
 import type { PortfolioSnapshot } from "../database/database";
 
 /** Zakresy czasu dostępne dla historii wartości portfela. */
@@ -73,7 +79,7 @@ export function getSnapshotRangeForCount(snapshotCount: number): SnapshotRange {
 /**
  * Przygotowuje snapshoty do wykresu: używa zapisanego zysku, odrzuca
  * nieprawidłowe lub spoza zakresu daty, sortuje chronologicznie i grupuje
- * długą historię do maksymalnie {@link MAX_CHART_POINTS} punktów.
+ * długą historię do maksymalnie 20 punktów (`MAX_CHART_POINTS`).
  *
  * @param snapshots Snapshoty pobrane dla portfela.
  * @param range Zakres czasu do wyświetlenia.
