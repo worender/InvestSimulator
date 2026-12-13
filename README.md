@@ -113,7 +113,8 @@ Po wybraniu danego instrumentu użytkownik zostanie przekierowany do szczegóło
 - po wybraniu opcji powiększenia wykresu świecowego instrumentu pokazują się dodatkowe dane rynkowe, takie jak: wartośc akcji otwarcia, maksimum i minumum w sesji oraz wartść zamknięcia. Wszystkie wykresy są możliwe do podglądu: na osi poziomem wyswietlana jest dokładna data z kolei na pionowej wartości akcji w danym punkcie.
 - Pod wykresem znajdują się informacje pomagające podjąć decyzję inwestorską w ramach danego intrumentu giełdowego: obecna wartość akcji jednostkowej wybranego instrumnetu w określonej walucie [patrz_ustawienia], liczba posiadanych akcji danego aktywa oraz liczbę wolnych środków w ramach aktualnie wybranego portfela inwestorskiego.
 - Z tej pozycji istnieje możliwość dokonania zleceń sprzedaży lub zakupy akcji: sprzedaż lub zakup są obarczone spread'em stąd różnica ceny, wartość na przyciskach umożliwiających dokonanie zleceń odpowiada kwocie, jak zostanie pobrana w celu realizacji złożonego zlecenia (lub jeśli użytkownik uważa za potrzebne odpowiednią tolerancję dla tej wartości w razie wahań rynkowych - o czym w dalszej części); zlecenia można dokonywać zaórwno za kwotę, jak i za ilość aktywa z tolerancją do części setnych akcji (istnieje możliwość dokonywania akcji cząstkowych)
-- poniżej znajduje się krótka informacja dotycząca danego instrumentu finansowego wraz z termometrem, pozwalającym w prosty sposób ocenić poziom ryzyka zakupu danego instrumentu rynkowego w skali od poziomu niskiego ryzyka do bardzo wysokiego.
+- Dla wybranych instrumentów z kategorii podlegającej handlowaniu z dźwignią i finansowaniem istnieje możliwosć wyboru zamknięcia konkretnej pozycji sprzedaży. W przypadku innych kategorii sprzedaż dokonywana jest zgodnie z kolejką FIFO, czyli w pierwszej kolejności sprzedawany jest najstarszy zakup danego aktywa, jeśli inwestor posiada więcej otwratych pozycji dla danego instrumentu rynkowego.
+- Poniżej znajduje się krótka informacja dotycząca danego instrumentu finansowego wraz z termometrem, pozwalającym w prosty sposób ocenić poziom ryzyka zakupu danego instrumentu rynkowego w skali od poziomu niskiego ryzyka do bardzo wysokiego.
 
 2. Zakładka szczegółowych informacji
 
@@ -127,8 +128,8 @@ Po wybraniu danego instrumentu użytkownik zostanie przekierowany do szczegóło
 - Akcje - możliwe są do zakupu od ręki wyłącznie w czasie otawrcia danego rynku giełdowego, o czym informowany jest inwestor przed oraz tuż przed dokonaniem zlecenia. W innych pozostałych momentach możliwe jest złożenie zlecenia dokonania zakupu bądź sprzedaży z szacowanymi kosztami zakupy lub wartością zysku na podstawie aktualnego kurus instrumunetu. W celu zapewnienia większej niezawodności tego procesu stworzono dwa rozwiązania: wstecznego kupowania po danych historycznych oraz kapitał rezerwowy. Poniższe rozwiązania dotyczą również innych kwalifukujących się kategorii instrumentów.
   - wsteczne kupowanie po danych historycznych - wykonanie zlecenia zachodzi wyłącznie, jeśli użytkownik korzysta z aplikacji, dlatego złożenie zlecenia niekoniecznie może onzaczać jego przeprocesowanie. Aplikacja weryfikuje, kiedy może przeprocesować daną transkację oznaczoną jako oczekującą na realizację w ramach ograniczeń rynkowych. W ten sposób zlecenie może zostać wykonane w innym terminie, tak jak wydarzyłoby się to w aplikacjach komercyjnych ze zleceniami maklerskimi na serwerze.
   - kapitał rezerwowy - ułatwia przeprowadzenie wstecznego kupowania. Dzięki niemu możliwe wahania giełdowe w różnych momentach otwarcia bądź zamknięcia rynku mogą zostać stolerowane w ramach przyjetego przez inwestora marginesu w widełkach plus oraz minus od wartości zlecenia w momencie jego rzeczywistego składania (a nie wykonania).
-- Kryptowaluty - różnią się od pozostałych instrumentów tym, że ich rynek jest otwarty ciągle i możliwość dokonywania zleceń na nich jest natychmiastowa. Jest to też inna kategoria aktywów, która pozwala na wykonywanie metody inwestowania określanej mianem shorta oraz wybrania dźwigni finansowej dla danego zlecenia w zakresie od 1x do 5x. Dzięki czemu zarówno początkujący, jak i bardziej doświadczeni inwestorzy będą w stanie realizować swoją wizję inwestowania i uczyć się nowych metod. W związku z tym zaimplementowany został system automatycznej likwiacji pozycji shorta przy osiągnięciu połowy wartości depozytu dźwigniowego pobieranego przy składaniu zlecenia. Kryptowaluty należą do koategorii najbardziej ryzykownych instrumentów giełdowych.
-- Kontrakty CFD - są istotną częścią świata inwestowania. Opierają się na mechanizmie spekulacji i można uznać specyfikę inwestowania w nie za podobną, jak w przypadku krytpowalut (ponieważ handelowi kontraktami CFD podlegają waluty na giełdzie FOREX). Z tego powodu tutaj również występują opisane wyżej mechanizmy short-buy oraz automatycznej likwidacji i dźwigni finansowej. Ich zakup możliwy jest wyłącznie w okresie otwarcia nowojorskiej giełdy FOREX, a w związku z ich mniejszą niezależnością od losowych czynników i nieco większą przewidywalnością rynkową niż kryptowaluty można je uznać za nieznacznie bezpieczniejszą opcję niż opisane wyżej kryptowaluty.
+- Kryptowaluty - różnią się od pozostałych instrumentów tym, że ich rynek jest otwarty ciągle i możliwość dokonywania zleceń na nich jest natychmiastowa. Jest to też inna kategoria aktywów, która pozwala na wykonywanie metody inwestowania określanej mianem shorta oraz wybrania dźwigni finansowej dla danego zlecenia w zakresie od 1x do 5x. Dzięki czemu zarówno początkujący, jak i bardziej doświadczeni inwestorzy będą w stanie realizować swoją wizję inwestowania i uczyć się nowych metod. W związku z tym zaimplementowany został system automatycznej likwiacji pozycji shorta przy osiągnięciu połowy wartości depozytu dźwigniowego pobieranego przy składaniu zlecenia. Kryptowaluty należą do koategorii najbardziej ryzykownych instrumentów giełdowych. Należą do kategorii instrumentów, których pozycję w opisywanej aplikacji można zamknąć dla konkretnego zakupu.
+- Kontrakty CFD - są istotną częścią świata inwestowania. Opierają się na mechanizmie spekulacji i można uznać specyfikę inwestowania w nie za podobną, jak w przypadku krytpowalut (ponieważ handelowi kontraktami CFD podlegają waluty na giełdzie FOREX). Z tego powodu tutaj również występują opisane wyżej mechanizmy short-buy oraz automatycznej likwidacji i dźwigni finansowej. Ich zakup możliwy jest wyłącznie w okresie otwarcia nowojorskiej giełdy FOREX, a w związku z ich mniejszą niezależnością od losowych czynników i nieco większą przewidywalnością rynkową niż kryptowaluty można je uznać za nieznacznie bezpieczniejszą opcję niż opisane wyżej kryptowaluty. Należą do kategorii instrumentów, których pozycję w opisywanej aplikacji można zamknąć dla konkretnego zakupu.
 - Obligacje - to uważane za najbezpieczniejsze aktywum inwestowania. Warunkiem uzyskania przychodu jest jedynie (a może aż) wypłacalność danego podmiotu, który owy papier wartościowy wydaje za otrzymanie za niego określonej kwoty. Charakteryzują się różnym okresem trwania, stopą zwrotu oraz sposobem naliczania zysków. Ważne jest to, że ich wcześniejsza sprzedaż zwykle wiąże się ze stratą zysków, a nawet potrąceniem dodatkowej opłaty. W omawianej aplikacji wdrożono obecnie występujące w ofercie Narodowego Banku Polskiego obligacje, których różnych charakter został ograniczony do sposobu naliczania odsetek, kapitalizacji oraz czasu trwania (nie uwzględniano mechanizmów pobierania wartości inflacji czy dodatkowych rozwiązań w zwiazku kontaki IKE oraz IKZE). Ich zakup możliwy jest w każdym momencie, natychmiastowo, bez uzwględnienia ograniczeń w ilości wyemitowanych papierów danego rodzaju.
 - ETF - najpopularniejsza wersja inwestowania indydualnego, ponieważ oferuje na start w pewnym stopniu zdywersyfikowane portfolio inwerstorskie, a przez co zrzuca nieco odpowiedzalności za komponowanie zdywersyfikowanego portfela z barków (szczególnie początkujacego) inwestora. W ramach aplikacji podlegają innemu filarowi do wkładu budowania portfela i uznawana są za mniej ryzykowne niż inwestowanie w konkretne akcje pojedynczo. Podlegają podobnym warunkom sprzedaży i kupna, co akcje.
 
@@ -145,8 +146,8 @@ Po wybraniu danego instrumentu użytkownik zostanie przekierowany do szczegóło
 ### 3.4 Portfolio
 
 Portfolio jest bardzo istotnym panelem, bez którego aplikacja o inwestowaniu byłaby właściwie bezużyteczna.  
-W celu zapewnienia elastyczności oraz możliwości testowania różnego rodzaju podejść inwestowania w ramach jedengo konta dodano możliwość dodania do pięciu portfeli. Każdy z nich musi posiadać wybraną dominującą walutę, co wpływa na wcześniej wspomniany mechanizm przewalutowania w związku z różnicami walut między walutą portfelu a walutą kupowanego instrumentu. Dzięki temu inwestor może stworzyć portfel dedykowany inwestowaniu w konkretny rynek i nie tracić na przewalutowaniach za każdym razem przy wykonywaniu transkacji. Do zmiany między portfelami służy przycisk w lewym górnym rogu panelu Portfolio.  
-Po drugiej stronie headera znajdują się przyciski pozwalające wykonywanie akcji dodawania kolejnych portfeli w ramach akutalnie zalogowane użytkownika oraz wykonywania operacji na aktualnym portfelu, które wykonywane są natychmiastowo:
+W celu zapewnienia elastyczności oraz możliwości testowania różnego rodzaju podejść inwestowania w ramach jedengo konta dodano możliwość dodania do pięciu portfeli. Każdy z nich musi posiadać wybraną dominującą walutę, co wpływa na wcześniej wspomniany mechanizm przewalutowania w związku z różnicami walut - między walutą portfelu a walutą kupowanego instrumentu. Dzięki temu inwestor może stworzyć portfel dedykowany inwestowaniu w konkretny rynek i nie tracić na przewalutowaniach za każdym razem przy wykonywaniu transkacji. Do zmiany między portfelami służy przycisk w lewym górnym rogu panelu Portfolio.  
+Po drugiej stronie headera znajduje się menu pozwalające zarządzać danym portfelem. System edycji nie jest rozbudowany i w celu uniknięcia wielu komplikacji wynikających z zmiany waluty portfela oraz usuwaniu istniejących filarów, składających się na portfolio, nie zdecydowano się zaimplementować powyższych możliwości. Dostęne dla użytkownika pozostaje zarządzanie zmianą nazwy portfela (przydatne w przypadku wykonywania transferów), co pozwalana na nadawanie charakterystycznych nazw portfelą, ułatwiając inwestorowi poruszanie się między nimi oraz usuwaniem obecnego portfela z pełną konsekwencją tej decyzji - utrata wszelkich historii operacji i środków. W związku z tym, że jest to symulator edukacyjny twórcy aplikacji mogli sobie na to pozwolić. Pozostałe możliwości zarzązdzania portfelem to:
 
 1. Wpłata - jeśli zostanie dokonana w walucie portfela nie jest pobierana dodatkowa opłata za przewalutowanie, o której wspomniano wcześniej, a która wynosi 1,44%.
 2. Wypłata - tutaj również jest ukryty mechanizm przewalutowania. A wartość wypłaty jest ograniczona do ilości funduszy w portfelu.
@@ -157,13 +158,15 @@ Po drugiej stronie headera znajdują się przyciski pozwalające wykonywanie akc
    - istotną rolę odgrywa waluta portfeli, jeśli nie jest ona zgodna podlega ona przewalutowaniu zgodnie z obecnym kursem oraz potrąceniem 1,44% wartości za wykonanie operacji.
 
 W główym oknie panelu znajduje się sekcja z wizualizacją bilansu dla portfela łącznie. Jest tu określona kwota, która obecnie pracuje na giełdzie, kwota środków wolnych gotowych do handlu oraz ogólna wartość portfela wraz z zyskiem/stratą w wartości bezwzględnej oraz w procentowej wartości względnej.  
+Główny widok portfela, zbieżny z ekranem powitalnym, prezentuje wynik czasowy danego portfela. Z każdego dnia wykonywany jest _snapshot_, który zbiera informację o zyskach bądź stracie i wiąże je z danym dniem. Następnie wykres prezentuje dane z kolejnych dni na następnych słupkach wykresu. W przypadku, gdy dany dzień wykresu przyniósł zysk (względem zakupu wszystkich instrumentów wchodzących w jego skład) słupek oznaczany jest kolorem zielonym i rośnie ponad oś OX oznaczającą wartość inwestycji odpowiadającą sytuacji braku zysku i straty. Słupki ze stratą rosną w dół i oznaczone są kolorem czerwonym. Zmniejszenie słupka ze stratą oznacza, że portfel w danym okresie osiągnął zysk względem poprzedniego okresu, ale dalej nie jest to zysk względem wpłaconych do inwestycji środków.  
+W przypadku, gdy liczba snapshotów przekroczy możliwą do wyświetlenia ilość słupków słupki są agregowane, tak aby nie było ich wyświetlonych więcej niż 20 jednocześnie. W celu poznania szczegółów dla danego snapshotu należy wykonać gest długiego przytrzymania na interesującym inwestora słupku lub w wersji webowej najechanie kursorem.
 Poniżej, w sekcji filarów, dokonano rozbicia zbiorczego wyniku na zmienne składowe. W ramach każdego portfelu można aktywować do 5 różnych filarów, które odpowiadają kategorią aktywyów, które opisano w [3.3.3]. Każdy z filarów posiada własne wartości zysku/straty oraz wartość zainwestowanych w daną kategorię środków. Za sprawą takiego podziału użytkownik aplikacji jest w stanie łatwo zarządzać ryzkiem swojej strategii inwestowania oraz nadawć jej określone kierunki rozwoju.
 
 #### Filar
 
 Kazdy portfel podzielony został na pięć różnych kategorii składowych, które odróżniają się od innych charakterem handlowania oraz poziomem ryzyka inwestycji.  
 Filar można nazwać mniejszą wersją portoflio, ponieważ każdy z nich posiada własny bilans oraz określenie wartości zysku bądź straty. Ważną informajcą jest to, że nie ma możliwości zakupu konkretnego aktywa bez posiadania właściwego dla niego filaru w portfelu. O braku właściwego filaru użytkownik informowany jest przy próbie dokonania zlecenia konkretnego instrumentu. Istnieje również możliwość samodzielnego aktywowania nowych filarów w ramach danego portfela. Nie jest przewidziana możliwość dezaktywowania części składowych portfeli, natomiast nie ma przeciwskazań do nieinwestowanie w konkretną kategorię aktywów - wówczas bilans filaru będzie wynosił zero i nie będzie miał wkładu w wartość portfela.  
-Filar posiada również szczegółowe dane. W szczegółach filarów użytkownikowi prezentowany jest dokładny skład intrumentów wchodzących w filar. Dla każdego aktywa podane są następujace dane: liczba kupionych akcji danego aktywa wraz z datą wykonania zlecenia, wartością wykonanego zlecenia oraz zyskiem bądź stratą. Jeśli dany instrument posiada wiele aktywnych, wykonanych zleceń kupna, wówczas prezentowany jest zbiorczy (średni) zysk oraz wartość zakupy. Istnieje możliwość rozwinięcia listy i poznania szczegółów wszystkich dokonanych zakupów z szczegółami dla konkretnego ze zleceń. Wybranie znaku plus pozwala bezpośrednio przenieść użytkownika do szczegółów intrumentu, jak opisano w [3.3.1].
+Filar posiada również szczegółowe dane. W szczegółach filarów użytkownikowi prezentowany jest dokładny skład intrumentów wchodzących w filar. Dla każdego aktywa podane są następujace dane: liczba kupionych akcji danego aktywa wraz z datą wykonania zlecenia, wartością wykonanego zlecenia oraz zyskiem bądź stratą. Jeśli dany instrument posiada wiele aktywnych, wykonanych zleceń kupna, wówczas prezentowany jest zbiorczy (średni) zysk oraz wartość zakupy. Istnieje możliwość rozwinięcia listy i poznania szczegółów wszystkich dokonanych zakupów z szczegółami dla konkretnego ze zleceń. W przypadku kategorii aktywów podelgających handlowi z dźwignią i finansowaniem każda ze składowych, zakupionych pozycji posiada własną, wybraną w czasie zakupu wartość dźwigni oraz kwotę, dla której nastąpi automatyczna likwidacja danej pozycji. Wybranie znaku plus pozwala bezpośrednio przenieść użytkownika do szczegółów intrumentu, jak opisano w [3.3.1].
 
 ### 3.5 O inwestowaniu
 
@@ -181,21 +184,92 @@ Wszystkie arykuły edukacyjne można dodawać do zakładki przeczytania na póź
 
 ### 3.6 Ustawienia
 
+Zakładka ustawień jest potrzebną a jednocześnie niedocenianą częścią aplikacji, ponieważ nie ma bezpośredniego wpływu na jej funkcjonalność, a jednak w związku z dbaniem o użytkownika i tak zwany User Expierience _(UX)_ nie można pominąć tego elementu w komplentym projekcie.  
+Header panelu zawira skrót do zmiany głównego motywu aplikacji na jasny z domyślnego ciemnego. Motyw jasny oznaczany jest ikoną słońca, a ciemny - księżyca. Po durgiej stronie nagłowka znajduje się bezpośrednie przekierowanie do opcji dostępnych dla całej aplikacji, o czym nieco później.  
+Na samej górze `ScrollView` wita użytkownika jego zdjęcie profilowe, jeśli zostało ustawione, lub też co najmniej domyślna ikona. Z tego miejsca użytkownik może ogólnie zarządzić swoim kontem - zmienić go na inne lub dodać nowe.  
+Poniżej tego zawarte są kolejne sekcje z pogrupowanymi w kategorie bloki ustawień aplikacji, które są na bieżąco nadpisywane i dotyczą danego konta inwestora:
+
+- Wygląd
+  - Tryb aplikacji pozwala użytkownikowi na zmianę motywu tła z domyślnego ciemnego, na jasny oraz na odwrót.
+  - Rozmiar czcionki wykorzystuje globalną skalę dla wszystkich tekstów w aplikacji. Domyślny wybór jest określany rozmiarem M.
+  - Kolor akcentu pozwala użytkownikowi nadanie własnego charakteru dla aplikacji. Jest to motyw przewodni i ma wpływ na wygląd wielu elementów UI w projekcie. Do dyspozycji użytkownika jest domyślna, predefiniowana pula kolorów z możliwością stowrzenia własnej barwy za pomocą kreatora pomociczego barw HSV. Istnieje możliwość dodania do trzech różnych kolorów przewodnich.
+- Autoryzacja
+  - Nazwa konta pozwala zmienić wyświetlaną nazwę użytkownika. Nie może być ona z inną znajdującą się już w bazie danych.
+  - Istnieje możliwość ustawienia hasła blokady dostępu do danego konta za pomocą prostego zabezpieczenia jakim jest hasło użytkownika przechowywane w `localStorage` na Web oraz w bezpiecznym miejscu na urządzeniu moblinym w związku z wykorzystaniem odpowiedniej biblioteki Expo.
+  - Istnieje również odrębny moduł umożliwiający dodanie zdjęcia profilowego konta inwestorskiego w aplikacji za pomocą następującyh metod: zrobienie zdjęcia aparatem urządzenia, wybraniem grafiki z pamięci urządzenia bądź z albumu zdjęć. W przypadku wersji na przeglądarkę możliwe jest wybranie pliku o odpowiednim rozszerzeniu i rozmiarze z dysku.
+  - Ostania funkcjonalność to autoryzacja biometryczna dostępna tylko na urządzeniach mobilnych. Za jej sprawą możliwe jest odblokowanie dostępu do konta inwestora za sprawą wykorzystania biometrii (FaceID bądź czytnika linii papilarnych). Warto zaznaczyć, że opcja ta wymaga ustawienia hasła do konta, które w przypadku braku możliwości autoryzacji tożsamości metodą bioemtrii pozostaje ostatnią i linią pozwaljąca na dostęp do konta.
+- Powiadomienia
+  - Główny przełącznik powiadomień umożliwia w łatwy sposób wyłączyć wszystkie powiadomienia wyświetlane przez aplikację. A także łatwo przywrócić je do stanu włączonego. Domyślnie wszystkie powiadomienia są wysyłane do użytkownika.
+  - Istnieje kilka kategorii powiadomień, które użytkownik może dowolnie, zgodnie ze swoimi preferencjami, wybrać jako oczekiwane do odbierania. Wśród dostępnych wyróżnia się powiadomienia dla: portfela, rynku, newsów i arytkułów oraz transkacji giełdowych. W obecnej wersji aplikacji niedostępna jest opcja otrzymywania przypomnień dla cyklicznych wydarzeń, ponieważ te nie zostały zaimplementowane.
+- Ustawienia rynku
+  Ostatnia kategoria ustawień pozwala na wybór konta wielowalutowego. Po wybraniu tej opcji użytkownik będzie widział i operował w cenach takich, w jakich dane instrumenty giełdowe występują na rynku. Jeśli ta opcja nie jest zaznaczona, wówczas użytkownik ma możliwość wyboru, jaka waluta będzie domyślne wyświetlana i przeliczana dla wszystkich instrumentów finansowych aplikacji: Euro, Polski Złoty oraz Dolar Amerykański.  
+   Bieżący kurs dla złotówki względem euro oraz dolara można sprawdzić ponieżej tej opcji i poprosić o odświeżenie danych zgodnie z najnowszym kursem dla tych walut.
+
+Ostatnia sekcja ustawień jest po części segmentem eksperymentalnym i wymaganym. W jednej części pozwala na terminalne zarządzanie kontem użytkownika - to w tym miejscu jest możliwość dokonania usnięcia konta. Należy pamiętać, że ta operacja jest kompletnie nieodwracalna, a jako że aplikacja jest tworem wyłącznie lokalnym, twórcy mogli taką opcję zaoferować. Operację tę należy potwierdzić hasłem do konta, jeśli takie zostało wcześniej ustawione.  
+Inną opcją jest zwyczajne wylogowanie z aplikacji i przejście do okna logowania z możliwością wyboru konta lub utworzenia nowego.  
+Ważne jest to, że nie jest możliwe usunięcie konta w przypadku, gdy na urządzeniu istnieje tylko jedno konto. Dokonać usunięcia danego konta należy wówczas dodać nowe konto, a obecne będzie wówczas możliwe od usunięcia.
+
+Pozostałymi operacjami, które można wykonać są operacj deweloperskie i eksperymetalne, które ułatwiały pracę nad programem w czasie jego powstawania. Usunięcie bazy danych zeruje wszystkie tabele i tworzy konto podstawowe identyczne temu, które jest domyślnie zainicjalizowane na nowym buildie aplikacji. Operacja ta nie jest odwracalna, a w procesie tworzenia umożliwiała ponownie inicjalizować zmienioną w kodzie lokalną bazę danych z nowymi tabelami i relacjami. Przycisk testowania bazy danych, również czyści całą bazę danych do ustawień domyślnych, tworzy przykładowe dane, na których dokonywane są testy dynamiczne. Ta opercja również nie jest odwracalna, dlatego nie należy jej wykonywać w trakcie normalnego użytkownia aplikacji.
+
 ### 3.7 Inne
 
 #### Filrtowanie newsów
 
+Pobieranie danych z API yahoo-finance2 obarczone jest pewnymi problemami. Twórcy przekonali się o tym w trakcie próby pobierania dynamicznych newsów z serwisu Yahoo [3.5.3].  
+Pozyskiwane w ten sposób dane często były niekompletne, ucięte oraz dostarczały mało dokładnych informacji z niewielką liczbą treści. Rozwiązaniem tego problemu było stworzenie odpowiednich funkcji filtrujących dane pobierane z endpointa API. W ten sposób:
+
+- artykuły wartościowe z treścią zasługującą na dodanie do aplikacji zostały oddzielone o niekomplentych, uciętych newsów, często z samymi, małomówiącymi użytkownikowi nagłówkami.
+- odsianio wiadomości dotyczące Polski i w ten sposób można było wydzielić odrębną kategorię newsów dotyczących największych polskich spółek i polskich spraw.
+
+Powyższe efekty osiągnięto przez weryfikajce długości treści zwracanej przed endpoint w ciele newsa oraz wykrywanie polskich znaków diakretycznych w udostępnianych wiadomościach. Niestety opieranie się na tagach oraz kategoryzowaniu wiadomości przez sam serwis informacyjny Yahoo było niewiarygodne i często wiadomości dotyczące Polski nie miały z nią wiele wspólnego.
+
 #### Przechowywanie historycznych danych giełdowych
+
+Bardzo ważnym elementem aplikacji z lokalną bazą danych jest opieranie się na danych historycznych, ponieważ dostęp do najświeższych danych po pierwsze nie jest bezpośrednio aktualny i "na żywo", a po drugie nie istnieje realny bufor danych, z którego można byłoby pobierać dane historyczne do budowania, jakby nie patrzeć, aplikacji opierającej się w głównej mierze na danych pobieranych od zewnętrznego dostawcy (Yahoo).  
+W celu zaradzenia tym problemom zdecydowano się na wykonywanie cache danych giełdowych co określony czas (zapytanie do Yahoo jest powtarzane, co 5 minut lub częściej na żądanie użytkownika). Te dane trafiają do pamięci podręcznej aplikacji i znikają po jej odświeżeniu. Natomiast wiele pomaga to w wyświetlaniu stosunkowo aktualnych danych użytkownikowi bez konieczności oczekiwania na dane od zewnętrznego dostawcy, co jest obarczone nie tylko ryzykiem przeciążenia endpointa i utraty części danych, ale także ograniczeniami w samym API (którego nie udało nam się zbadać).  
+Natomiast nie wszystkie dane możliwe były do przechowywania w pamięci podręcznej dlatego drugim frontem zabezpieczającym dane z API jest przechowywanie danych historycznych bezpośrednio w lokalnej bazie danych. W ten sposób zapiswane są tylko poprzednio cacheowane dane, dzięki czemu rozmiary bazy danych nie urosną do niewyobrażalnych, a dodatkowo jest szansa, że użytkownik do celu analizy będzie wymagał danych, które zostały przchowane właśnie w bazie, bez konienczości odpytywanie o te dane endpointu.
+
+#### Offline mode oraz haptyka
+
+Powyższy mechanizm został zastosowany w przypadku dostępu do aplikacji bez dostępu do internetu. Zostaje wówczas udostępniona użytkownikowi możliwość korzystania z funkcjonalności aplikacji z ważnym obostrzeniem, że wyświetlone dane są historyczne i nieaktualne. Do celów analizy historycznych danych giełodwych lub zwykłej weryfikacji posiadnaych funduszy i instrumentów finansowych jest to akceptowalne i wygodne rozwiązanie.  
+Warto dodać, że wykorzystania w tym celu biblioteka Expo automatycznie obsługuje ponowne połaczenie z internetem i pozwala na korzystanie z aplikacji bez konieczności jej przeładowywania.
+
+Ze względu na wspomniany wcześniej _UserExperience_ wydawało się mieć pozytywne wrażenie zaimplementowanie wibracji, które dają użytkownikowi informację zwrotną na temat korzystnaia z aplikacji. Dzięki temu użytkownik lepiej czuje produkt i jest w stanie doświadczyć więcej z aplikacji, ponieważ przestaje ona być suchym programem narzędziowym opratym na wybieraniu odpowiednich przycisków i pól tekstowych.  
+Wibracje są zaimplementowane w takich elementach UI:
+
+- gest na wykresach świecowych i wykresie bilansu portfela,
+- powiadomienia,
+- wyboru instrumentu, zakładek, ulubionych, anulowania zlecenia,
+- akcji w panelu handlu,
+- potwierdzeń wykonań akcji,
+- przy logowaniu.
 
 ## 4. Ograniczenia i świadome decyzje projektowe
 
+Niniejszy projekt z góry posiadał pewne ogranicznenia, których jako rzeczywiści deweloperzy nie mogliśmy przeskoczyć w sposób łatwy oraz bez ponoszenia znacznych nakładów finansowych. Korzystanie z narzędi udostępnionych przez Expo umożliwiło na osiągnięcie wielu niedostępnych wcześniej funkcjonalności, natomiast nie wszystkie problemy pozowliło rozwiązań. Najważniejszym z nich jest z pewnością możliwość korzystania z pełnej wersji aplikacji tylko za sprawą strony internetowej, ponieważ buildy deweloperskie na urządzenia mobilne Apple wymagają płatnych kont, a publikowanie w sklepie Google Play na Andoird, może i mniej obostrzone, wymaga przeprowadzenia wielu poprawek, aby pozytywnie przejść weryfikację.  
+Mimo, iż aplikacja może wydawać się produktem niemal kompletnym, to należy jasno podkreślić, że do takiej wersji jest jej niestety daleko, a prezentowana wersja, chociaż działająca zgodnie z założeniami, ciągle ustępuje komercyjnym rozwiązaniom.
+
 ### 4.1 Powiadomienia (push)
+
+Wiążącym twórcom ręce w tym przypadku problemem był brak dostępu do publicznego serwera, który mógłby (po właściwej konfiguracji usług EAS) zapewnić dostęp do takiej funkcjonalności. Zespół powiązanych ze spobą składowych zmusił na do porzucenia tego pomysłu, a jendocześnie oddaliło to aplikację od innych gotowych produktów tego typu.
 
 ### 4.2 Aplikacja standalone na urządzenia mobilne
 
+W tym przypadku zagadnienie jest równie proste, jednak z perspektywy twórców nie było konieczne do wdrożenia. Dzięki wykorzystaniu narzędzia Expo i Expo Go testowanie i korzystanie z aplikacji stało się jak najbardziej możliwe i przyjemne. Znacznym ograniczeniem jest możliwość korzystania z niej tylko w połaczeniu z serwerem pośredniczącym z endpointem Yahoo-finance-2 stawianym w procesie deweloperskiego buildu na lokalnej maszynie. Applikacja standalone dopuszczałaby do nadmiernego wykorzystywania endpointa API oraz utrudniłaby znacząco proces debugowania i zarządzania rozwojem `/backend`.
+
 ### 4.3 Dokładność i aktualność danych giełdowych
 
+Ogracznienie płynące z dostępu do danych giełdowych pochodzących od zewnętrznego, darmowego i sakcjonowanego dostawcy sprawiają, że aktualność i dokładność danych jest nie tyle, co dyskusujna, ale nie w pełni wystarczająca na rzeczywistą symulację ruchu giełdowego. Pewne i nieregularne odstępy w danych dla wybranych instrumentów niezależne od twórców wprowadzają dodatkowe zamieszanie i zmuszają do odejścia od perfekcji odwzorowania zachowań aplikacji podobnego rodzaju.  
+Wybór dostawcy usług był świadomy, ponieważ istotnym elementem aplikacji jest jej wartość merytoryczna i edukacyjna, która płynie również z dynamiki rynku i wiadomości udostępnianych przez wspomniany endpoint. Natomiast w strefę kompromisu weszły wówczas zagadnienia dokładności i aktualności danych. Nieakceptowalne było znaczne ograniczanie dostępu do danych giełdowych, czy pozbycie się sekcji dynamicznych danych, stąd decyzja mimo iż nie zapewniała idealnego rozwiązania to pozowliła na stowrzenie tej, jakby nie patrzeć, całkiem nieźle symulującej realia inwestowania aplikacji (darmowej!).
+
 ### 4.4 Operacje giełdowe
+
+Operacje giełdowe, a dokładnie ich pewna specyfika również związana jest bezpośrednio z zrezygnowania z korzystnia z zewnętrznego serwera, który posiadałby kolejkę zleceń oraz odpowiadał za ich realizację. W obecnym rozwiązaniu rolę serwera zmuszony był przejąć sam klient, stąd nie było możliwości dokonywania operacji handlu na rynkach giełdowych w czasie braku aktywnego urządzenia użytkownika.  
+W związku z tym zaimplementowano rozwiązanie pozwalające na symulację działania serwera. Zlecone operacje trafiają do kolejki zleceń na urządzeniu (bazy danych), a próba ich zrealizowania odbywa się za każdą inicjalizacją aplikacji. W ten sposób za każdym uruchomieniem instancji istnieje symulacja pobierania danych z serwera zarówno pod względem realizacji zaległych zleceń po danych historycznych, jak i otrzymywania zakolejkowanych i powiązanych z nim powiadomień.
+
+### 4.5 Blokada wielu instancji w aplikacji webowej
+
+Wersja przeglądarkowa aplikacji posiada tę różnicę względem emulatora Expo, że dostęp do inicjalizowanej bazy jest wspólny dla wielu instacji w kartach przeglądrki. W zwiąkzu z brakiem możliwości zarządzania sesja a ryzkiem dostępu do pewnych danych w bazie danych za pomocą wielu różnych instacji w tym samym czasie konieczne było zablokowanie tej możliwości. Z tego powodu dostęp do panelu aplikacji na przeglądarce dostępny jest jedynie z pojedynczego okna jednocześnie.
 
 ## 5. Dynamiczna analiza oprogramowania
 
@@ -205,9 +279,47 @@ Wszystkie arykuły edukacyjne można dodawać do zakładki przeczytania na póź
 
 ### 7.1 O projekcie
 
+Praca nad niniejszym projektem z pewnością w rezultacie przekroczyła zakładany na początku poziom wysiłku, skomplikowania i wykorzystania dotychczasowej wiedzy. Autorzy mimo hobbystycznego zajmowania się zagadnieniem inwestowania i chętni utworzenia własnej aplikacji odpowiadającej im wymaganiom napotkali wiele problemów i ograniczeń, o których wspomniano w tym dokumencie. Niemniej projekt spełenia większość wymagań zakładanych przed rozpoczęciem właściwych prac i pomimo wielu zmian i odkrytych niespodzianek stworzona aplikacja jest kompletna i symulowanie prostych strategii inwestycyjnych jest możliwe i (co może zaskoczyć), autorzy sami chętnie skorzytają z tego projektu do użytku prywatnego!
+
 ### 7.2 Nauka
 
+W ramach projektu każdy z członków zespołu zmuszony został do poszerzenia posiadanej wiedzy nie tylko w zakresie inwestowania, ale również w wykorzystaniu technologii tworzenia natywnych aplikacji wieloplatformowych. Szczególnie wartościowe były zagadnienia zarządzania pracą, współpraca oraz podziałem obowiązków i praca w grupie, a zdobyte doświadoczenie na pewno pozytwnie wpłynie na pewność siebie twórców, poszerzy zdobytą wiedzę oraz poszerzy horyzonty za sprawą łączenia przyjemnego z pożytecznym.  
+Warto również wspomnienieć o zagadnieniu dynamicznej analizy oprogramowania. W trakcie tworzenia oprogramowania każdy dostrzegł jej istotną rolę w procenie nie tylko tworzenia nowych elementów, ale przede wszystkim analizowaniu już stworzonych struktur, powiązań między nimi, bezpieczeństwa oraz wydajności systemu jako zbioru współpracujących ze sobą ściśle elementów odpowiadających za różne funkcje, polegające na sobie i korzystajace z siebie nawzajem oraz problemami i konsekwencjami z tego wypływającymi.
+
 ### 7.3 Wkład w projekt
+
+_Wojciech Guziewski_
+
+- Stworzenie warstwy serwerowej pośredniczącej w komunikacji z zewnętrznym API yahoo-finance2, zabezpieczonej mechanizmem uwierzytelniania opartym na tokenach JWT.
+- Opracowanie dokumentacji technicznej opisującej implementację oraz sposób obsługi biblioteki yahoo-finance2.
+- Zaprojektowanie struktury relacyjnej bazy danych oraz implementacja warstwy dostępu do danych (DAO) wykorzystującej transakcje w celu zapewnienia spójności operacji.
+- Zaprogramowanie mechaniki otwierania pozycji inwestycyjnych oraz obsługi procesów kupna i sprzedaży aktywów.
+- Stworzenie funkcji walidujących i sanityzujących parametry wejściowe przekazywane do metod modyfikujących bazę danych.
+- Przygotowanie zestawu testów jednostkowych weryfikujących poprawność działania funkcji zabezpieczających bazę danych przed wstrzykiwaniem kodu SQL.
+- Implementacja dedykowanego panelu testowego bazy danych, dostępnego z poziomu ustawień aplikacji.
+- Zaprojektowanie ekranu ładowania (loader) działającego w dwóch trybach: uzależnionym od czasu wykonania obiektów Promise oraz opartym na zdefiniowanym czasie wyświetlania.
+- Wdrożenie mechanizmu automatycznego odświeżania stanu aplikacji oraz przeładowywania danych po zmianie aktywnego konta użytkownika.
+- Implementacja systemu zapisu danych historycznych w lokalnej bazie danych, umożliwiającego korzystanie z aplikacji bez dostępu do sieci.
+- Dodanie okna dialogowego informującego o utracie łączności, oferującego przejście do ustawień systemowych, zamknięcie aplikacji lub pracę w trybie offline na danych historycznych.
+- Stworzenie interaktywnego wykresu prezentującego dzienne stopy zwrotu (zysk/stratę) w ujęciu tygodniowym, miesięcznym oraz rocznym.
+- Implementacja widoku rejestru wykonanych operacji finansowych w ramach ekranu portfela inwestycyjnego.
+- Opracowanie dokumentacji struktury bazy danych, studium przypadków (use cases) oraz raportu z cyklu życia aplikacji.
+
+_Kacper Korus:_
+
+- Stworzenie i wdrożenie UI i UX dla aplkiacji webowej z układem desktopowym.
+- Utworzenie reguł filtorowania jakości newsów i wiadomości API.
+- Opracowanie 21 arytkułów edukacyjnych.
+- Stworzenie i implementacja panelu tworzenia, dodawania i przełączania między kontami.
+- Przygotowano strukturę pod tworzenie automatyczej dokumentacji TypeDoc.
+- Przygotowanie testów jednostkowych dla aplikacji.
+- Przygotowanie dokumentu o dynamicznej analizie programu oraz dokumentację architektury aplikacji.
+- Wdorżenie webowych okein dialogowych, menu konta i powiadomień.
+- Rozbudowa mechniazmów debugowania, logowania i monitoringu API.
+- Poprawienie działania wykresów świecowych, nawigacji i zarządzanie danymi.
+- Poprawa sktruktury plików i zależności w aplikacji.
+
+_Jakub Strzelczak_:
 
 ## Licencja MIT
 
