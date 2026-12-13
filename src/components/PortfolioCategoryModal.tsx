@@ -306,7 +306,7 @@ function AssetRow({
             },
           ]}
         >
-          Dźwignia{" "}
+          Dźwignia efektywna{" "}
           {asset.leverage.toLocaleString("pl-PL", {
             maximumFractionDigits: 2,
           })}

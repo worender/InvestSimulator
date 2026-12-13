@@ -262,6 +262,7 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
     sellQuantity > 0 &&
     ownedQuantity > 0;
   const orderDraftTotal = orderDraft?.total ?? 0;
+  const orderDraftQuantity = orderDraft?.quantity ?? 0;
   const orderDraftAssetValue = orderDraft
     ? orderDraft.quantity * orderDraft.nativePrice * orderDraft.fxRate
     : 0;
@@ -1172,12 +1173,17 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
                             { color: colors.textMuted },
                           ]}
                         >
-                          DŹWIGNIA
+                          {orderDraft?.type === "SELL"
+                            ? "DŹWIGNIA EFEKTYWNA"
+                            : "DŹWIGNIA"}
                         </Text>
                         <Text
                           style={[styles.summaryVal, { color: colors.text }]}
                         >
-                          {draftLeverage}:1
+                          {draftLeverage.toLocaleString("pl-PL", {
+                            maximumFractionDigits: 2,
+                          })}
+                          :1
                         </Text>
                       </View>
                       <View style={styles.summaryMetaColumn}>
@@ -1218,7 +1224,11 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
                           { color: colors.text },
                         ]}
                       >
-                        {orderDraft?.quantity ?? 0} szt.
+                        {formatNumber(
+                          orderDraftQuantity,
+                          orderDraftQuantity < 1 ? 3 : 2,
+                        )}{" "}
+                        szt.
                       </Text>
                     </View>
                   </View>

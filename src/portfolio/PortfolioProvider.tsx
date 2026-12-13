@@ -189,7 +189,7 @@ function buildCategory(
       const lotLeverage = lot.leverage > 0 ? lot.leverage : 1;
       return sum + (lot.remaining_quantity * lot.buy_price) / lotLeverage;
     }, 0);
-    const leverage = marginCost > 0 ? totalCost / marginCost : 1;
+    const effectiveLeverage = marginCost > 0 ? totalCost / marginCost : 1;
     const financingCost = lots.reduce((sum, lot) => {
       const lotLeverage = lot.leverage > 0 ? lot.leverage : 1;
       const notional = lot.remaining_quantity * lot.buy_price;
@@ -206,7 +206,7 @@ function buildCategory(
       );
     }, 0);
     const liquidationPrice =
-      leverage > 1 && quantity > 0
+      effectiveLeverage > 1 && quantity > 0
         ? averageBuyPrice - (0.5 * marginCost) / quantity
         : 0;
     const hasLiveQuote = Boolean(quote && quote.price > 0);
@@ -216,7 +216,7 @@ function buildCategory(
         quantity,
         buyPrice: averageBuyPrice,
         currentPrice,
-        leverage,
+        leverage: effectiveLeverage,
         carryingCost: financingCost,
       });
     const rawProfit = quantity * currentPrice - totalCost - financingCost;
@@ -233,7 +233,7 @@ function buildCategory(
       category: kind,
       currency: instrumentCurrency,
       ownedQuantity: quantity,
-      leverage,
+      leverage: effectiveLeverage,
       marginValue: marginCost,
       financingCost,
       liquidationPrice,
