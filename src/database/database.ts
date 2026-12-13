@@ -2040,6 +2040,117 @@ export async function getTransactions(
 }
 
 /**
+ * Szacuje podatek od sprzedaży, używając tych samych obliczeń FIFO co
+ * `createTransaction`, ale bez zmieniania pozycji, salda ani historii.
+ */
+export async function estimateSaleTax(input: {
+  id_wallet: number;
+  symbol: string;
+  quantity: number;
+  price: number;
+  createdAt?: number;
+  exchange?: string;
+  currency?: string;
+  fxRate?: number;
+}): Promise<number> {
+  validateWalletId(input.id_wallet);
+  const symbol = normalizeAndValidateSymbol(input.symbol);
+  const quantity = validateNumberReal(input.quantity);
+  const price = validateNumberReal(input.price);
+  const createdAt =
+    input.createdAt !== undefined ? validateDate(input.createdAt) : Date.now();
+
+  if (quantity <= 0 || price <= 0) {
+    throw new Error("Ilość i cena muszą być większe od zera");
+  }
+
+  const database = await getReadyDatabase();
+  const wallet = await database.getFirstAsync<Wallet>(
+    `SELECT * FROM wallet WHERE id = ?`,
+    input.id_wallet,
+  );
+
+  if (!wallet) {
+    throw new Error("Nie znaleziono portfela");
+  }
+
+  const instrumentCurrency =
+    input.currency?.trim().toUpperCase() || wallet.currency;
+  const fxRate = input.fxRate && input.fxRate > 0 ? input.fxRate : 1;
+  const totalValue = applyTradePricing(
+    quantity * price * fxRate,
+    "SELL",
+    instrumentCurrency,
+    wallet.currency,
+    input.symbol,
+    input.exchange,
+  );
+  const positions = await database.getAllAsync<
+    Position & { category_kind: string | null }
+  >(
+    `SELECT p.*, c.kind AS category_kind
+     FROM positions p
+     INNER JOIN category_assets c
+       ON c.id = p.category_id
+     WHERE c.wallet_id = ?
+       AND p.symbol = ?
+       AND p.remaining_quantity > 0
+     ORDER BY p.opened_at ASC, p.id ASC`,
+    input.id_wallet,
+    symbol,
+  );
+
+  const availableQuantity = positions.reduce(
+    (sum, position) => sum + position.remaining_quantity,
+    0,
+  );
+
+  if (availableQuantity < quantity) {
+    throw new Error("Niewystarczająca ilość aktywa do sprzedaży");
+  }
+
+  const sellUnitValue = totalValue / quantity;
+  let quantityToSell = quantity;
+  let realizedProfit = 0;
+
+  for (const position of positions) {
+    if (quantityToSell <= 0) {
+      break;
+    }
+
+    const soldFromPosition = Math.min(
+      position.remaining_quantity,
+      quantityToSell,
+    );
+    const positionLeverage =
+      position.leverage > 0 ? position.leverage : 1;
+    const positionBuyPrice =
+      position.buy_price_wallet && position.buy_price_wallet > 0
+        ? position.buy_price_wallet
+        : position.buy_price * fxRate;
+    const notional = positionBuyPrice * soldFromPosition;
+    const margin = notional / positionLeverage;
+    const borrowed = Math.max(0, notional - margin);
+    const lotFinancing = calculateFinancingCost(
+      borrowed,
+      getFinancingRate(
+        position.category_kind as PortfolioPillarKey | null,
+      ),
+      position.opened_at,
+      createdAt,
+    );
+    const profit =
+      (sellUnitValue - positionBuyPrice) * soldFromPosition -
+      lotFinancing;
+
+    realizedProfit += profit;
+    quantityToSell -= soldFromPosition;
+  }
+
+  return roundMoney(calculateCapitalGainsTax(realizedProfit));
+}
+
+/**
  * Wykonuje transakcję kupna lub sprzedaży i zapisuje ją w historii.
  *
  * Wszystko dzieje się w jednej transakcji bazy danych:
