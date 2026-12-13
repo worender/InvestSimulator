@@ -98,7 +98,9 @@ export function PendingOrdersSection({
                     style={[styles.orderName, { color: colors.textMuted }]}
                     numberOfLines={1}
                   >
-                    {order.name}
+                    {order.positionId
+                      ? `${order.name} · pozycja #${order.positionId}`
+                      : order.name}
                   </Text>
                 </View>
 

@@ -38,6 +38,7 @@
  * | GET | `/api/trends` | tak | `category`: `gainers` \| `active` \| `technology` \| `undervalued` | do 10 × `{ symbol, name, exchange, exchangeName, changePercent }` |
  * | GET | `/api/news` | tak | `topic`: `poland` \| `world`, `limit` (1–30, domyślnie 15) | `{ topic, fetchedAt, items[] }` |
  * | GET | `/api/candles` | tak | `symbol`, `exchange?`, `interval` (domyślnie `1d`), `days` (domyślnie 30) | tablica świec `{ timestamp, open, high, low, close }` |
+ * | GET | `/api/instruments/dividends` | tak | `symbol`, `exchange?`, `period1` (Unix seconds) | `{ symbol, currency, dividends[] }` |
  * | GET | `/api/instruments/financials` | tak | `symbol`, `exchange?` | pełne dane finansowe i wskaźniki instrumentu |
  * | GET | `/api/instruments/performance` | tak | `symbol`, `exchange?` | stopy zwrotu z {@link calculatePerformance} |
  * | GET | `/api/instruments/quote-details` | tak | `symbol`, `exchange?` | szczegóły notowania z {@link mapQuoteToDetails} |
@@ -133,6 +134,8 @@ try {
 const stockCache = new Map();
 /** Cache danych z `GET /api/instruments/financials`, klucz: `"financials_<symbol>"`. */
 const financialsCache = new Map();
+/** Cache zdarzeń dywidendowych, klucz: `"dividends_<symbol>_<period1>"`. */
+const dividendCache = new Map();
 /** Cache wyników {@link calculatePerformance}, klucz: `"perf_<symbol>"`. */
 const performanceCache = new Map();
 /**
@@ -806,6 +809,84 @@ app.get("/api/candles", authenticateToken, async (req, res) => {
       .json({ error: "Błąd podczas pobierania danych historycznych" });
   }
 });
+
+/**
+ * `GET /api/instruments/dividends?symbol=<symbol>&exchange=<giełda>&period1=<unix-seconds>`
+ * — historyczne wypłaty dywidend z Yahoo Finance, zawierające ex-date i kwotę
+ * brutto na udział.
+ */
+app.get(
+  "/api/instruments/dividends",
+  authenticateToken,
+  async (req, res) => {
+    const requestedSymbol = String(req.query.symbol || "").trim();
+    const exchange = req.query.exchange;
+    const period1Seconds = Number(req.query.period1);
+    if (!requestedSymbol) {
+      return res.status(400).json({ error: "Brak symbolu akcji" });
+    }
+    if (
+      !Number.isSafeInteger(period1Seconds) ||
+      period1Seconds < 0 ||
+      period1Seconds > Math.floor(Date.now() / 1000)
+    ) {
+      return res.status(400).json({ error: "Nieprawidłowa data początkowa" });
+    }
+
+    const symbol = normalizeYahooSymbol(requestedSymbol, exchange);
+    const cacheKey = `dividends_${symbol}_${period1Seconds}`;
+    const now = Date.now();
+    const cached = dividendCache.get(cacheKey);
+    if (cached && now - cached.timestamp < CACHE_TTL) {
+      return res.json(cached.data);
+    }
+
+    try {
+      const result = await yahooFinance.chart(
+        symbol,
+        {
+          period1: new Date(period1Seconds * 1000),
+          events: "div",
+        },
+        { validate: false },
+      );
+      const currency = result?.meta?.currency;
+      if (typeof currency !== "string" || currency.length !== 3) {
+        throw new Error("Yahoo Finance nie zwróciło waluty instrumentu");
+      }
+
+      const dividends = Object.values(result.events?.dividends ?? {})
+        .map((event) => {
+          const rawDate =
+            event.date instanceof Date
+              ? event.date.getTime()
+              : Number(event.date);
+          const exDate = rawDate < 1_000_000_000_000 ? rawDate * 1000 : rawDate;
+          return {
+            exDate,
+            amountPerShare: event.amount,
+          };
+        })
+        .filter(
+          (event) =>
+            Number.isFinite(event.exDate) &&
+            event.exDate > 0 &&
+            Number.isFinite(event.amountPerShare) &&
+            event.amountPerShare > 0,
+        )
+        .sort((left, right) => left.exDate - right.exDate);
+
+      const data = { symbol: requestedSymbol, currency, dividends };
+      dividendCache.set(cacheKey, { timestamp: now, data });
+      return res.json(data);
+    } catch (error) {
+      console.error(`Błąd pobierania dywidend dla ${symbol}:`, error.message);
+      return res
+        .status(502)
+        .json({ error: "Nie udało się pobrać historii dywidend z Yahoo Finance" });
+    }
+  },
+);
 
 /**
  * Oblicza historyczne stopy zwrotu instrumentu z miesięcznych notowań

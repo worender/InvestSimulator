@@ -28,26 +28,26 @@ import {
   type Transaction,
   type Wallet,
 } from "../database/database";
+import { processDueStockDividends } from "../database/dividends";
 import { getPendingOrders, processPendingOrders } from "../database/orders";
 import { MARKET_INSTRUMENT_INFO } from "../instrumentCategories";
 import { NOTIFICATION_GROUPS, notify } from "../notificationBus";
 import { useTheme } from "../theme";
 import { calculateFinancingCost, getFinancingRate } from "../trading/financing";
 import { getPositionEquity } from "../trading/leverage";
-import { shouldLiquidate } from "../trading/liquidation";
 import {
   findLiquidationFill,
   getLiquidationCandleDays,
   getLiquidationCandleDurationMs,
   getLiquidationCandleInterval,
 } from "../trading/liquidationHistory";
+import { buildActivePurchaseHistory } from "./openPositionHistory";
 import { getPillarOption, resolvePillarKey } from "./pillars";
 import type {
   PendingOrderItem,
   Portfolio,
   PortfolioAssetItem,
   PortfolioCategory,
-  PortfolioPillarKey,
   TransactionHistoryItem,
 } from "./types";
 
@@ -90,39 +90,6 @@ function buildHistory(
     }));
 }
 
-function buildActivePurchaseHistory(
-  lots: Position[],
-  kind: PortfolioPillarKey,
-): TransactionHistoryItem[] {
-  const now = Date.now();
-
-  return lots
-    .filter((lot) => lot.remaining_quantity > 0)
-    .sort((a, b) => a.opened_at - b.opened_at)
-    .map((lot) => {
-      const leverage = lot.leverage > 0 ? lot.leverage : 1;
-      const notional = lot.remaining_quantity * lot.buy_price;
-      const margin = notional / leverage;
-      const borrowed = Math.max(0, notional - margin);
-
-      return {
-        id: String(lot.id),
-        date: dateOnly(lot.opened_at),
-        type: "BUY",
-        quantity: lot.remaining_quantity,
-        price: lot.buy_price,
-        total: notional,
-        leverage,
-        financingCost: calculateFinancingCost(
-          borrowed,
-          getFinancingRate(kind),
-          lot.opened_at,
-          now,
-        ),
-      };
-    });
-}
-
 function buildCategory(
   category: AssetCategory,
   positions: Position[],
@@ -155,17 +122,6 @@ function buildCategory(
       0,
     );
     const averageBuyPrice = totalCost / quantity;
-    const firstLot = lots.reduce(
-      (earliest, lot) => (lot.opened_at < earliest ? lot.opened_at : earliest),
-      lots[0].opened_at,
-    );
-    const firstLeveragedLot = lots.reduce((earliest, lot) => {
-      const lotLeverage = lot.leverage > 0 ? lot.leverage : 1;
-      return lotLeverage > 1 ? Math.min(earliest, lot.opened_at) : earliest;
-    }, Number.POSITIVE_INFINITY);
-    const liquidationCheckStart = Number.isFinite(firstLeveragedLot)
-      ? firstLeveragedLot
-      : firstLot;
     const exchange = lots.find((lot) => lot.exchange)?.exchange ?? "";
     const quote = quotes[quoteKey(symbol, exchange)];
     const instrumentCurrency =
@@ -190,6 +146,7 @@ function buildCategory(
       return sum + (lot.remaining_quantity * lot.buy_price) / lotLeverage;
     }, 0);
     const leverage = marginCost > 0 ? totalCost / marginCost : 1;
+    const hasLiveQuote = Boolean(quote && quote.price > 0);
     const financingCost = lots.reduce((sum, lot) => {
       const lotLeverage = lot.leverage > 0 ? lot.leverage : 1;
       const notional = lot.remaining_quantity * lot.buy_price;
@@ -205,20 +162,20 @@ function buildCategory(
         )
       );
     }, 0);
+    const purchaseHistory = buildActivePurchaseHistory(
+      lots,
+      kind,
+      currentPrice,
+      hasLiveQuote,
+      now,
+    );
     const liquidationPrice =
-      leverage > 1 && quantity > 0
-        ? averageBuyPrice - (0.5 * marginCost) / quantity
+      purchaseHistory.length === 1
+        ? purchaseHistory[0].liquidationPrice
         : 0;
-    const hasLiveQuote = Boolean(quote && quote.price > 0);
-    const needsLiquidation =
-      hasLiveQuote &&
-      shouldLiquidate({
-        quantity,
-        buyPrice: averageBuyPrice,
-        currentPrice,
-        leverage,
-        carryingCost: financingCost,
-      });
+    const needsLiquidation = purchaseHistory.some(
+      (position) => position.needsLiquidation,
+    );
     const rawProfit = quantity * currentPrice - totalCost - financingCost;
     const profitCurrency = Math.max(-marginCost, rawProfit);
     const totalValue = getPositionEquity(marginCost, profitCurrency);
@@ -243,9 +200,6 @@ function buildCategory(
       totalValue,
       profitCurrency,
       profitPercent,
-      firstPurchasedDate: dateOnly(firstLot),
-      firstPurchasedAt: firstLot,
-      liquidationCheckStart,
       returns: {
         oneMonth: 0,
         threeMonths: 0,
@@ -254,7 +208,7 @@ function buildCategory(
       description: info.description,
       assetClassInfo: info.assetClassInfo,
       riskLevel: info.riskLevel,
-      purchaseHistory: buildActivePurchaseHistory(lots, kind),
+      purchaseHistory,
       salesHistory: buildHistory(transactions, symbol, "SELL"),
     });
   }
@@ -317,6 +271,7 @@ export function PortfolioProvider({ children }: PropsWithChildren) {
   const [loading, setLoading] = useState(true);
   const requestId = useRef(0);
   const pendingOrdersProcessed = useRef<number | null>(null);
+  const dividendsProcessed = useRef<number | null>(null);
   const liquidatingRef = useRef<Set<string>>(new Set());
   const liquidationScanAtRef = useRef(0);
   const liquidationScanInFlightRef = useRef(false);
@@ -346,6 +301,26 @@ export function PortfolioProvider({ children }: PropsWithChildren) {
               "Nie udało się przetworzyć zleceń oczekujących:",
               error,
             );
+          }
+        }
+
+        if (
+          loggedIn &&
+          !options?.background &&
+          dividendsProcessed.current !== userId
+        ) {
+          dividendsProcessed.current = userId;
+          try {
+            await processDueStockDividends(userId, rates);
+          } catch (error) {
+            console.error("Nie udało się przetworzyć dywidend:", error);
+            notify({
+              variant: "error",
+              title: "Nie udało się sprawdzić dywidend",
+              message:
+                "Wystąpił błąd podczas wczytywania historii dywidend. Zostanie ponowiona próba przy następnym uruchomieniu.",
+              category: NOTIFICATION_GROUPS.transactions,
+            });
           }
         }
 
@@ -424,6 +399,7 @@ export function PortfolioProvider({ children }: PropsWithChildren) {
               scheduledAt: order.scheduled_at,
               createdAt: order.created_at,
               reservedAmount: order.reserved_amount,
+              positionId: order.position_id ?? undefined,
             }),
           );
           const reservedCash = pendingOrders.reduce(
@@ -522,25 +498,24 @@ export function PortfolioProvider({ children }: PropsWithChildren) {
     const now = Date.now();
     if (now - liquidationScanAtRef.current < 60_000) return;
 
-    const liquidationKey = (
-      walletId: number,
-      item: PortfolioAssetItem,
-    ): string =>
-      `${walletId}:${item.id}:${item.firstPurchasedDate}:${item.averageBuyPrice.toFixed(6)}`;
+    const liquidationKey = (walletId: number, positionId: number): string =>
+      `${walletId}:${positionId}`;
 
     const candidates = portfolios.flatMap((portfolio) =>
       portfolio.categories.flatMap((category) =>
         category.items
-          .filter(
-            (item) =>
-              item.leverage > 1 &&
-              item.ownedQuantity > 0 &&
-              item.liquidationPrice > 0 &&
-              !liquidatingRef.current.has(
-                liquidationKey(portfolio.walletId, item),
-              ),
-          )
-          .map((item) => ({ portfolio, item })),
+          .flatMap((item) =>
+            item.purchaseHistory
+              .filter(
+                (position) =>
+                  position.leverage > 1 &&
+                  position.liquidationPrice > 0 &&
+                  !liquidatingRef.current.has(
+                    liquidationKey(portfolio.walletId, position.positionId),
+                  ),
+              )
+              .map((position) => ({ portfolio, item, position })),
+          ),
       ),
     );
 
@@ -552,13 +527,13 @@ export function PortfolioProvider({ children }: PropsWithChildren) {
 
     void (async () => {
       try {
-        for (const { portfolio, item } of candidates) {
-          const key = liquidationKey(portfolio.walletId, item);
+        for (const { portfolio, item, position } of candidates) {
+          const key = liquidationKey(portfolio.walletId, position.positionId);
           if (liquidatingRef.current.has(key)) continue;
           liquidatingRef.current.add(key);
 
           try {
-            const elapsed = Math.max(0, now - item.liquidationCheckStart);
+            const elapsed = Math.max(0, now - position.openedAt);
             const interval = getLiquidationCandleInterval(elapsed);
             const candles = await getStockCandles(
               item.symbol,
@@ -569,13 +544,13 @@ export function PortfolioProvider({ children }: PropsWithChildren) {
             const fill = candles
               ? findLiquidationFill(
                   candles,
-                  item.liquidationPrice,
-                  item.liquidationCheckStart,
+                  position.liquidationPrice,
+                  position.openedAt,
                   getLiquidationCandleDurationMs(interval),
                 )
               : null;
 
-            if (!fill && !item.needsLiquidation) {
+            if (!fill && !position.needsLiquidation) {
               liquidatingRef.current.delete(key);
               continue;
             }
@@ -591,17 +566,28 @@ export function PortfolioProvider({ children }: PropsWithChildren) {
               rates,
             );
 
+            const openPosition = (await getPositions(portfolio.walletId)).find(
+              (current) =>
+                current.id === position.positionId &&
+                current.remaining_quantity > 0,
+            );
+            if (!openPosition) {
+              liquidatingRef.current.delete(key);
+              continue;
+            }
+
             await createTransaction({
               id_wallet: portfolio.walletId,
               symbol: item.symbol,
               type: "SELL",
-              quantity: item.ownedQuantity,
+              quantity: openPosition.remaining_quantity,
               price: execution.price,
               createdAt: execution.timestamp,
               currency: item.currency,
               exchange: item.exchange,
               name: item.name,
               fxRate,
+              positionId: openPosition.id,
             });
 
             const executionDate = new Date(execution.timestamp).toLocaleString(
@@ -611,7 +597,7 @@ export function PortfolioProvider({ children }: PropsWithChildren) {
               variant: "warning",
               title: "Automatyczna likwidacja",
               category: NOTIFICATION_GROUPS.transactions,
-              message: `${item.symbol}: depozyt spadł do 50% wartości początkowej. Pozycja została zamknięta po ${execution.price.toLocaleString("pl-PL", { maximumFractionDigits: 4 })} ${item.currency} (${executionDate}).`,
+              message: `${item.symbol}: pozycja ${position.leverage.toLocaleString("pl-PL", { maximumFractionDigits: 2 })}:1 została zamknięta po ${execution.price.toLocaleString("pl-PL", { maximumFractionDigits: 4 })} ${item.currency} (${executionDate}).`,
             });
           } catch (error) {
             console.error(

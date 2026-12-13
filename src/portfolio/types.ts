@@ -16,6 +16,22 @@ export interface TransactionHistoryItem {
   financingCost?: number;
 }
 
+/** Otwarta partia aktywa wraz z danymi potrzebnymi do jej indywidualnej likwidacji. */
+export interface OpenPositionHistoryItem extends TransactionHistoryItem {
+  /** Dźwignia zastosowana dla tej partii. */
+  leverage: number;
+  /** Naliczony koszt finansowania tej partii. */
+  financingCost: number;
+  /** Identyfikator partii w bazie danych. */
+  positionId: number;
+  /** Czas otwarcia pozycji w milisekundach od epoki Unix. */
+  openedAt: number;
+  /** Cena rynkowa, przy której pozycja osiąga próg likwidacji. */
+  liquidationPrice: number;
+  /** Czy aktualna cena przekroczyła próg likwidacji. */
+  needsLiquidation: boolean;
+}
+
 export interface PendingOrderItem {
   id: number;
   type: "BUY" | "SELL";
@@ -29,6 +45,8 @@ export interface PendingOrderItem {
   scheduledAt: number;
   createdAt: number;
   reservedAmount: number;
+  /** Pozycja zamykana przez oczekujące zlecenie sprzedaży. */
+  positionId?: number;
 }
 
 export interface PortfolioAssetItem {
@@ -49,9 +67,6 @@ export interface PortfolioAssetItem {
   totalValue: number;
   profitCurrency: number;
   profitPercent: number;
-  firstPurchasedDate: string;
-  firstPurchasedAt: number;
-  liquidationCheckStart: number;
   returns: {
     oneMonth: number;
     threeMonths: number;
@@ -62,7 +77,7 @@ export interface PortfolioAssetItem {
   description: string;
   assetClassInfo: string;
   riskLevel: "Niski" | "Umiarkowany" | "Wysoki" | "Bardzo wysoki";
-  purchaseHistory: TransactionHistoryItem[];
+  purchaseHistory: OpenPositionHistoryItem[];
   salesHistory: TransactionHistoryItem[];
 }
 

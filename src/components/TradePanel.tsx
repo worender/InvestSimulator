@@ -34,7 +34,12 @@ import {
   parseAmountInput,
   roundMoney,
 } from "../currency";
-import { createCategory } from "../database/database";
+import {
+  createCategory,
+  estimateSaleTax,
+  getPositions,
+  type Position,
+} from "../database/database";
 import {
   createOrder,
   executeOrder,
@@ -55,6 +60,11 @@ import { useInstrumentQuote } from "../quotes";
 import { useTheme } from "../theme";
 import { DEFAULT_LEVERAGE, getMaxLeverage } from "../trading/leverage";
 import { calculateCapitalGainsTax } from "../trading/tax";
+import { reconcileSelectedSalePosition } from "../trading/positionSelection";
+import {
+  calculateFinancingCost,
+  getFinancingRate,
+} from "../trading/financing";
 import {
   formatMarketDateTime,
   getMarketSchedule,
@@ -83,8 +93,16 @@ interface OrderDraft {
   leverage: number;
   categoryId?: number;
   tax?: number;
+  positionId?: number;
+  position?: Position;
 }
 
+/**
+ * Panel kupna i sprzedaży instrumentu z wyborem konkretnej partii dla pozycji
+ * z dźwignią.
+ *
+ * @param props Instrument do handlu oraz łączna liczba posiadanych jednostek.
+ */
 export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
   const { colors, mode, rates } = useTheme();
   const display = useDisplayCurrency();
@@ -94,6 +112,7 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
   const isCrypto = instrument.pillarKey === "crypto";
   const maxLeverage = getMaxLeverage(instrument.pillarKey);
   const canUseLeverage = maxLeverage > 1;
+  const requiresPositionSelection = canUseLeverage;
   const instrumentKey = `${instrument.symbol}:${instrument.exchange}`;
   const [leverageSelection, setLeverageSelection] = useState({
     key: instrumentKey,
@@ -115,8 +134,11 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
   const [amountStr, setAmountStr] = useState("");
   const [orderDraft, setOrderDraft] = useState<OrderDraft | null>(null);
   const [tradeModal, setTradeModal] = useState<
-    "missing-pillar" | "confirmation" | null
+    "missing-pillar" | "confirmation" | "position-picker" | null
   >(null);
+  const [salePositions, setSalePositions] = useState<Position[]>([]);
+  const [selectedSalePosition, setSelectedSalePosition] =
+    useState<Position | null>(null);
   const [busy, setBusy] = useState(false);
   const [toleranceStr, setToleranceStr] = useState("2");
   const [marketNow, setMarketNow] = useState(Date.now);
@@ -135,6 +157,15 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
     parseFloat(value.replace(",", ".")) || 0;
 
   const portfolioCurrency = activePortfolio?.currency ?? "PLN";
+  const activeCategoryId = activePortfolio?.categories.find(
+    (category) => category.kind === instrument.pillarKey,
+  )?.categoryId;
+  const activeSelectedSalePosition =
+    selectedSalePosition &&
+    selectedSalePosition.category_id === activeCategoryId &&
+    selectedSalePosition.symbol.toUpperCase() === instrument.symbol.toUpperCase()
+      ? selectedSalePosition
+      : null;
   const liveQuote = useInstrumentQuote(instrument.symbol, instrument.exchange);
   const effectiveInstrumentPrice =
     liveQuote && liveQuote.price > 0 ? liveQuote.price : instrument.price;
@@ -172,6 +203,10 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
     instrument.exchange,
   );
   const parsedAmount = parseAmountInput(amountStr);
+  const sellAvailableQuantity =
+    requiresPositionSelection && activeSelectedSalePosition
+      ? activeSelectedSalePosition.remaining_quantity
+      : ownedQuantity;
   const amountDerivedQuantity =
     buyUnitPrice > 0
       ? Math.floor(((parsedAmount * leverage) / buyUnitPrice) * 100) / 100
@@ -258,7 +293,7 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
     buyRequiredCash <= cashBalance + 0.000001;
   const hasEnoughUnits =
     effectiveInstrumentPrice > 0 &&
-    ownedQuantity >= sellQuantity &&
+    sellAvailableQuantity >= sellQuantity &&
     sellQuantity > 0 &&
     ownedQuantity > 0;
   const orderDraftTotal = orderDraft?.total ?? 0;
@@ -272,13 +307,47 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
           rates,
         )
       : 0;
-  const orderDraftSellCredit =
-    heldAsset && heldAsset.ownedQuantity > 0 && orderDraft
-      ? (heldAssetValue * orderDraft.quantity) / heldAsset.ownedQuantity
-      : orderDraftTotal;
   const heldLeverage = heldAsset?.leverage ?? 1;
+  const estimatePositionCredit = (
+    position: Position,
+    quantity: number,
+    unitSellPrice: number,
+  ) => {
+    const positionLeverage = position.leverage > 0 ? position.leverage : 1;
+    const positionBuyPrice =
+      position.buy_price_wallet && position.buy_price_wallet > 0
+        ? position.buy_price_wallet
+        : position.buy_price * fxRate;
+    const notional = positionBuyPrice * quantity;
+    const margin = notional / positionLeverage;
+    const financingCost = calculateFinancingCost(
+      Math.max(0, notional - margin),
+      getFinancingRate(instrument.pillarKey),
+      position.opened_at,
+      marketNow,
+    );
+    const profit =
+      (unitSellPrice - positionBuyPrice) * quantity - financingCost;
+    return Math.max(0, margin + profit);
+  };
+  const orderDraftSellCredit =
+    orderDraft?.position
+      ? estimatePositionCredit(
+          orderDraft.position,
+          orderDraft.quantity,
+          orderDraft.unitPrice,
+        )
+      : heldAsset && heldAsset.ownedQuantity > 0 && orderDraft
+        ? (heldAssetValue * orderDraft.quantity) / heldAsset.ownedQuantity
+        : orderDraftTotal;
   const sellCredit =
-    heldAsset && heldAsset.ownedQuantity > 0 && sellQuantity > 0
+    activeSelectedSalePosition && sellQuantity > 0
+      ? estimatePositionCredit(
+          activeSelectedSalePosition,
+          sellQuantity,
+          sellUnitPrice,
+        )
+      : heldAsset && heldAsset.ownedQuantity > 0 && sellQuantity > 0
       ? heldLeverage > 1
         ? (heldAssetValue * sellQuantity) / heldAsset.ownedQuantity
         : sellQuantity * sellUnitPrice
@@ -289,7 +358,7 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
     orderDraft?.type === "BUY"
       ? (orderDraftTotal / draftLeverage) *
         (isInstantTrade || marketOpenNow ? 1 : 1 + effectiveTolerance / 100)
-      : heldLeverage > 1
+      : orderDraft?.position || heldLeverage > 1
         ? orderDraftSellCredit
         : orderDraftTotal;
 
@@ -368,12 +437,14 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
   const handleSetMaxForSell = () => {
     if (inputMode === "amount") {
       setAmountStr(
-        formatAmountInput((ownedQuantity * sellUnitPrice).toFixed(2)),
+        formatAmountInput((sellAvailableQuantity * sellUnitPrice).toFixed(2)),
       );
       return;
     }
     setQuantityStr(
-      isCrypto ? ownedQuantity.toFixed(3) : ownedQuantity.toString(),
+      isCrypto
+        ? sellAvailableQuantity.toFixed(3)
+        : sellAvailableQuantity.toString(),
     );
   };
 
@@ -437,7 +508,64 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
     setTradeModal("missing-pillar");
   };
 
-  const handleExecuteSell = () => {
+  const fetchSellPositions = async (): Promise<Position[] | null> => {
+    if (!activePortfolio) return null;
+    try {
+      return (await getPositions(activePortfolio.walletId)).filter(
+        (position) =>
+          position.category_id === activeCategoryId &&
+          position.symbol.toUpperCase() === instrument.symbol.toUpperCase() &&
+          position.remaining_quantity > 0,
+      );
+    } catch (error) {
+      notify({
+        variant: "error",
+        title: "Nie udało się pobrać pozycji",
+        category: NOTIFICATION_GROUPS.transactions,
+        message:
+          error instanceof Error ? error.message : "Spróbuj ponownie później.",
+      });
+      return null;
+    }
+  };
+
+  const refreshSalePositionSelection = async () => {
+    const positions = await fetchSellPositions();
+    if (!positions) return;
+
+    setSalePositions(positions);
+    setSelectedSalePosition((selected) =>
+      reconcileSelectedSalePosition(selected, positions),
+    );
+  };
+
+  const handleOpenPositionPicker = async () => {
+    if (!activePortfolio) return;
+    setBusy(true);
+    try {
+      const positions = await fetchSellPositions();
+      if (!positions) return;
+      if (positions.length === 0) {
+        notify({
+          variant: "warning",
+          title: "Brak otwartych pozycji",
+          category: NOTIFICATION_GROUPS.transactions,
+          message: `Nie znaleziono otwartej pozycji ${instrument.symbol}.`,
+        });
+        return;
+      }
+      setSalePositions(positions);
+      if (positions.length === 1) {
+        setSelectedSalePosition(positions[0]);
+        return;
+      }
+      setTradeModal("position-picker");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleExecuteSell = async () => {
     if (!activePortfolio) {
       notify({
         variant: "warning",
@@ -468,17 +596,80 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
       return;
     }
 
-    openConfirmation({
-      type: "SELL",
-      quantity: sellQuantity,
-      nativePrice: effectiveInstrumentPrice,
-      unitPrice: sellUnitPrice,
-      total: sellTotal,
-      fxRate,
-      pillarKey: instrument.pillarKey,
-      leverage: heldAsset?.leverage ?? DEFAULT_LEVERAGE,
-      tax: estimateSellTax(sellQuantity),
-    });
+    setBusy(true);
+    try {
+      let selectedPosition = activeSelectedSalePosition;
+      if (requiresPositionSelection) {
+        const positions = await fetchSellPositions();
+        if (!positions) return;
+        setSalePositions(positions);
+        selectedPosition =
+          positions.find(
+            (position) => position.id === activeSelectedSalePosition?.id,
+          ) ?? null;
+        if (!selectedPosition && positions.length > 1) {
+          setTradeModal("position-picker");
+          return;
+        }
+        selectedPosition ??= positions[0] ?? null;
+        if (!selectedPosition) {
+          notify({
+            variant: "warning",
+            title: "Brak otwartych pozycji",
+            category: NOTIFICATION_GROUPS.transactions,
+            message: `Nie znaleziono otwartej pozycji ${instrument.symbol}.`,
+          });
+          return;
+        }
+        setSelectedSalePosition(selectedPosition);
+        if (selectedPosition.remaining_quantity < sellQuantity) {
+          notify({
+            variant: "warning",
+            title: "Za mała pozycja",
+            category: NOTIFICATION_GROUPS.transactions,
+            message: `Wybrana pozycja zawiera ${selectedPosition.remaining_quantity} szt. ${instrument.symbol}. Zmniejsz ilość sprzedaży.`,
+          });
+          return;
+        }
+      }
+
+      const tax = selectedPosition
+        ? await estimateSaleTax({
+            id_wallet: activePortfolio.walletId,
+            symbol: instrument.symbol,
+            quantity: sellQuantity,
+            price: effectiveInstrumentPrice,
+            positionId: selectedPosition.id,
+            exchange: instrument.exchange,
+            currency: instrumentCurrency,
+            fxRate,
+          })
+        : estimateSellTax(sellQuantity);
+
+      openConfirmation({
+        type: "SELL",
+        quantity: sellQuantity,
+        nativePrice: effectiveInstrumentPrice,
+        unitPrice: sellUnitPrice,
+        total: sellTotal,
+        fxRate,
+        pillarKey: instrument.pillarKey,
+        leverage: selectedPosition?.leverage ?? heldAsset?.leverage ?? DEFAULT_LEVERAGE,
+        tax,
+        positionId: selectedPosition?.id,
+        position: selectedPosition ?? undefined,
+      });
+    } catch (error) {
+      notify({
+        variant: "error",
+        title: "Nie udało się oszacować sprzedaży",
+        category: NOTIFICATION_GROUPS.transactions,
+        message:
+          error instanceof Error ? error.message : "Spróbuj ponownie później.",
+      });
+    } finally {
+      setBusy(false);
+    }
   };
 
   const handleConfirmMissingPillar = async () => {
@@ -561,7 +752,10 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
         fx_rate: orderDraft.fxRate,
         scheduled_at: isBond ? confirmNow : orderScheduledAt,
         leverage:
-          orderDraft.type === "BUY" ? orderDraft.leverage : DEFAULT_LEVERAGE,
+          orderDraft.type === "BUY"
+            ? orderDraft.leverage
+            : orderDraft.position?.leverage ?? DEFAULT_LEVERAGE,
+        positionId: orderDraft.positionId,
       });
 
       let result: OrderExecutionResult | null = null;
@@ -573,6 +767,9 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
       }
 
       await reload();
+      if (orderDraft.type === "SELL" && requiresPositionSelection) {
+        await refreshSalePositionSelection();
+      }
       setTradeModal(null);
       setOrderDraft(null);
 
@@ -592,7 +789,7 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
               ? "Zlecenie kupna przyjęte"
               : "Zlecenie sprzedaży przyjęte",
           category: NOTIFICATION_GROUPS.transactions,
-          message: `Zlecenie ${orderDraft.type === "BUY" ? "kupna" : "sprzedaży"} ${orderDraft.quantity} szt. ${instrument.symbol} zostanie zrealizowane ${formatMarketDateTime(orderScheduledAt, instrument.exchange, instrument.symbol, instrument.quoteType)}.${toleranceText}${reservedText}`,
+          message: `Zlecenie ${orderDraft.type === "BUY" ? "kupna" : "sprzedaży"} ${orderDraft.quantity} szt. ${instrument.symbol} zostanie zrealizowane ${formatMarketDateTime(orderScheduledAt, instrument.exchange, instrument.symbol, instrument.quoteType)}.${order.position_id ? ` Zamykana pozycja: #${order.position_id}.` : ""}${toleranceText}${reservedText}`,
         });
       } else if (result.status === "PENDING") {
         notify({
@@ -601,7 +798,7 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
           category: NOTIFICATION_GROUPS.transactions,
           message:
             result.reason ??
-            `Zlecenie ${orderDraft.type === "BUY" ? "kupna" : "sprzedaży"} ${orderDraft.quantity} szt. ${instrument.symbol} zostanie zrealizowane ${formatMarketDateTime(orderScheduledAt, instrument.exchange, instrument.symbol, instrument.quoteType)}.`,
+            `Zlecenie ${orderDraft.type === "BUY" ? "kupna" : "sprzedaży"} ${orderDraft.quantity} szt. ${instrument.symbol} zostanie zrealizowane ${formatMarketDateTime(orderScheduledAt, instrument.exchange, instrument.symbol, instrument.quoteType)}.${order.position_id ? ` Zamykana pozycja: #${order.position_id}.` : ""}`,
         });
       }
     } catch (error) {
@@ -678,6 +875,35 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
           </Text>
         </View>
       </View>
+
+      {requiresPositionSelection && ownedQuantity > 0 ? (
+        <Pressable
+          onPress={handleOpenPositionPicker}
+          disabled={busy}
+          accessibilityRole="button"
+          accessibilityLabel="Wybierz pozycję do zamknięcia"
+          style={[
+            styles.positionSelector,
+            {
+              backgroundColor: colors.surfaceMuted,
+              borderColor: colors.borderGlass,
+              opacity: busy ? 0.6 : 1,
+            },
+          ]}
+        >
+          <View style={styles.positionSelectorText}>
+            <Text style={[styles.summaryLabel, { color: colors.textMuted }]}>
+              POZYCJA DO ZAMKNIĘCIA
+            </Text>
+            <Text style={[styles.summaryValue, { color: colors.text }]}>
+              {activeSelectedSalePosition
+                ? `${activeSelectedSalePosition.remaining_quantity} szt. · ${activeSelectedSalePosition.leverage}:1`
+                : "Wybierz konkretną pozycję"}
+            </Text>
+          </View>
+          <Ionicons name="chevron-down" size={18} color={colors.accent} />
+        </Pressable>
+      ) : null}
 
       <View style={[styles.divider, { backgroundColor: colors.borderGlass }]} />
 
@@ -1040,6 +1266,99 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
                     </Pressable>
                   </View>
                 </>
+              ) : tradeModal === "position-picker" ? (
+                <>
+                  <View
+                    style={[
+                      styles.modalIcon,
+                      { backgroundColor: colors.accent + "22" },
+                    ]}
+                  >
+                    <Ionicons
+                      name="layers-outline"
+                      size={28}
+                      color={colors.accent}
+                    />
+                  </View>
+                  <Text style={[styles.modalTitle, { color: colors.text }]}>
+                    Wybierz pozycję do zamknięcia
+                  </Text>
+                  <Text style={[styles.modalText, { color: colors.textMuted }]}>
+                    Sprzedaż dotyczy wyłącznie wybranej partii {instrument.symbol}.
+                  </Text>
+                  {salePositions.map((position) => (
+                    <Pressable
+                      key={position.id}
+                      onPress={() => {
+                        setSelectedSalePosition(position);
+                        setTradeModal(null);
+                      }}
+                      accessibilityRole="button"
+                      style={[
+                        styles.positionOption,
+                        {
+                          backgroundColor: colors.surfaceMuted,
+                          borderColor:
+                            activeSelectedSalePosition?.id === position.id
+                              ? colors.accent
+                              : colors.borderGlass,
+                        },
+                      ]}
+                    >
+                      <View style={styles.positionOptionText}>
+                        <Text
+                          style={[
+                            styles.positionOptionTitle,
+                            { color: colors.text },
+                          ]}
+                        >
+                          {position.name ?? position.symbol}
+                        </Text>
+                        <Text
+                          style={[
+                            styles.positionOptionDetail,
+                            { color: colors.textMuted },
+                          ]}
+                        >
+                          {position.remaining_quantity} szt. ·{" "}
+                          {position.leverage}:1 · zakup{" "}
+                          {new Date(position.opened_at).toLocaleDateString(
+                            "pl-PL",
+                          )}
+                        </Text>
+                      </View>
+                      {activeSelectedSalePosition?.id === position.id ? (
+                        <Ionicons
+                          name="checkmark-circle"
+                          size={20}
+                          color={colors.accent}
+                        />
+                      ) : null}
+                    </Pressable>
+                  ))}
+                  <View style={styles.modalActions}>
+                    <Pressable
+                      onPress={() => setTradeModal(null)}
+                      style={[
+                        styles.modalAction,
+                        {
+                          backgroundColor: "transparent",
+                          borderColor: colors.textMuted + "55",
+                          borderWidth: StyleSheet.hairlineWidth,
+                        },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.modalActionText,
+                          { color: colors.textMuted },
+                        ]}
+                      >
+                        Anuluj
+                      </Text>
+                    </Pressable>
+                  </View>
+                </>
               ) : (
                 <>
                   <View
@@ -1110,6 +1429,24 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
                           style={[styles.summaryVal, { color: colors.text }]}
                         >
                           {pillar.title}
+                        </Text>
+                      </View>
+                    ) : null}
+                    {orderDraft?.position ? (
+                      <View style={styles.summaryMetaColumn}>
+                        <Text
+                          style={[
+                            styles.summaryKey,
+                            { color: colors.textMuted },
+                          ]}
+                        >
+                          POZYCJA DO ZAMKNIĘCIA
+                        </Text>
+                        <Text
+                          style={[styles.summaryVal, { color: colors.text }]}
+                        >
+                          #{orderDraft.position.id} ·{" "}
+                          {orderDraft.position.leverage}:1
                         </Text>
                       </View>
                     ) : null}
@@ -1639,6 +1976,45 @@ const styles = StyleSheet.create({
   },
   summaryCellRight: {
     alignItems: "flex-end",
+  },
+  positionSelector: {
+    minHeight: 58,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 14,
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 12,
+  },
+  positionSelectorText: {
+    flex: 1,
+  },
+  positionOption: {
+    width: "100%",
+    minHeight: 64,
+    borderWidth: 1,
+    borderRadius: 14,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    marginBottom: 8,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 10,
+  },
+  positionOptionText: {
+    flex: 1,
+  },
+  positionOptionTitle: {
+    fontSize: 13,
+    fontWeight: "700",
+  },
+  positionOptionDetail: {
+    fontSize: 11,
+    lineHeight: 16,
+    marginTop: 4,
   },
   summaryLabel: {
     fontSize: 10,
