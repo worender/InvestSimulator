@@ -28,6 +28,7 @@
 - [Licencja MIT](#licencja-mit) · [Autorzy](#autorzy)
 
 Powiązana dokumentacja techniczna (`documentation/` i `docs/`):
+
 - [Architektura aplikacji](documentation/architektura.md)
 - [Baza danych](documentation/dokumentacja_bazy_danych.md)
 - [API Yahoo Finance](documentation/dokumentacja_api_yahoo_finance.md)
@@ -57,7 +58,7 @@ W projekcie wykrzystano charakterystyczne rozwiązania React Native, takie jak b
 #### 2.1.2 Framework Expo
 
 Dużą wartość dodaną do React Native wniósł framework Expo wraz z dedykowanym zestawem narzedzi. Za jego sprawą proces twrzorzenia, testowania, modyfikowania i weryfikowania usterek kodu i programu przebiegał sprawniej i prościej. Za jego pomocą mieliśmy dostęp do bardzo szerokiej gammy bilbiotek, których dużo w tym projekcie wykorzystano (wspomniany dostęp do zasób urządzenia takich jak pliki czy apart, a także logowanie za pomocą komponentów biometrycznych).  
-Nieocenioną pomoc w trakcie tworzenia i testowania funkcjonalności aplikacji zapewniło narzędzie Expo Go, które w prosty sposób pozwala na budowanie i otwieranie aplikacji w stanie developerskim na dowolnej platformie i kompatybilnym urządzenia wraz z wykorzystywaniem wbuodwanych w te platformy rozwiązań i modułów dla przykładu charakterystycznych dla Apple i Androida rozwiązań podobnych, a jednoczeście różnych o czym przekonliśmy się w trakcie prac nad projektem, o czym więcej tutaj: [6. Napotkane problemy - studium przypadku](#6-napotkane-problemy---studium-przypadku) oraz w [Studium przypadków – Problemy specyficzne dla systemu Android](documentation/studium_przypadkow_invest_simulator.md#5-problemy-specyficzne-dla-systemu-android).
+Nieocenioną pomoc w trakcie tworzenia i testowania funkcjonalności aplikacji zapewniło narzędzie Expo Go, które w prosty sposób pozwala na budowanie i otwieranie aplikacji w stanie developerskim na dowolnej platformie i kompatybilnym urządzenia wraz z wykorzystywaniem wbuodwanych w te platformy rozwiązań i modułów dla przykładu charakterystycznych dla Apple i Androida rozwiązań podobnych, a jednoczeście różnych o czym przekonliśmy się w trakcie prac nad projektem, o czym więcej tutaj: [6. Napotkane problemy - studium przypadku](#6-napotkane-problemy---studium-przypadku) oraz w [Studium przypadków - Problemy specyficzne dla systemu Android](documentation/studium_przypadkow_invest_simulator.md#5-problemy-specyficzne-dla-systemu-android).
 
 #### 2.1.3 TypeScript
 
@@ -89,8 +90,8 @@ Samo narzędzie jest bardzo intuicyjne i proste w użyciu, a autor biblioteki za
 
 > Więcej o problemach z interakcją i dopasowaniem wykresów na wersji Web oraz Androidzie w [Studium przypadków (sekcja 4. Nowy design i nawigacja)](documentation/studium_przypadkow_invest_simulator.md#4-nowy-design-i-nawigacja):
 >
-> *„Problem z interakcją wykresu: Na Androidzie nie można było poprawnie wybrać pojedynczej świeczki, aby odczytać jej wartości pod wykresem, ponieważ gest przesunięcia kolidował z nawigacją i przewijaniem. Dodatkowo generowane linie pomocnicze (crosshair) miały stałe wymiary niedopasowane do wersji Web.  
-> Rozwiązanie: Wprowadzono dynamiczne wyliczanie szerokości kontenera wykresu (`chartWidth`), dzięki czemu linie pomocnicze zawsze pokrywają pełną powierzchnię wykresu niezależnie od platformy i rozdzielczości. Problem z aktywacją gestu rozwiązano przez wymuszenie minimalnego czasu przytrzymania (320 ms) w komponencie `ChartCrosshair`.”*
+> _„Problem z interakcją wykresu: Na Androidzie nie można było poprawnie wybrać pojedynczej świeczki, aby odczytać jej wartości pod wykresem, ponieważ gest przesunięcia kolidował z nawigacją i przewijaniem. Dodatkowo generowane linie pomocnicze (crosshair) miały stałe wymiary niedopasowane do wersji Web.  
+> Rozwiązanie: Wprowadzono dynamiczne wyliczanie szerokości kontenera wykresu (`chartWidth`), dzięki czemu linie pomocnicze zawsze pokrywają pełną powierzchnię wykresu niezależnie od platformy i rozdzielczości. Problem z aktywacją gestu rozwiązano przez wymuszenie minimalnego czasu przytrzymania (320 ms) w komponencie `ChartCrosshair`.”_
 
 ### 2.5 ESLint
 
@@ -110,32 +111,32 @@ W przypadku tej aplikacji narzędzie Trivy włączone zostało do pipeline CI/CD
 Ustawienia narzędzia Trivy definiują jego wysoką czułość na wykrywanie wszelkich luk, nie tylko tych określoncyh w CVE priorytetem HIGH, ale również tych najmniejszych, których niebezpieczeństwo istnienia jest nieduże dla aplikacji i przechowywanych przez nią danych. Obecnie narzędzie infromuje programistę o występowaniu podatności, jednak nie blokuje to możliwości procesowania pull requesta oraz merga na główny branch aplikacji `master`. Dodatkowo skaner został skonfigurowany tak, że generuje pełny SBOM z wszystkich wykorzystanych w projekcie zależności i bibliotek ([konfiguracja w CI](.github/workflows/ci.yml#L88-L96)).
 
 <details>
-<summary>Fragment wygenerowanego SBOM (CycloneDX – bezpośrednie zależności produkcyjne aplikacji, łącznie 244 komponenty)</summary>
+<summary>Fragment wygenerowanego SBOM (CycloneDX - bezpośrednie zależności produkcyjne aplikacji, łącznie 244 komponenty)</summary>
 
-| Pakiet | Wersja | Licencja | PURL |
-| --- | --- | --- | --- |
-| `@expo/vector-icons` | `15.1.1` | MIT | `pkg:npm/%40expo/vector-icons@15.1.1` |
-| `@react-navigation/native` | `7.5.0` | MIT | `pkg:npm/%40react-navigation/native@7.5.0` |
-| `@react-navigation/native-stack` | `7.20.0` | MIT | `pkg:npm/%40react-navigation/native-stack@7.20.0` |
-| `eslint` | `9.39.5` | MIT | `pkg:npm/eslint@9.39.5` |
-| `eslint-config-expo` | `58.0.4` | MIT | `pkg:npm/eslint-config-expo@58.0.4` |
-| `expo-blur` | `58.0.6` | MIT | `pkg:npm/expo-blur@58.0.6` |
-| `expo-crypto` | `58.0.9` | MIT | `pkg:npm/expo-crypto@58.0.9` |
-| `expo-device` | `58.0.5` | MIT | `pkg:npm/expo-device@58.0.5` |
-| `expo-document-picker` | `58.0.5` | MIT | `pkg:npm/expo-document-picker@58.0.5` |
-| `expo-haptics` | `58.0.8` | MIT | `pkg:npm/expo-haptics@58.0.8` |
-| `expo-image` | `58.0.19` | MIT | `pkg:npm/expo-image@58.0.19` |
-| `expo-image-picker` | `58.0.10` | MIT | `pkg:npm/expo-image-picker@58.0.10` |
-| `expo-intent-launcher` | `58.0.3` | MIT | `pkg:npm/expo-intent-launcher@58.0.3` |
-| `expo-local-authentication` | `58.0.3` | MIT | `pkg:npm/expo-local-authentication@58.0.3` |
-| `expo-network` | `58.0.6` | MIT | `pkg:npm/expo-network@58.0.6` |
-| `expo-secure-store` | `58.0.4` | MIT | `pkg:npm/expo-secure-store@58.0.4` |
-| `expo-splash-screen` | `58.0.15` | MIT | `pkg:npm/expo-splash-screen@58.0.15` |
-| `expo-sqlite` | `58.0.19` | MIT | `pkg:npm/expo-sqlite@58.0.19` |
-| `expo-system-ui` | `58.0.7` | MIT | `pkg:npm/expo-system-ui@58.0.7` |
-| `expo-web-browser` | `58.1.0` | MIT | `pkg:npm/expo-web-browser@58.1.0` |
-| `react-native-svg` | `15.16.0` | MIT | `pkg:npm/react-native-svg@15.16.0` |
-| `react-native-wagmi-charts` | `3.0.1` | N/A | `pkg:npm/react-native-wagmi-charts@3.0.1` |
+| Pakiet                           | Wersja    | Licencja | PURL                                              |
+| -------------------------------- | --------- | -------- | ------------------------------------------------- |
+| `@expo/vector-icons`             | `15.1.1`  | MIT      | `pkg:npm/%40expo/vector-icons@15.1.1`             |
+| `@react-navigation/native`       | `7.5.0`   | MIT      | `pkg:npm/%40react-navigation/native@7.5.0`        |
+| `@react-navigation/native-stack` | `7.20.0`  | MIT      | `pkg:npm/%40react-navigation/native-stack@7.20.0` |
+| `eslint`                         | `9.39.5`  | MIT      | `pkg:npm/eslint@9.39.5`                           |
+| `eslint-config-expo`             | `58.0.4`  | MIT      | `pkg:npm/eslint-config-expo@58.0.4`               |
+| `expo-blur`                      | `58.0.6`  | MIT      | `pkg:npm/expo-blur@58.0.6`                        |
+| `expo-crypto`                    | `58.0.9`  | MIT      | `pkg:npm/expo-crypto@58.0.9`                      |
+| `expo-device`                    | `58.0.5`  | MIT      | `pkg:npm/expo-device@58.0.5`                      |
+| `expo-document-picker`           | `58.0.5`  | MIT      | `pkg:npm/expo-document-picker@58.0.5`             |
+| `expo-haptics`                   | `58.0.8`  | MIT      | `pkg:npm/expo-haptics@58.0.8`                     |
+| `expo-image`                     | `58.0.19` | MIT      | `pkg:npm/expo-image@58.0.19`                      |
+| `expo-image-picker`              | `58.0.10` | MIT      | `pkg:npm/expo-image-picker@58.0.10`               |
+| `expo-intent-launcher`           | `58.0.3`  | MIT      | `pkg:npm/expo-intent-launcher@58.0.3`             |
+| `expo-local-authentication`      | `58.0.3`  | MIT      | `pkg:npm/expo-local-authentication@58.0.3`        |
+| `expo-network`                   | `58.0.6`  | MIT      | `pkg:npm/expo-network@58.0.6`                     |
+| `expo-secure-store`              | `58.0.4`  | MIT      | `pkg:npm/expo-secure-store@58.0.4`                |
+| `expo-splash-screen`             | `58.0.15` | MIT      | `pkg:npm/expo-splash-screen@58.0.15`              |
+| `expo-sqlite`                    | `58.0.19` | MIT      | `pkg:npm/expo-sqlite@58.0.19`                     |
+| `expo-system-ui`                 | `58.0.7`  | MIT      | `pkg:npm/expo-system-ui@58.0.7`                   |
+| `expo-web-browser`               | `58.1.0`  | MIT      | `pkg:npm/expo-web-browser@58.1.0`                 |
+| `react-native-svg`               | `15.16.0` | MIT      | `pkg:npm/react-native-svg@15.16.0`                |
+| `react-native-wagmi-charts`      | `3.0.1`   | N/A      | `pkg:npm/react-native-wagmi-charts@3.0.1`         |
 
 </details>
 

@@ -1,4 +1,4 @@
-# InvestSimulator – Studium przypadków i cykl życia aplikacji
+# InvestSimulator - Studium przypadków i cykl życia aplikacji
 
 > [← Powrót do README](../README.md#6-napotkane-problemy---studium-przypadku) · [Architektura](architektura.md) · [Baza danych](dokumentacja_bazy_danych.md) · [API Yahoo Finance](dokumentacja_api_yahoo_finance.md) · [Dynamiczna analiza](dynamiczna_analiza_oprogramowania.md)
 
@@ -49,21 +49,21 @@ Zaimplementowano pierwszy interaktywny wykres świeczkowy w aplikacji mobilnej z
 Aplikacja przeszła całkowitą przebudowę wizualną:
 
 - wprowadzono dolną nawigację w stylu pływającej wyspy (na urządzeniach mobilnych) oraz panel boczny dla szerokich ekranów (Web),
-- zaprojektowano nowy ekran Portfolio 
+- zaprojektowano nowy ekran Portfolio
 - wprowadzono obsługę trybu jasnego i ciemnego (`src/theme.tsx`),
 - przygotowano szczegółowe widoki spółek (np. PKO Bank Polski) z wyborem zakresu czasowego, interwałów oraz panelem wartości `O / H / L / C`.
 
 <table align="center">
   <tr>
     <td align="center" valign="top">
-      <img src="./images/Nowy%20wyglad%201.jpg" alt="Nowy wygląd – jasny motyw" height="440" />
+      <img src="./images/Nowy%20wyglad%201.jpg" alt="Nowy wygląd - jasny motyw" height="440" />
       <br />
-      <sub>Ekran główny – motyw jasny</sub>
+      <sub>Ekran główny - motyw jasny</sub>
     </td>
     <td align="center" valign="top">
-      <img src="./images/Nowy%20wyglad%202.jpg" alt="Nowy wygląd – ciemny motyw" height="440" />
+      <img src="./images/Nowy%20wyglad%202.jpg" alt="Nowy wygląd - ciemny motyw" height="440" />
       <br />
-      <sub>Ekran główny – motyw ciemny</sub>
+      <sub>Ekran główny - motyw ciemny</sub>
     </td>
     <td align="center" valign="top">
       <img src="./images/Nowy%20wyglad%203.jpg" alt="Wykres świecowy PKO Bank Polski" height="440" />
@@ -294,11 +294,9 @@ Dodano sekcję Artykułów edukacyjnych (21 materiałów tematycznych przechowyw
   <sub>Moduł artykułów edukacyjnych oraz wiadomości rynkowych</sub>
 </p>
 
-
 ### 15. Dokumentacja
 
 - Ze względu na rosnącą objętość kodu wdrożono automatyczne generowanie dokumentacji z komentarzy za pomocą narzędzia TypeDoc.
-
 
 ### 16. Obsługa zleceń i poczekalnia
 
