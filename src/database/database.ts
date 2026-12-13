@@ -2039,11 +2039,17 @@ export async function getTransactions(
   );
 }
 
-/**
- * Szacuje podatek od sprzedaży, używając tych samych obliczeń FIFO co
- * `createTransaction`, ale bez zmieniania pozycji, salda ani historii.
- */
-export async function estimateSaleTax(input: {
+/** Wynik szacowanej sprzedaży w walucie portfela. */
+export interface SaleSettlementEstimate {
+  /** Wpływ przed odjęciem podatku. */
+  walletCredit: number;
+  /** Kwota, która zostanie dopisana do portfela po podatku. */
+  accountCredit: number;
+  /** Podatek od sprzedaży. */
+  tax: number;
+}
+
+export interface SaleEstimateInput {
   id_wallet: number;
   symbol: string;
   quantity: number;
@@ -2052,7 +2058,83 @@ export async function estimateSaleTax(input: {
   exchange?: string;
   currency?: string;
   fxRate?: number;
-}): Promise<number> {
+}
+
+type SalePosition = Position & { category_kind: string | null };
+
+function calculateSaleSettlement(
+  positions: SalePosition[],
+  quantity: number,
+  totalValue: number,
+  fxRate: number,
+  createdAt: number,
+): SaleSettlementEstimate & {
+  realizedProfit: number;
+  financingCost: number;
+  allocations: { id: number; quantity: number }[];
+} {
+  const sellUnitValue = totalValue / quantity;
+  let quantityToSell = quantity;
+  let realizedProfit = 0;
+  let financingCost = 0;
+  let walletCredit = 0;
+  const allocations: { id: number; quantity: number }[] = [];
+
+  for (const position of positions) {
+    if (quantityToSell <= 0) break;
+
+    const soldFromPosition = Math.min(
+      position.remaining_quantity,
+      quantityToSell,
+    );
+    const positionLeverage =
+      position.leverage > 0 ? position.leverage : 1;
+    const positionBuyPrice =
+      position.buy_price_wallet && position.buy_price_wallet > 0
+        ? position.buy_price_wallet
+        : position.buy_price * fxRate;
+    const notional = positionBuyPrice * soldFromPosition;
+    const margin = notional / positionLeverage;
+    const borrowed = Math.max(0, notional - margin);
+    const lotFinancing = calculateFinancingCost(
+      borrowed,
+      getFinancingRate(
+        position.category_kind as PortfolioPillarKey | null,
+      ),
+      position.opened_at,
+      createdAt,
+    );
+    const profit =
+      (sellUnitValue - positionBuyPrice) * soldFromPosition -
+      lotFinancing;
+
+    financingCost += lotFinancing;
+    realizedProfit += profit;
+    walletCredit += Math.max(0, margin + profit);
+    allocations.push({ id: position.id, quantity: soldFromPosition });
+    quantityToSell -= soldFromPosition;
+  }
+
+  const tax = roundMoney(calculateCapitalGainsTax(realizedProfit));
+  const accountCredit = Math.max(0, roundMoney(walletCredit) - tax);
+
+  return {
+    walletCredit,
+    accountCredit,
+    tax,
+    realizedProfit,
+    financingCost,
+    allocations,
+  };
+}
+
+/**
+ * Szacuje wpływ i podatek tą samą metodą FIFO co `createTransaction`,
+ * bez zmieniania pozycji, salda ani historii.
+ */
+export async function estimateSaleSettlement(
+  input: SaleEstimateInput,
+): Promise<SaleSettlementEstimate> {
   validateWalletId(input.id_wallet);
   const symbol = normalizeAndValidateSymbol(input.symbol);
   const quantity = validateNumberReal(input.quantity);
@@ -2085,9 +2167,7 @@ export async function estimateSaleTax(input: {
     input.symbol,
     input.exchange,
   );
-  const positions = await database.getAllAsync<
-    Position & { category_kind: string | null }
-  >(
+  const positions = await database.getAllAsync<SalePosition>(
     `SELECT p.*, c.kind AS category_kind
      FROM positions p
      INNER JOIN category_assets c
@@ -2109,45 +2189,24 @@ export async function estimateSaleTax(input: {
     throw new Error("Niewystarczająca ilość aktywa do sprzedaży");
   }
 
-  const sellUnitValue = totalValue / quantity;
-  let quantityToSell = quantity;
-  let realizedProfit = 0;
+  const settlement = calculateSaleSettlement(
+    positions,
+    quantity,
+    totalValue,
+    fxRate,
+    createdAt,
+  );
+  return {
+    walletCredit: settlement.walletCredit,
+    accountCredit: settlement.accountCredit,
+    tax: settlement.tax,
+  };
+}
 
-  for (const position of positions) {
-    if (quantityToSell <= 0) {
-      break;
-    }
-
-    const soldFromPosition = Math.min(
-      position.remaining_quantity,
-      quantityToSell,
-    );
-    const positionLeverage =
-      position.leverage > 0 ? position.leverage : 1;
-    const positionBuyPrice =
-      position.buy_price_wallet && position.buy_price_wallet > 0
-        ? position.buy_price_wallet
-        : position.buy_price * fxRate;
-    const notional = positionBuyPrice * soldFromPosition;
-    const margin = notional / positionLeverage;
-    const borrowed = Math.max(0, notional - margin);
-    const lotFinancing = calculateFinancingCost(
-      borrowed,
-      getFinancingRate(
-        position.category_kind as PortfolioPillarKey | null,
-      ),
-      position.opened_at,
-      createdAt,
-    );
-    const profit =
-      (sellUnitValue - positionBuyPrice) * soldFromPosition -
-      lotFinancing;
-
-    realizedProfit += profit;
-    quantityToSell -= soldFromPosition;
-  }
-
-  return roundMoney(calculateCapitalGainsTax(realizedProfit));
+export async function estimateSaleTax(
+  input: SaleEstimateInput,
+): Promise<number> {
+  return (await estimateSaleSettlement(input)).tax;
 }
 
 /**
@@ -2305,9 +2364,7 @@ export async function createTransaction(
         input.id_wallet,
       );
     } else {
-      const positions = await database.getAllAsync<
-        Position & { category_kind: string | null }
-      >(
+      const positions = await database.getAllAsync<SalePosition>(
         `SELECT p.*, c.kind AS category_kind
          FROM positions p
          INNER JOIN category_assets c
@@ -2329,59 +2386,28 @@ export async function createTransaction(
         throw new Error("Niewystarczająca ilość aktywa do sprzedaży");
       }
 
-      const sellUnitValue = totalValue / quantity;
-      let quantityToSell = quantity;
-      let creditedValue = 0;
-      let realizedProfit = 0;
+      const settlement = calculateSaleSettlement(
+        positions,
+        quantity,
+        totalValue,
+        fxRate,
+        createdAt,
+      );
+      financingCost = settlement.financingCost;
+      tax = settlement.tax;
+      walletTotal = settlement.accountCredit;
 
-      for (const position of positions) {
-        if (quantityToSell <= 0) {
-          break;
-        }
-
-        const soldFromPosition = Math.min(
-          position.remaining_quantity,
-          quantityToSell,
-        );
-        const positionLeverage =
-          position.leverage > 0 ? position.leverage : 1;
-        const positionBuyPrice =
-          position.buy_price_wallet && position.buy_price_wallet > 0
-            ? position.buy_price_wallet
-            : position.buy_price * fxRate;
-        const notional = positionBuyPrice * soldFromPosition;
-        const margin = notional / positionLeverage;
-        const borrowed = Math.max(0, notional - margin);
-        const lotFinancing = calculateFinancingCost(
-          borrowed,
-          getFinancingRate(
-            position.category_kind as PortfolioPillarKey | null,
-          ),
-          position.opened_at,
-          createdAt,
-        );
-        financingCost += lotFinancing;
-
-        const profit =
-          (sellUnitValue - positionBuyPrice) * soldFromPosition -
-          lotFinancing;
-        realizedProfit += profit;
-        creditedValue += Math.max(0, margin + profit);
-
+      for (const allocation of settlement.allocations) {
         await database.runAsync(
           `UPDATE positions
            SET remaining_quantity = remaining_quantity - ?
            WHERE id = ?`,
-          soldFromPosition,
-          position.id,
+          allocation.quantity,
+          allocation.id,
         );
-
-        quantityToSell -= soldFromPosition;
       }
 
-      tax = roundMoney(calculateCapitalGainsTax(realizedProfit));
-      console.log(`Sprzedaż ${quantity} ${symbol} z portfela ${input.id_wallet}: zysk ${realizedProfit.toFixed(2)}, podatek ${tax.toFixed(2)}`);
-      walletTotal = Math.max(0, roundMoney(creditedValue) - tax);
+      console.log(`Sprzedaż ${quantity} ${symbol} z portfela ${input.id_wallet}: zysk ${settlement.realizedProfit.toFixed(2)}, podatek ${tax.toFixed(2)}`);
 
       await database.runAsync(
         `UPDATE wallet
