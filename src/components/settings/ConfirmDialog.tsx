@@ -7,8 +7,16 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { BlurView } from "expo-blur";
 import { Modal, Pressable, StyleSheet, Text, View } from "react-native";
+import { hapticLight, hapticWarning } from "../../haptics";
 import { NotificationHost } from "../../notifications";
 import { useTheme } from "../../theme";
+import { useWebDialog } from "../web/WebDialog";
+import {
+  useWebDialogBackdropColor,
+  useWebDialogCardColors,
+  useWebSecondaryButtonColors,
+  webDialogStyles,
+} from "../web/webDialogStyles";
 
 /**
  * Właściwości {@link ConfirmDialog}.
@@ -53,17 +61,35 @@ export function ConfirmDialog({
   const { colors, mode, accent } = useTheme();
   const isDark = mode === "dark";
   const tone = destructive ? colors.negative : accent;
+  const isWeb = useWebDialog();
+  const webCard = useWebDialogCardColors();
+  const webBackdrop = useWebDialogBackdropColor();
+  const webSecondary = useWebSecondaryButtonColors();
 
   return (
     <Modal visible transparent animationType="fade" onRequestClose={onClose}>
       <NotificationHost />
-      <View style={styles.backdrop}>
-        <BlurView
-          intensity={isDark ? 50 : 35}
-          tint={isDark ? "dark" : "light"}
-          style={StyleSheet.absoluteFill}
+      <View
+        style={[
+          styles.backdrop,
+          isWeb && [webDialogStyles.backdrop, webBackdrop],
+        ]}
+      >
+        {!isWeb && (
+          <BlurView
+            intensity={isDark ? 50 : 35}
+            tint={isDark ? "dark" : "light"}
+            style={StyleSheet.absoluteFill}
+          />
+        )}
+        <Pressable
+          style={[
+            StyleSheet.absoluteFill,
+            isWeb && webDialogStyles.backdropPress,
+          ]}
+          tabIndex={isWeb ? -1 : undefined}
+          onPress={onClose}
         />
-        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
 
         <View
           style={[
@@ -76,6 +102,7 @@ export function ConfirmDialog({
                 ? "rgba(255, 255, 255, 0.12)"
                 : "rgba(0, 0, 0, 0.08)",
             },
+            isWeb && [webDialogStyles.card, webCard],
           ]}
         >
           <View
@@ -86,17 +113,32 @@ export function ConfirmDialog({
                   ? colors.negativeGlass
                   : colors.accentGlass,
               },
+              isWeb && webDialogStyles.hidden,
             ]}
           >
             <Ionicons name={icon} size={30} color={tone} />
           </View>
 
-          <Text style={[styles.title, { color: colors.text }]}>{title}</Text>
-          <Text style={[styles.message, { color: colors.textMuted }]}>
+          <Text
+            style={[
+              styles.title,
+              { color: colors.text },
+              isWeb && webDialogStyles.title,
+            ]}
+          >
+            {title}
+          </Text>
+          <Text
+            style={[
+              styles.message,
+              { color: colors.textMuted },
+              isWeb && webDialogStyles.text,
+            ]}
+          >
             {message}
           </Text>
 
-          <View style={styles.actions}>
+          <View style={[styles.actions, isWeb && webDialogStyles.actions]}>
             <Pressable
               onPress={onClose}
               style={({ pressed }) => [
@@ -107,24 +149,46 @@ export function ConfirmDialog({
                     : "rgba(0,0,0,0.05)",
                   opacity: pressed ? 0.7 : 1,
                 },
+                isWeb && [webDialogStyles.button, webSecondary],
               ]}
             >
-              <Text style={[styles.cancelText, { color: colors.text }]}>
+              <Text
+                style={[
+                  styles.cancelText,
+                  { color: colors.text },
+                  isWeb && webDialogStyles.buttonText,
+                ]}
+              >
                 {cancelLabel}
               </Text>
             </Pressable>
 
             <Pressable
-              onPress={onConfirm}
+              onPress={() => {
+                if (destructive) {
+                  hapticWarning();
+                } else {
+                  hapticLight();
+                }
+                onConfirm();
+              }}
               style={({ pressed }) => [
                 styles.confirm,
                 {
                   backgroundColor: destructive ? colors.negative : accent,
                   opacity: pressed ? 0.8 : 1,
                 },
+                isWeb && webDialogStyles.button,
               ]}
             >
-              <Text style={styles.confirmText}>{confirmLabel}</Text>
+              <Text
+                style={[
+                  styles.confirmText,
+                  isWeb && webDialogStyles.buttonText,
+                ]}
+              >
+                {confirmLabel}
+              </Text>
             </Pressable>
           </View>
         </View>

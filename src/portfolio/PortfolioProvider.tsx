@@ -1,3 +1,14 @@
+/**
+ * Kontekst portfeli zalogowanego konta. Wczytuje portfele z bazy, łączy
+ * pozycje z notowaniami w {@link Portfolio} i odświeża dane: przy zmianie
+ * notowań, co 2 minuty i po powrocie aplikacji na pierwszy plan. Przy
+ * pierwszym wczytaniu konta realizuje zlecenia oczekujące, po każdym
+ * wczytaniu zapisuje dzienne snapshoty portfeli, a co najmniej co minutę
+ * sprawdza pozycje z dźwignią i likwiduje te, których cena dotknęła ceny
+ * likwidacji (na podstawie historii świec).
+ *
+ * @module src/portfolio/PortfolioProvider
+ */
 import {
   createContext,
   useCallback,
@@ -18,6 +29,7 @@ import {
 import { getBondAccruedUnitValue, getTreasuryBond } from "../bonds";
 import { convertCurrency, currencySymbol } from "../currency";
 import {
+  createDailySnapshots,
   createTransaction,
   getCategories,
   getPositions,
@@ -51,23 +63,40 @@ import type {
   TransactionHistoryItem,
 } from "./types";
 
+/** Wartość kontekstu zwracana przez {@link usePortfolios}. */
 type PortfolioContextValue = {
+  /** Wszystkie portfele konta. */
   portfolios: Portfolio[];
+  /** Wybrany portfel (domyślnie pierwszy). */
   activePortfolio: Portfolio | null;
+  /** Identyfikator wybranego portfela. */
   activeWalletId: number | null;
+  /** Zmienia wybrany portfel. */
   setActiveWalletId: (walletId: number) => void;
+  /** Czy trwa wczytywanie pierwszoplanowe. */
   loading: boolean;
+  /** Wczytuje portfele ponownie i zwraca nowy stan. */
   reload: () => Promise<Portfolio[]>;
 };
 
 const PortfolioContext = createContext<PortfolioContextValue | null>(null);
 
+/** Klucz notowania w mapie: `symbol_giełda`. */
 const quoteKey = (symbol: string, exchange?: string | null) =>
   `${symbol}_${exchange || ""}`;
 
+/** Data `YYYY-MM-DD` (UTC) z czasu w ms. */
 const dateOnly = (timestamp: number) =>
   new Date(timestamp).toISOString().slice(0, 10);
 
+/**
+ * Historia transakcji jednego typu dla symbolu, od najstarszej.
+ *
+ * @param transactions Transakcje portfela.
+ * @param symbol Symbol instrumentu.
+ * @param type Kupno albo sprzedaż.
+ * @returns Wpisy historii.
+ */
 function buildHistory(
   transactions: Transaction[],
   symbol: string,
@@ -90,6 +119,19 @@ function buildHistory(
     }));
 }
 
+/**
+ * Buduje kategorię portfela: grupuje otwarte loty po symbolu, liczy średnią
+ * cenę, dźwignię, depozyt, koszt finansowania, cenę likwidacji i zysk, a
+ * potem sumy kategorii w walucie portfela.
+ *
+ * @param category Wiersz kategorii.
+ * @param positions Wszystkie pozycje portfela.
+ * @param transactions Wszystkie transakcje portfela.
+ * @param quotes Notowania według {@link quoteKey}.
+ * @param walletCurrency Waluta portfela.
+ * @param rates Kursy walut.
+ * @returns Kategoria z pozycjami.
+ */
 function buildCategory(
   category: AssetCategory,
   positions: Position[],
@@ -145,8 +187,19 @@ function buildCategory(
       const lotLeverage = lot.leverage > 0 ? lot.leverage : 1;
       return sum + (lot.remaining_quantity * lot.buy_price) / lotLeverage;
     }, 0);
-    const leverage = marginCost > 0 ? totalCost / marginCost : 1;
+    const effectiveLeverage = marginCost > 0 ? totalCost / marginCost : 1;
     const hasLiveQuote = Boolean(quote && quote.price > 0);
+    const firstLot = lots.reduce(
+      (earliest, lot) => Math.min(earliest, lot.opened_at),
+      lots[0].opened_at,
+    );
+    const firstLeveragedLot = lots.reduce((earliest, lot) => {
+      const lotLeverage = lot.leverage > 0 ? lot.leverage : 1;
+      return lotLeverage > 1 ? Math.min(earliest, lot.opened_at) : earliest;
+    }, Number.POSITIVE_INFINITY);
+    const liquidationCheckStart = Number.isFinite(firstLeveragedLot)
+      ? firstLeveragedLot
+      : firstLot;
     const financingCost = lots.reduce((sum, lot) => {
       const lotLeverage = lot.leverage > 0 ? lot.leverage : 1;
       const notional = lot.remaining_quantity * lot.buy_price;
@@ -190,7 +243,7 @@ function buildCategory(
       category: kind,
       currency: instrumentCurrency,
       ownedQuantity: quantity,
-      leverage,
+      leverage: effectiveLeverage,
       marginValue: marginCost,
       financingCost,
       liquidationPrice,
@@ -200,6 +253,9 @@ function buildCategory(
       totalValue,
       profitCurrency,
       profitPercent,
+      firstPurchasedDate: dateOnly(firstLot),
+      firstPurchasedAt: firstLot,
+      liquidationCheckStart,
       returns: {
         oneMonth: 0,
         threeMonths: 0,
@@ -262,6 +318,12 @@ function buildCategory(
   };
 }
 
+/**
+ * Dostawca kontekstu portfeli; musi być wewnątrz `ThemeProvider`
+ * (konto, kursy walut, stan logowania).
+ *
+ * @param props Elementy potomne.
+ */
 export function PortfolioProvider({ children }: PropsWithChildren) {
   const { activeAccount, rates, loggedIn } = useTheme();
   const [portfolios, setPortfolios] = useState<Portfolio[]>([]);
@@ -424,6 +486,25 @@ export function PortfolioProvider({ children }: PropsWithChildren) {
             pendingOrders,
           };
         });
+
+        if (requestId.current === currentRequest) {
+          try {
+            await createDailySnapshots(
+              userId,
+              next.map((portfolio) => ({
+                wallet_id: portfolio.walletId,
+                cash_balance: portfolio.cashBalance,
+                assets_value: portfolio.assetsValue,
+                profit: portfolio.profitCurrency,
+              })),
+            );
+          } catch (error) {
+            console.error(
+              "Nie udało się zapisać dziennych snapshotów portfeli:",
+              error,
+            );
+          }
+        }
 
         if (requestId.current === currentRequest) {
           setPortfolios(next);
@@ -659,6 +740,12 @@ export function PortfolioProvider({ children }: PropsWithChildren) {
   );
 }
 
+/**
+ * Dostęp do portfeli i ich odświeżania.
+ *
+ * @returns Wartość kontekstu portfeli.
+ * @throws Error Poza {@link PortfolioProvider}.
+ */
 export function usePortfolios(): PortfolioContextValue {
   const context = useContext(PortfolioContext);
   if (!context) {

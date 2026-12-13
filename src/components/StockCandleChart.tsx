@@ -19,6 +19,7 @@ import { CandleData, getStockCandles } from "../api/marketService";
 import { useDisplayCurrency } from "../displayCurrency";
 import { useTheme } from "../theme";
 import { useContainerWidth } from "../useContainerWidth";
+import { hapticSelection } from "../haptics";
 import {
   ChartCrosshair,
   renderCandleLine,
@@ -343,6 +344,8 @@ export function StockCandleChart({
                     },
                   ]}
                   tooltipTextProps={{
+                    // Cena zamknięcia świecy wskazanej kursorem (nie poziom palca/myszy).
+                    type: "close",
                     precision: 2,
                     style: {
                       color: colors.text,
@@ -432,6 +435,8 @@ export function StockCandleChart({
 /**
  * Przycisk wyboru zakresu lub interwału wykresu.
  *
+ * Naciśnięcie wywołuje delikatną wibrację wyboru.
+ *
  * @param props Właściwości przycisku.
  * @param props.label Etykieta.
  * @param props.active Czy opcja jest wybrana.
@@ -455,7 +460,10 @@ function ChartButton({
   return (
     <Pressable
       disabled={disabled}
-      onPress={onPress}
+      onPress={() => {
+        hapticSelection();
+        onPress();
+      }}
       accessibilityRole="button"
       accessibilityState={{ selected: active, disabled }}
       hitSlop={6}

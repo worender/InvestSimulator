@@ -24,25 +24,22 @@ import { roundMoney } from "../currency";
 import type { PortfolioPillarKey } from "../portfolio/types";
 import { applyTradePricing } from "../pricing";
 import { MAX_CUSTOM_ACCENTS, normalizeHexColor } from "../settings/color";
-import {
-  calculateFinancingCost,
-  getFinancingRate,
-} from "../trading/financing";
+import { calculateFinancingCost, getFinancingRate } from "../trading/financing";
 import { calculateCapitalGainsTax } from "../trading/tax";
 import {
   normalizeAndValidateSymbol,
   validateAvatarUrl,
+  validateBoolean,
   validateCurrencyCode,
   validateDate,
   validateIconWallet,
-  validateNumberReal,
   validateId,
+  validateNumberPositiveInteger,
+  validateNumberReal,
   validateUserId,
   validateUserName,
   validateWalletId,
   validateWalletName,
-  validateBoolean,
-  validateNumberPositiveInteger,
 } from "./checkSecurityParam";
 import { acquireDbLock } from "./dbLock";
 import {
@@ -62,6 +59,7 @@ let databasePromise: Promise<SQLite.SQLiteDatabase> | null = null;
  */
 let initializationPromise: Promise<void> | null = null;
 
+/** Maksymalna liczba portfeli jednego konta. */
 export const MAX_WALLETS_PER_ACCOUNT = 5;
 
 /**
@@ -93,6 +91,7 @@ export async function getDatabase() {
  */
 export type TransactionType = "BUY" | "SELL";
 
+/** Rodzaj aktywów, do którego należy kategoria (akcje, obligacje, CFD, krypto, ETF). */
 export type AssetCategoryKind = "stocks" | "bonds" | "cfd" | "crypto" | "etf";
 
 /**
@@ -261,17 +260,19 @@ export interface Position {
 }
 
 /**
- * Dzienna migawka wartości portfela do wykresów historii (tabela `portfolio_snapshots`).
+ * Dzienna migawka portfela do wykresów historii (tabela `portfolio_snapshots`).
  */
 export interface PortfolioSnapshot {
   /** Portfel. */
   wallet_id: number;
   /** Numer dnia od 1970-01-01 (UTC); w bazie zapisany jako liczba całkowita. */
-  snapshot_date: string;
+  snapshot_date: number;
   /** Wolna gotówka w danym dniu. */
   cash_balance: number;
   /** Rynkowa wartość wszystkich aktywów w danym dniu. */
   assets_value: number;
+  /** Zysk/strata z aktualnie posiadanych aktywów; null dla starych snapshotów. */
+  profit: number | null;
 }
 
 /**
@@ -336,6 +337,8 @@ export interface CreateSnapshotInput {
   cash_balance: number;
   /** Wartość aktywów (≥ 0). */
   assets_value: number;
+  /** Łączny zysk/strata portfela. */
+  profit: number;
 }
 
 /**
@@ -434,6 +437,8 @@ export interface DailySnapshotValue {
   cash_balance: number;
   /** Wartość aktywów. */
   assets_value: number;
+  /** Łączny zysk/strata portfela. */
+  profit: number;
 }
 
 /**
@@ -525,6 +530,7 @@ export async function initializeDatabase(): Promise<void> {
           snapshot_date INTEGER NOT NULL,  -- numer dnia od 1970-01-01 (np. 2023-08-15 = 19600)
           cash_balance REAL NOT NULL,  -- Stan gotówki w danym dniu
           assets_value REAL NOT NULL,  -- Rynkowa wartość wszystkich aktywów w danym dniu
+          profit REAL,  -- Łączny zysk/strata; null dla snapshotów sprzed migracji
           FOREIGN KEY (wallet_id) REFERENCES wallet (id),
           UNIQUE(wallet_id, snapshot_date) -- Zapobiega dublom z tego samego dnia
         );
@@ -699,6 +705,14 @@ export async function initializeDatabase(): Promise<void> {
   return initializationPromise;
 }
 
+/**
+ * Dodaje kolumnę do tabeli, jeśli jeszcze jej nie ma (migracja starszych baz).
+ *
+ * @param database - Otwarte połączenie z bazą.
+ * @param table - Nazwa tabeli.
+ * @param column - Nazwa dodawanej kolumny.
+ * @param definition - Typ i ograniczenia SQL, np. `"REAL NOT NULL DEFAULT 0"`.
+ */
 async function ensureColumn(
   database: SQLite.SQLiteDatabase,
   table: string,
@@ -714,7 +728,14 @@ async function ensureColumn(
   );
 }
 
+/**
+ * Uzupełnia brakujące kolumny w bazach utworzonych przez starsze wersje aplikacji.
+ * Operacja jest idempotentna — można ją wykonywać przy każdym starcie.
+ *
+ * @param database - Otwarte połączenie z bazą.
+ */
 async function migrateDatabase(database: SQLite.SQLiteDatabase): Promise<void> {
+  await ensureColumn(database, "portfolio_snapshots", "profit", "REAL");
   await ensureColumn(database, "category_assets", "kind", "TEXT");
   await ensureColumn(database, "positions", "name", "TEXT");
   await ensureColumn(database, "positions", "exchange", "TEXT");
@@ -760,6 +781,12 @@ async function migrateDatabase(database: SQLite.SQLiteDatabase): Promise<void> {
   await ensureColumn(database, "orders", "position_id", "INTEGER");
 }
 
+/**
+ * Tworzy „Główny portfel” (10 000 PLN), jeśli konto nie ma jeszcze żadnego portfela.
+ *
+ * @param database - Otwarte połączenie z bazą.
+ * @param userId - Identyfikator konta.
+ */
 async function ensureDefaultWallet(
   database: SQLite.SQLiteDatabase,
   userId: number,
@@ -781,6 +808,12 @@ async function ensureDefaultWallet(
   );
 }
 
+/**
+ * Zakłada unikalny indeks nazw portfeli w obrębie konta. Błąd (np. gdy stara
+ * baza ma już duplikaty) jest pomijany, żeby nie blokować startu aplikacji.
+ *
+ * @param database - Otwarte połączenie z bazą.
+ */
 async function ensureWalletNameUniqueIndex(
   database: SQLite.SQLiteDatabase,
 ): Promise<void> {
@@ -1027,6 +1060,49 @@ export async function getUserProfiles(): Promise<UserProfile[]> {
   );
 }
 
+/** Komunikat błędu, gdy nazwa konta jest już zajęta (pokazywany pod polem nazwy). */
+export const USERNAME_TAKEN_MESSAGE = "Konto o tej nazwie już istnieje";
+
+/**
+ * Sprawdza, czy nazwa konta jest już zajęta (bez rozróżniania wielkości liter
+ * dla znaków ASCII — `COLLATE NOCASE` w SQLite nie składa liter spoza ASCII).
+ *
+ * @param username Sprawdzana nazwa.
+ * @param excludeUserId Konto pomijane w sprawdzeniu, np. przy zmianie nazwy własnego profilu.
+ * @returns `true`, gdy inne konto ma już tę nazwę.
+ */
+export async function isUsernameTaken(
+  username: string,
+  excludeUserId?: number,
+): Promise<boolean> {
+  const validated = validateUserName(username);
+  if (excludeUserId !== undefined) validateUserId(excludeUserId);
+  const database = await getReadyDatabase();
+
+  const row = await database.getFirstAsync<{ id: number }>(
+    `SELECT id FROM users
+     WHERE username = ? COLLATE NOCASE AND id != ?
+     LIMIT 1`,
+    validated,
+    excludeUserId ?? 0,
+  );
+
+  return row !== null;
+}
+
+/**
+ * Rozpoznaje błąd SQLite naruszenia unikalności nazwy konta.
+ *
+ * @param error Złapany błąd.
+ * @returns `true` dla błędu `UNIQUE constraint failed: users.username`.
+ */
+function isUniqueUsernameError(error: unknown): boolean {
+  return (
+    error instanceof Error &&
+    /UNIQUE constraint failed: users\.username/i.test(error.message)
+  );
+}
+
 /**
  * Tworzy nowe konto wraz z portfelem „Główny portfel” (10 000 PLN), domyślnymi
  * ustawieniami i ustawieniami powiadomień — wszystko w jednej transakcji.
@@ -1041,48 +1117,55 @@ export async function createUserProfile(input: {
   username: string;
   avatar_uri?: string | null;
 }): Promise<UserProfile> {
-  if (!input.username) throw new Error("Nazwa konta jest wymagana");
-
-  const username = validateUserName(input.username);
+  const username = validateUserName(input.username ?? "");
   const avatar_uri = input.avatar_uri
     ? validateAvatarUrl(input.avatar_uri)
     : null;
   const database = await getReadyDatabase();
-  console.log("Tworzenie profilu użytkownika:", username, avatar_uri);
+
+  if (await isUsernameTaken(username)) {
+    throw new Error(USERNAME_TAKEN_MESSAGE);
+  }
 
   let userId: number = 0;
 
-  await database.withTransactionAsync(async () => {
-    const result = await database.runAsync(
-      `INSERT INTO users (username, avatar_uri, created_at)
-       VALUES (?, ?, ?)`,
-      username,
-      avatar_uri ?? null,
-      Date.now(),
-    );
+  try {
+    await database.withTransactionAsync(async () => {
+      const result = await database.runAsync(
+        `INSERT INTO users (username, avatar_uri, created_at)
+         VALUES (?, ?, ?)`,
+        username,
+        avatar_uri ?? null,
+        Date.now(),
+      );
 
-    userId = result.lastInsertRowId;
+      userId = result.lastInsertRowId;
 
-    await ensureDefaultWallet(database, userId);
+      await ensureDefaultWallet(database, userId);
 
-    await database.runAsync(
-      `INSERT INTO settings
-       (user_id, dark_mode, color_mode, multi_currency, font_size,
-        biometric_enabled, currency)
-       VALUES (?, 1, 'default', 0, 'medium', 0, 'PLN')`,
-      userId,
-    );
+      await database.runAsync(
+        `INSERT INTO settings
+         (user_id, dark_mode, color_mode, multi_currency, font_size,
+          biometric_enabled, currency)
+         VALUES (?, 1, 'default', 0, 'medium', 0, 'PLN')`,
+        userId,
+      );
 
-    await database.runAsync(
-      `INSERT INTO notification_settings
-       (user_id, notifications_enabled,
-        portfolio, market, news, transactions, reminders)
-       VALUES (?, 1, 1, 1, 1, 1, 1)`,
-      userId,
-    );
+      await database.runAsync(
+        `INSERT INTO notification_settings
+         (user_id, notifications_enabled,
+          portfolio, market, news, transactions, reminders)
+         VALUES (?, 1, 1, 1, 1, 1, 1)`,
+        userId,
+      );
 
-    // return userId;
-  });
+      // return userId;
+    });
+  } catch (error) {
+    // Zabezpieczenie na wypadek wyścigu między sprawdzeniem a INSERT-em.
+    if (isUniqueUsernameError(error)) throw new Error(USERNAME_TAKEN_MESSAGE);
+    throw error;
+  }
 
   const profile = await getUserProfile(userId);
 
@@ -1118,24 +1201,39 @@ export async function updateUserProfile(
     changes.username !== undefined
       ? validateUserName(changes.username)
       : current.username;
+  // undefined = bez zmian, null = usunięcie zdjęcia, tekst = nowe zdjęcie.
   const validatedAvatarUrl =
-    changes.avatar_uri !== undefined && changes.avatar_uri !== null
-      ? validateAvatarUrl(changes.avatar_uri)
-      : current.avatar_uri;
+    changes.avatar_uri === undefined
+      ? current.avatar_uri
+      : changes.avatar_uri === null
+        ? null
+        : validateAvatarUrl(changes.avatar_uri);
 
   const next = {
     username: validatedUserName,
     avatarUri: validatedAvatarUrl,
   };
 
-  await database.runAsync(
-    `UPDATE users
-     SET username = ?, avatar_uri = ?
-     WHERE id = ?`,
-    next.username,
-    next.avatarUri,
-    userId,
-  );
+  if (
+    changes.username !== undefined &&
+    (await isUsernameTaken(validatedUserName, userId))
+  ) {
+    throw new Error(USERNAME_TAKEN_MESSAGE);
+  }
+
+  try {
+    await database.runAsync(
+      `UPDATE users
+       SET username = ?, avatar_uri = ?
+       WHERE id = ?`,
+      next.username,
+      next.avatarUri,
+      userId,
+    );
+  } catch (error) {
+    if (isUniqueUsernameError(error)) throw new Error(USERNAME_TAKEN_MESSAGE);
+    throw error;
+  }
 
   const profile = await getUserProfile(userId);
 
@@ -1144,6 +1242,77 @@ export async function updateUserProfile(
   }
 
   return profile;
+}
+
+/** Komunikat błędu przy próbie usunięcia jedynego konta. */
+export const LAST_ACCOUNT_MESSAGE = "Nie można usunąć jedynego konta";
+
+/**
+ * Usuwa konto razem ze wszystkimi jego danymi w jednej transakcji.
+ *
+ * Klucze obce nie mają `ON DELETE CASCADE`, więc tabele zależne są czyszczone
+ * ręcznie — od najgłębszych (pozycje) do samego wiersza w `users`.
+ * Ostatniego konta nie można usunąć — aplikacja zawsze potrzebuje aktywnego profilu.
+ *
+ * @param userId Identyfikator usuwanego konta.
+ * @throws Gdy konto nie istnieje albo jest jedynym kontem ({@link LAST_ACCOUNT_MESSAGE}).
+ */
+export async function deleteUserProfile(userId: number): Promise<void> {
+  validateUserId(userId);
+  const database = await getReadyDatabase();
+
+  await database.withTransactionAsync(async () => {
+    const user = await database.getFirstAsync<{ id: number }>(
+      `SELECT id FROM users WHERE id = ?`,
+      userId,
+    );
+    if (!user) throw new Error("Nie znaleziono konta");
+
+    const count = await database.getFirstAsync<{ total: number }>(
+      `SELECT COUNT(*) AS total FROM users`,
+    );
+    if ((count?.total ?? 0) <= 1) throw new Error(LAST_ACCOUNT_MESSAGE);
+
+    const userWallets = `SELECT id FROM wallet WHERE id_user = ?`;
+
+    await database.runAsync(
+      `DELETE FROM positions
+       WHERE category_id IN (
+         SELECT id FROM category_assets WHERE wallet_id IN (${userWallets})
+       )`,
+      userId,
+    );
+    await database.runAsync(
+      `DELETE FROM category_assets WHERE wallet_id IN (${userWallets})`,
+      userId,
+    );
+    await database.runAsync(
+      `DELETE FROM orders WHERE id_wallet IN (${userWallets})`,
+      userId,
+    );
+    await database.runAsync(
+      `DELETE FROM transactions WHERE id_wallet IN (${userWallets})`,
+      userId,
+    );
+    await database.runAsync(
+      `DELETE FROM portfolio_snapshots WHERE wallet_id IN (${userWallets})`,
+      userId,
+    );
+    await database.runAsync(`DELETE FROM wallet WHERE id_user = ?`, userId);
+
+    for (const table of [
+      "favorite_assets",
+      "notification_settings",
+      "settings",
+      "custom_accent_colors",
+      "saved_article",
+    ]) {
+      // Nazwy tabel pochodzą ze stałej listy powyżej, nie od użytkownika.
+      await database.runAsync(`DELETE FROM ${table} WHERE user_id = ?`, userId);
+    }
+
+    await database.runAsync(`DELETE FROM users WHERE id = ?`, userId);
+  });
 }
 
 /**
@@ -1557,6 +1726,14 @@ export async function updateWallet(
   });
 }
 
+/**
+ * Wpłaca środki do portfela konta.
+ *
+ * @param walletId - Identyfikator portfela.
+ * @param userId - Identyfikator właściciela portfela.
+ * @param amount - Kwota w walucie portfela (większa od zera).
+ * @throws Gdy kwota jest niepoprawna albo portfel nie należy do konta.
+ */
 export async function depositToWallet(
   walletId: number,
   userId: number,
@@ -1567,6 +1744,14 @@ export async function depositToWallet(
   await changeWalletBalance(walletId, userId, value);
 }
 
+/**
+ * Wypłaca środki z portfela konta.
+ *
+ * @param walletId - Identyfikator portfela.
+ * @param userId - Identyfikator właściciela portfela.
+ * @param amount - Kwota w walucie portfela (większa od zera).
+ * @throws Gdy kwota jest niepoprawna, brakuje środków albo portfel nie należy do konta.
+ */
 export async function withdrawFromWallet(
   walletId: number,
   userId: number,
@@ -1577,6 +1762,16 @@ export async function withdrawFromWallet(
   await changeWalletBalance(walletId, userId, -value);
 }
 
+/**
+ * Przelewa środki między dwoma portfelami tego samego konta (w jednej transakcji SQL).
+ *
+ * @param userId - Identyfikator właściciela obu portfeli.
+ * @param fromWalletId - Portfel źródłowy.
+ * @param toWalletId - Portfel docelowy (inny niż źródłowy).
+ * @param amount - Kwota pobierana z portfela źródłowego (w jego walucie).
+ * @param targetAmount - Kwota dopisywana do portfela docelowego (po przewalutowaniu).
+ * @throws Gdy portfele są te same, nie istnieją lub brakuje środków.
+ */
 export async function transferBetweenWallets(
   userId: number,
   fromWalletId: number,
@@ -1637,6 +1832,13 @@ export async function transferBetweenWallets(
   });
 }
 
+/**
+ * Zmienia saldo portfela o podaną wartość w transakcji SQL; nie pozwala zejść poniżej zera.
+ *
+ * @param walletId - Identyfikator portfela.
+ * @param userId - Identyfikator właściciela portfela.
+ * @param delta - Zmiana salda (dodatnia — wpłata, ujemna — wypłata).
+ */
 async function changeWalletBalance(
   walletId: number,
   userId: number,
@@ -1997,9 +2199,7 @@ export async function createPosition(
   }
 
   const leverage =
-    data.leverage !== undefined
-      ? validateNumberReal(data.leverage)
-      : 1;
+    data.leverage !== undefined ? validateNumberReal(data.leverage) : 1;
 
   if (leverage < 1 || leverage > 100) {
     throw new Error("Nieprawidłowa dźwignia finansowa");
@@ -2199,17 +2399,18 @@ export async function creditStockDividend(input: {
   return payment;
 }
 
-/**
- * Szacuje podatek od sprzedaży bez zmieniania pozycji, salda ani historii.
- *
- * @param input Dane sprzedaży; opcjonalne `positionId` ogranicza estymację
- * do wskazanej partii zamiast rozliczania FIFO. Pozycje z dźwignią wymagają
- * wskazania partii.
- * @returns Kwota podatku w walucie portfela.
- * @throws Gdy portfel nie istnieje, dane są niepoprawne lub ilość przekracza
- * ilość dostępną w wybranej pozycji.
- */
-export async function estimateSaleTax(input: {
+/** Wynik szacowanej sprzedaży w walucie portfela. */
+export interface SaleSettlementEstimate {
+  /** Wpływ przed odjęciem podatku. */
+  walletCredit: number;
+  /** Kwota, która zostanie dopisana do portfela po podatku. */
+  accountCredit: number;
+  /** Podatek od sprzedaży. */
+  tax: number;
+}
+
+/** Dane potrzebne do oszacowania sprzedaży. */
+export interface SaleEstimateInput {
   id_wallet: number;
   symbol: string;
   quantity: number;
@@ -2219,7 +2420,78 @@ export async function estimateSaleTax(input: {
   exchange?: string;
   currency?: string;
   fxRate?: number;
-}): Promise<number> {
+}
+
+type SalePosition = Position & { category_kind: string | null };
+
+function calculateSaleSettlement(
+  positions: SalePosition[],
+  quantity: number,
+  totalValue: number,
+  fxRate: number,
+  createdAt: number,
+): SaleSettlementEstimate & {
+  realizedProfit: number;
+  financingCost: number;
+  allocations: { id: number; quantity: number }[];
+} {
+  const sellUnitValue = totalValue / quantity;
+  let quantityToSell = quantity;
+  let realizedProfit = 0;
+  let financingCost = 0;
+  let walletCredit = 0;
+  const allocations: { id: number; quantity: number }[] = [];
+
+  for (const position of positions) {
+    if (quantityToSell <= 0) break;
+
+    const soldFromPosition = Math.min(
+      position.remaining_quantity,
+      quantityToSell,
+    );
+    const positionLeverage = position.leverage > 0 ? position.leverage : 1;
+    const positionBuyPrice =
+      position.buy_price_wallet && position.buy_price_wallet > 0
+        ? position.buy_price_wallet
+        : position.buy_price * fxRate;
+    const notional = positionBuyPrice * soldFromPosition;
+    const margin = notional / positionLeverage;
+    const borrowed = Math.max(0, notional - margin);
+    const lotFinancing = calculateFinancingCost(
+      borrowed,
+      getFinancingRate(position.category_kind as PortfolioPillarKey | null),
+      position.opened_at,
+      createdAt,
+    );
+    const profit =
+      (sellUnitValue - positionBuyPrice) * soldFromPosition - lotFinancing;
+
+    financingCost += lotFinancing;
+    realizedProfit += profit;
+    walletCredit += Math.max(0, margin + profit);
+    allocations.push({ id: position.id, quantity: soldFromPosition });
+    quantityToSell -= soldFromPosition;
+  }
+
+  const tax = roundMoney(calculateCapitalGainsTax(realizedProfit));
+  const accountCredit = Math.max(0, roundMoney(walletCredit) - tax);
+
+  return {
+    walletCredit,
+    accountCredit,
+    tax,
+    realizedProfit,
+    financingCost,
+    allocations,
+  };
+}
+
+/**
+ * Szacuje wpływ i podatek tą samą metodą co `createTransaction`,
+ */
+export async function estimateSaleSettlement(
+  input: SaleEstimateInput,
+): Promise<SaleSettlementEstimate> {
   validateWalletId(input.id_wallet);
   const symbol = normalizeAndValidateSymbol(input.symbol);
   const quantity = validateNumberReal(input.quantity);
@@ -2256,9 +2528,7 @@ export async function estimateSaleTax(input: {
     input.symbol,
     input.exchange,
   );
-  const matchingPositions = await database.getAllAsync<
-    Position & { category_kind: string | null }
-  >(
+  const matchingPositions = await database.getAllAsync<SalePosition>(
     `SELECT p.*, c.kind AS category_kind
      FROM positions p
      INNER JOIN category_assets c
@@ -2290,45 +2560,18 @@ export async function estimateSaleTax(input: {
     throw new Error("Niewystarczająca ilość aktywa do sprzedaży");
   }
 
-  const sellUnitValue = totalValue / quantity;
-  let quantityToSell = quantity;
-  let realizedProfit = 0;
-
-  for (const position of positions) {
-    if (quantityToSell <= 0) {
-      break;
-    }
-
-    const soldFromPosition = Math.min(
-      position.remaining_quantity,
-      quantityToSell,
-    );
-    const positionLeverage =
-      position.leverage > 0 ? position.leverage : 1;
-    const positionBuyPrice =
-      position.buy_price_wallet && position.buy_price_wallet > 0
-        ? position.buy_price_wallet
-        : position.buy_price * fxRate;
-    const notional = positionBuyPrice * soldFromPosition;
-    const margin = notional / positionLeverage;
-    const borrowed = Math.max(0, notional - margin);
-    const lotFinancing = calculateFinancingCost(
-      borrowed,
-      getFinancingRate(
-        position.category_kind as PortfolioPillarKey | null,
-      ),
-      position.opened_at,
-      createdAt,
-    );
-    const profit =
-      (sellUnitValue - positionBuyPrice) * soldFromPosition -
-      lotFinancing;
-
-    realizedProfit += profit;
-    quantityToSell -= soldFromPosition;
-  }
-
-  return roundMoney(calculateCapitalGainsTax(realizedProfit));
+  const settlement = calculateSaleSettlement(
+    positions,
+    quantity,
+    totalValue,
+    fxRate,
+    createdAt,
+  );
+  return {
+    walletCredit: settlement.walletCredit,
+    accountCredit: settlement.accountCredit,
+    tax: settlement.tax,
+  };
 }
 
 /**
@@ -2448,10 +2691,7 @@ export async function createTransaction(
           "Dla transakcji kupna wymagany jest identyfikator kategorii",
         );
       }
-      categoryId = validateId(
-        input.category_id,
-        "identyfikator kategorii",
-      );
+      categoryId = validateId(input.category_id, "identyfikator kategorii");
 
       const category = await database.getFirstAsync<AssetCategory>(
         `SELECT id, name, wallet_id
@@ -2492,9 +2732,7 @@ export async function createTransaction(
         input.id_wallet,
       );
     } else {
-      const matchingPositions = await database.getAllAsync<
-        Position & { category_kind: string | null }
-      >(
+      const matchingPositions = await database.getAllAsync<SalePosition>(
         `SELECT p.*, c.kind AS category_kind
          FROM positions p
          INNER JOIN category_assets c
@@ -2526,59 +2764,30 @@ export async function createTransaction(
         throw new Error("Niewystarczająca ilość aktywa do sprzedaży");
       }
 
-      const sellUnitValue = totalValue / quantity;
-      let quantityToSell = quantity;
-      let creditedValue = 0;
-      let realizedProfit = 0;
+      const settlement = calculateSaleSettlement(
+        positions,
+        quantity,
+        totalValue,
+        fxRate,
+        createdAt,
+      );
+      financingCost = settlement.financingCost;
+      tax = settlement.tax;
+      walletTotal = settlement.accountCredit;
 
-      for (const position of positions) {
-        if (quantityToSell <= 0) {
-          break;
-        }
-
-        const soldFromPosition = Math.min(
-          position.remaining_quantity,
-          quantityToSell,
-        );
-        const positionLeverage =
-          position.leverage > 0 ? position.leverage : 1;
-        const positionBuyPrice =
-          position.buy_price_wallet && position.buy_price_wallet > 0
-            ? position.buy_price_wallet
-            : position.buy_price * fxRate;
-        const notional = positionBuyPrice * soldFromPosition;
-        const margin = notional / positionLeverage;
-        const borrowed = Math.max(0, notional - margin);
-        const lotFinancing = calculateFinancingCost(
-          borrowed,
-          getFinancingRate(
-            position.category_kind as PortfolioPillarKey | null,
-          ),
-          position.opened_at,
-          createdAt,
-        );
-        financingCost += lotFinancing;
-
-        const profit =
-          (sellUnitValue - positionBuyPrice) * soldFromPosition -
-          lotFinancing;
-        realizedProfit += profit;
-        creditedValue += Math.max(0, margin + profit);
-
+      for (const allocation of settlement.allocations) {
         await database.runAsync(
           `UPDATE positions
            SET remaining_quantity = remaining_quantity - ?
            WHERE id = ?`,
-          soldFromPosition,
-          position.id,
+          allocation.quantity,
+          allocation.id,
         );
-
-        quantityToSell -= soldFromPosition;
       }
 
-      tax = roundMoney(calculateCapitalGainsTax(realizedProfit));
-      console.log(`Sprzedaż ${quantity} ${symbol} z portfela ${input.id_wallet}: zysk ${realizedProfit.toFixed(2)}, podatek ${tax.toFixed(2)}`);
-      walletTotal = Math.max(0, roundMoney(creditedValue) - tax);
+      console.log(
+        `Sprzedaż ${quantity} ${symbol} z portfela ${input.id_wallet}: zysk ${settlement.realizedProfit.toFixed(2)}, podatek ${tax.toFixed(2)}`,
+      );
 
       await database.runAsync(
         `UPDATE wallet
@@ -2660,6 +2869,7 @@ function getCurrentDayNumber(): number {
  * Zapisuje migawkę wartości portfela dla bieżącego dnia.
  *
  * Jeśli migawka z dzisiaj już istnieje, jest nadpisywana (jedna na portfel i dzień).
+ * Zapis jest pojedynczym atomowym UPSERT-em i nie otwiera własnej transakcji.
  *
  * @param input Wartości portfela.
  * @returns Zapisana migawka.
@@ -2672,6 +2882,7 @@ export async function createPortfolioSnapshot(
 
   const cashBalance = validateNumberReal(input.cash_balance);
   const assetsValue = validateNumberReal(input.assets_value);
+  const profit = validateNumberReal(input.profit);
 
   if (cashBalance < 0 || assetsValue < 0) {
     throw new Error("Wartości snapshotu nie mogą być ujemne");
@@ -2680,32 +2891,27 @@ export async function createPortfolioSnapshot(
   const snapshotDate = getCurrentDayNumber();
   const database = await getReadyDatabase();
 
-  await database.withTransactionAsync(async () => {
-    const wallet = await database.getFirstAsync<{ id: number }>(
-      `SELECT id
-       FROM wallet
-       WHERE id = ?`,
-      input.wallet_id,
-    );
+  const result = await database.runAsync(
+    `INSERT INTO portfolio_snapshots
+     (wallet_id, snapshot_date, cash_balance, assets_value, profit)
+     SELECT id, ?, ?, ?, ?
+     FROM wallet
+     WHERE id = ?
+     ON CONFLICT(wallet_id, snapshot_date)
+     DO UPDATE SET
+       cash_balance = excluded.cash_balance,
+       assets_value = excluded.assets_value,
+       profit = excluded.profit`,
+    snapshotDate,
+    cashBalance,
+    assetsValue,
+    profit,
+    input.wallet_id,
+  );
 
-    if (!wallet) {
-      throw new Error("Nie znaleziono portfela");
-    }
-
-    await database.runAsync(
-      `INSERT INTO portfolio_snapshots
-       (wallet_id, snapshot_date, cash_balance, assets_value)
-       VALUES (?, ?, ?, ?)
-       ON CONFLICT(wallet_id, snapshot_date)
-       DO UPDATE SET
-         cash_balance = excluded.cash_balance,
-         assets_value = excluded.assets_value`,
-      input.wallet_id,
-      snapshotDate,
-      cashBalance,
-      assetsValue,
-    );
-  });
+  if (result.changes === 0) {
+    throw new Error("Nie znaleziono portfela");
+  }
 
   const snapshot = await database.getFirstAsync<PortfolioSnapshot>(
     `SELECT *
@@ -2755,6 +2961,7 @@ export async function createDailySnapshots(
       wallet_id: wallet.id,
       cash_balance: value.cash_balance,
       assets_value: value.assets_value,
+      profit: value.profit,
     });
 
     snapshots.push(snapshot);
@@ -2771,7 +2978,7 @@ export async function createDailySnapshots(
  * @throws Gdy identyfikator jest niepoprawny.
  */
 export async function getFavoriteAssets(
-  userId: number
+  userId: number,
 ): Promise<FavoriteAsset[]> {
   validateUserId(userId);
 
@@ -2781,7 +2988,6 @@ export async function getFavoriteAssets(
     `SELECT * FROM favorite_assets WHERE user_id = ? ORDER BY id ASC`,
     userId,
   );
-  
 }
 
 /**
@@ -2794,7 +3000,7 @@ export async function getFavoriteAssets(
  */
 export async function getFavoriteAsset(
   userId: number,
-  symbol: string
+  symbol: string,
 ): Promise<FavoriteAsset | null> {
   validateUserId(userId);
   const normalizedSymbol = normalizeAndValidateSymbol(symbol);
@@ -2805,7 +3011,7 @@ export async function getFavoriteAsset(
     (await database.getFirstAsync<FavoriteAsset>(
       `SELECT * FROM favorite_assets WHERE user_id = ? AND symbol = ?`,
       userId,
-      normalizedSymbol
+      normalizedSymbol,
     )) ?? null
   );
 }
@@ -2825,7 +3031,7 @@ export async function getFavoriteAsset(
 export async function addFavoriteAsset(
   userId: number,
   symbol: string,
-  favorite?: number
+  favorite?: number,
 ): Promise<FavoriteAsset> {
   validateUserId(userId);
   const normalizedSymbol = normalizeAndValidateSymbol(symbol);
@@ -2841,12 +3047,12 @@ export async function addFavoriteAsset(
     userId,
     normalizedSymbol,
     counter,
-    favorite === undefined ? 0 : favorite
+    favorite === undefined ? 0 : favorite,
   );
 
   const favoriteAsset = await database.getFirstAsync<FavoriteAsset>(
     `SELECT * FROM favorite_assets WHERE id = ?`,
-    result.lastInsertRowId
+    result.lastInsertRowId,
   );
 
   if (!favoriteAsset) {
@@ -2865,7 +3071,7 @@ export async function addFavoriteAsset(
  */
 export async function removeFavoriteAsset(
   userId: number,
-  symbol: string
+  symbol: string,
 ): Promise<void> {
   validateUserId(userId);
   const normalizedSymbol = normalizeAndValidateSymbol(symbol);
@@ -2875,7 +3081,7 @@ export async function removeFavoriteAsset(
   await database.runAsync(
     `DELETE FROM favorite_assets WHERE user_id = ? AND symbol = ?`,
     userId,
-    normalizedSymbol
+    normalizedSymbol,
   );
 }
 
@@ -2892,15 +3098,13 @@ export async function updateFavoriteAsset(
 ): Promise<void> {
   validateUserId(userId);
   const normalizedSymbol = normalizeAndValidateSymbol(symbol);
-  
 
   const database = await getReadyDatabase();
 
   const existingAsset = await getFavoriteAssets(userId);
 
-
   const currentAsset = existingAsset.find(
-    (asset) => asset.symbol === normalizedSymbol
+    (asset) => asset.symbol === normalizedSymbol,
   );
 
   if (!currentAsset) {
@@ -2911,7 +3115,7 @@ export async function updateFavoriteAsset(
     `UPDATE favorite_assets SET favorite = ? WHERE user_id = ? AND symbol = ?`,
     currentAsset.favorite === 1 ? 0 : 1,
     userId,
-    normalizedSymbol
+    normalizedSymbol,
   );
 }
 
@@ -2928,7 +3132,7 @@ export async function updateFavoriteAsset(
  */
 export async function addCounterToFavoriteAsset(
   userId: number,
-  symbol: string
+  symbol: string,
 ): Promise<void> {
   validateUserId(userId);
   const normalizedSymbol = normalizeAndValidateSymbol(symbol);
@@ -2937,9 +3141,8 @@ export async function addCounterToFavoriteAsset(
 
   const existingAsset = await getFavoriteAssets(userId);
   const assetExists = existingAsset.some(
-    (asset) => asset.symbol === normalizedSymbol
+    (asset) => asset.symbol === normalizedSymbol,
   );
-
 
   if (!assetExists) {
     await addFavoriteAsset(userId, normalizedSymbol, 0);
@@ -2953,7 +3156,7 @@ export async function addCounterToFavoriteAsset(
   await database.runAsync(
     `UPDATE favorite_assets SET counter = counter + 1 WHERE user_id = ? AND symbol = ?`,
     userId,
-    normalizedSymbol
+    normalizedSymbol,
   );
 }
 
@@ -2995,7 +3198,7 @@ export async function getTopFavoriteAssets(
  */
 export async function getWatchlistAssets(
   userId: number,
-  limit = 10
+  limit = 10,
 ): Promise<FavoriteAsset[]> {
   validateUserId(userId);
   validateNumberPositiveInteger(limit);
@@ -3009,7 +3212,7 @@ export async function getWatchlistAssets(
      ORDER BY favorite DESC, counter DESC, id DESC
      LIMIT ?`,
     userId,
-    limit
+    limit,
   );
 }
 
@@ -3044,7 +3247,6 @@ export async function clearLocalDatabase(): Promise<void> {
     await database.runAsync("DELETE FROM settings");
     await database.runAsync("DELETE FROM custom_accent_colors");
     await database.runAsync("DELETE FROM users");
-    
   });
 }
 
@@ -3211,10 +3413,7 @@ export async function getApiCache<T>(
   const row = await database.getFirstAsync<{
     payload: string;
     fetched_at: number;
-  }>(
-    "SELECT payload, fetched_at FROM api_cache WHERE cache_key = ?",
-    cacheKey,
-  );
+  }>("SELECT payload, fetched_at FROM api_cache WHERE cache_key = ?", cacheKey);
 
   if (!row) return null;
 
@@ -3227,7 +3426,9 @@ export async function getApiCache<T>(
       "DELETE FROM api_cache WHERE cache_key = ?",
       cacheKey,
     );
-    throw new Error(`Nie można odczytać uszkodzonych danych cache: ${cacheKey}`);
+    throw new Error(
+      `Nie można odczytać uszkodzonych danych cache: ${cacheKey}`,
+    );
   }
 
   if (!isValid(data)) {
@@ -3243,7 +3444,6 @@ export async function getApiCache<T>(
     fetchedAt: row.fetched_at,
   };
 }
-
 
 /**
  * Typ wartości, które mogą być użyte w parametrach cache API.
@@ -3287,7 +3487,9 @@ export async function setApiCache<T>(
   isValid: ApiCacheValidator<T>,
 ): Promise<number> {
   if (!isValid(data)) {
-    throw new Error(`Dane API nie przeszły walidacji przed zapisem: ${cacheKey}`);
+    throw new Error(
+      `Dane API nie przeszły walidacji przed zapisem: ${cacheKey}`,
+    );
   }
 
   const payload = JSON.stringify(data);

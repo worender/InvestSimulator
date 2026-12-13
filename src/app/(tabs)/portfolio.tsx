@@ -20,32 +20,37 @@ import {
   type AddPortfolioInput,
 } from "../../components/AddPortfolioSheet";
 import { AssetCategoryCard } from "../../components/AssetCategoryCard";
+import { ConfirmDialog } from "../../components/settings/ConfirmDialog";
 import { InstrumentCard } from "../../components/InstrumentCard";
 import { PanelHeader, PANEL_HEADER_HEIGHT } from "../../components/PanelHeader";
 import { PendingOrdersSection } from "../../components/PendingOrdersSection";
 import { PortfolioCashSheet } from "../../components/PortfolioCashSheet";
 import { PortfolioCategoryModal } from "../../components/PortfolioCategoryModal";
 import { PortfolioTransactionHistorySheet } from "../../components/PortfolioTransactionHistorySheet";
+import { PortfolioMenu } from "../../components/PortfolioMenu";
 import {
   PORTFOLIO_PILLARS,
   PortfolioPillarSheet,
   type PortfolioPillarKey,
 } from "../../components/PortfolioPillarSheet";
 import { Section } from "../../components/Section";
-import { SinglePortfolioCard } from "../../components/SinglePortfolioCard";
+import { BalancePortfolioCard } from "../../components/BalancePortfolioCard";
 import {
   createCategory,
   createWallet,
+  deleteWallet,
   depositToWallet,
   MAX_WALLETS_PER_ACCOUNT,
   transferBetweenWallets,
+  updateWallet,
   withdrawFromWallet,
 } from "../../database/database";
 import { cancelOrder } from "../../database/orders";
+import { hapticWarning } from "../../haptics";
 import { resolveMarketCategory } from "../../instrumentCategories";
 import { NOTIFICATION_GROUPS, notify } from "../../notificationBus";
 import { usePortfolios } from "../../portfolio/PortfolioProvider";
-import type { PendingOrderItem } from "../../portfolio/types";
+import type { PendingOrderItem, Portfolio } from "../../portfolio/types";
 import { useTheme } from "../../theme";
 import { useLayoutMode } from "../../useLayoutMode";
 import { useResetOnPanelBlur } from "../../useResetOnPanelBlur";
@@ -54,13 +59,19 @@ import { useScrollAwareNavigation } from "../../useScrollAwareNavigation";
 /**
  * Ekran „Portfolio”.
  *
- * Pokazuje wybrany portfel (`SinglePortfolioCard`; przycisk w nagłówku przełącza kolejne portfele po kolei)
+ * Pokazuje wybrany portfel (`BalancePortfolioCard`; przycisk w nagłówku przełącza kolejne portfele po kolei)
  * i kafelki kategorii aktywów (`AssetCategoryCard`). Kafelek otwiera
  * `PortfolioCategoryModal` z pozycjami kategorii, a wybrana pozycja otwiera
- * `InstrumentCard`. Przycisk „+” w nagłówku pozwala
- * dodać portfel (do 5) albo wyszukać instrument i otworzyć go w zakładce handlu.
+ * `InstrumentCard`. Menu nagłówka udostępnia operacje gotówkowe oraz zarządzanie
+ * portfelami.
  *
  * Dane pochodzą z bazy SQLite przez `PortfolioProvider`.
+ *
+ * @remarks
+ * Ekran umożliwia przełączanie portfeli, tworzenie portfolio wraz z filarami,
+ * zmianę nazwy i usuwanie portfolio po potwierdzeniu. Udostępnia też operacje
+ * wpłaty, wypłaty i transferu oraz anulowanie zleceń oczekujących. Nie pozwala
+ * usunąć ostatniego portfolio konta.
  */
 export default function PortfolioScreen() {
   const { colors, activeAccount } = useTheme();
@@ -75,10 +86,19 @@ export default function PortfolioScreen() {
     reload,
   } = usePortfolios();
 
+  const [portfolioMenuOpen, setPortfolioMenuOpen] = useState(false);
   const [pillarSheetOpen, setPillarSheetOpen] = useState(false);
   const [addPortfolioSheetOpen, setAddPortfolioSheetOpen] = useState(false);
+  const [editingPortfolio, setEditingPortfolio] = useState<Portfolio | null>(
+    null,
+  );
+  const [updatingPortfolio, setUpdatingPortfolio] = useState(false);
+  const [portfolioToDelete, setPortfolioToDelete] = useState<Portfolio | null>(
+    null,
+  );
   const [creatingPortfolio, setCreatingPortfolio] = useState(false);
   const creatingPortfolioRef = useRef(false);
+  const updatingPortfolioRef = useRef(false);
   const [cashSheetOpen, setCashSheetOpen] = useState(false);
   const [transactionHistoryOpen, setTransactionHistoryOpen] = useState(false);
   const [cancellingOrderId, setCancellingOrderId] = useState<number | null>(
@@ -119,14 +139,20 @@ export default function PortfolioScreen() {
     ) ?? null;
 
   useResetOnPanelBlur(() => {
+    setPortfolioMenuOpen(false);
     setPillarSheetOpen(false);
     setAddPortfolioSheetOpen(false);
+    setEditingPortfolio(null);
+    setPortfolioToDelete(null);
     setCashSheetOpen(false);
     setTransactionHistoryOpen(false);
     setSelectedCategoryId(null);
     setSelectedAsset(null);
   });
 
+  /**
+   * Przełącza widok na kolejny portfel i obraca ikonę przełączania.
+   */
   const handleSwitchPortfolio = () => {
     if (!activePortfolio || portfolios.length < 2) return;
 
@@ -148,6 +174,9 @@ export default function PortfolioScreen() {
     });
   };
 
+  /**
+   * Otwiera formularz nowego portfolio albo informuje o osiągniętym limicie.
+   */
   const handleAddPortfolio = () => {
     if (isAddDisabled) {
       notify({
@@ -161,6 +190,11 @@ export default function PortfolioScreen() {
     setAddPortfolioSheetOpen(true);
   };
 
+  /**
+   * Tworzy portfolio z wybranymi filarami, przełącza na nie i zgłasza wynik.
+   *
+   * @param input Nazwa, waluta i filary wprowadzone w formularzu.
+   */
   const handleCreatePortfolio = async (input: AddPortfolioInput) => {
     if (creatingPortfolioRef.current) return;
     if (portfolios.length >= MAX_WALLETS_PER_ACCOUNT) {
@@ -218,6 +252,98 @@ export default function PortfolioScreen() {
     }
   };
 
+  /**
+   * Zapisuje nową nazwę aktualnie edytowanego portfolio.
+   *
+   * @param input Dane formularza edycji; zapisywana jest wyłącznie nazwa.
+   */
+  const handleUpdatePortfolio = async (input: AddPortfolioInput) => {
+    if (!editingPortfolio || updatingPortfolioRef.current) return;
+
+    updatingPortfolioRef.current = true;
+    setUpdatingPortfolio(true);
+    try {
+      await updateWallet(editingPortfolio.walletId, userId, {
+        name: input.name,
+      });
+      await reload();
+      setEditingPortfolio(null);
+      notify({
+        variant: "success",
+        title: "Zaktualizowano portfolio",
+        category: NOTIFICATION_GROUPS.portfolio,
+        message: `Nazwa portfolio została zmieniona na ${input.name}.`,
+      });
+    } catch (error) {
+      notify({
+        variant: "error",
+        title: "Nie udało się edytować portfolio",
+        category: NOTIFICATION_GROUPS.portfolio,
+        message:
+          error instanceof Error
+            ? error.message
+            : "Spróbuj ponownie za chwilę.",
+      });
+    } finally {
+      updatingPortfolioRef.current = false;
+      setUpdatingPortfolio(false);
+    }
+  };
+
+  /**
+   * Usuwa portfolio wraz z jego danymi i wybiera inny portfel, jeśli trzeba.
+   *
+   * @param portfolio Portfolio wskazane do usunięcia.
+   */
+  const handleDeletePortfolio = async (portfolio: Portfolio) => {
+    if (portfolios.length <= 1) {
+      notify({
+        variant: "error",
+        title: "Nie można usunąć portfolio",
+        category: NOTIFICATION_GROUPS.portfolio,
+        message: "Konto musi mieć co najmniej jedno portfolio.",
+      });
+      return;
+    }
+
+    const remainingPortfolios = portfolios.filter(
+      (item) => item.walletId !== portfolio.walletId,
+    );
+    const fallbackPortfolio = remainingPortfolios[0];
+
+    try {
+      await deleteWallet(portfolio.walletId, userId);
+      await reload();
+      if (
+        activePortfolio?.walletId === portfolio.walletId &&
+        fallbackPortfolio
+      ) {
+        setActiveWalletId(fallbackPortfolio.walletId);
+      }
+      notify({
+        variant: "success",
+        title: "Usunięto portfolio",
+        category: NOTIFICATION_GROUPS.portfolio,
+        message: `${portfolio.name} i jego dane zostały usunięte.`,
+      });
+    } catch (error) {
+      notify({
+        variant: "error",
+        title: "Nie udało się usunąć portfolio",
+        category: NOTIFICATION_GROUPS.portfolio,
+        message:
+          error instanceof Error
+            ? error.message
+            : "Spróbuj ponownie za chwilę.",
+      });
+    }
+  };
+
+  /**
+   * Dodaje wybrany filar do aktualnego portfolio.
+   *
+   * @param key Klucz dodawanego filaru.
+   */
   const handleAddPillar = async (key: PortfolioPillarKey) => {
     if (!activePortfolio) return;
 
@@ -250,11 +376,22 @@ export default function PortfolioScreen() {
     }
   };
 
+  /**
+   * Wykonuje wpłatę, wypłatę albo transfer dla aktualnego portfolio.
+   *
+   * @param input Szczegóły operacji gotówkowej.
+   * @returns `true` po wykonaniu operacji albo `false`, gdy się nie powiedzie.
+   */
   const handleCashOperation = async (input: {
+    /** Rodzaj operacji gotówkowej. */
     operation: "deposit" | "withdraw" | "transfer";
+    /** Kwota pobierana z portfolio źródłowego. */
     amount: number;
+    /** Waluta kwoty podanej w formularzu. */
     sourceCurrency: string;
+    /** Identyfikator portfolio odbiorcy transferu. */
     targetPortfolioId?: string;
+    /** Kwota przeliczona do waluty portfolio odbiorcy. */
     targetAmount?: number;
   }): Promise<boolean> => {
     if (!activePortfolio) return false;
@@ -308,8 +445,14 @@ export default function PortfolioScreen() {
     }
   };
 
+  /**
+   * Anuluje zlecenie oczekujące i odświeża dane portfolio.
+   *
+   * @param order Zlecenie wskazane do anulowania.
+   */
   const handleCancelOrder = async (order: PendingOrderItem) => {
     if (cancellingOrderId !== null) return;
+    hapticWarning();
     setCancellingOrderId(order.id);
     try {
       await cancelOrder(order.id);
@@ -349,35 +492,19 @@ export default function PortfolioScreen() {
           ) : undefined
         }
         right={
-          <View style={styles.headerButtons}>
-            <Pressable
-              onPress={() => setCashSheetOpen(true)}
-              accessibilityLabel="Wpłata lub wypłata środków"
-              hitSlop={10}
-              style={({ pressed }) => [{ opacity: pressed ? 0.7 : 1 }]}
-            >
-              <Ionicons
-                name="arrow-down-circle-outline"
-                size={22}
-                color={colors.accent}
-              />
-            </Pressable>
-            <Pressable
-              onPress={handleAddPortfolio}
-              accessibilityLabel="Dodaj nowe portfolio"
-              accessibilityState={{ disabled: isAddDisabled }}
-              hitSlop={10}
-              style={({ pressed }) => [
-                styles.addButton,
-                {
-                  backgroundColor: "transparent",
-                  opacity: isAddDisabled ? 0.45 : pressed ? 0.7 : 1,
-                },
-              ]}
-            >
-              <Ionicons name="add" size={24} color={colors.textMuted} />
-            </Pressable>
-          </View>
+          <Pressable
+            onPress={() => setPortfolioMenuOpen((open) => !open)}
+            accessibilityLabel="Akcje portfolio"
+            accessibilityState={{ expanded: portfolioMenuOpen }}
+            hitSlop={10}
+            style={({ pressed }) => [{ opacity: pressed ? 0.7 : 1 }]}
+          >
+            <Ionicons
+              name="ellipsis-horizontal"
+              size={24}
+              color={colors.accent}
+            />
+          </Pressable>
         }
       />
 
@@ -397,7 +524,7 @@ export default function PortfolioScreen() {
         >
           {activePortfolio ? (
             <>
-              <SinglePortfolioCard portfolio={activePortfolio} />
+              <BalancePortfolioCard portfolio={activePortfolio} />
 
               <PendingOrdersSection
                 orders={activePortfolio.pendingOrders}
@@ -527,11 +654,56 @@ export default function PortfolioScreen() {
         />
       )}
 
+      {portfolioMenuOpen && activePortfolio && (
+        <PortfolioMenu
+          portfolioName={activePortfolio.name}
+          canAddPortfolio={!isAddDisabled}
+          canDeletePortfolio={portfolios.length > 1}
+          onClose={() => setPortfolioMenuOpen(false)}
+          onCashOperation={() => setCashSheetOpen(true)}
+          onAddPortfolio={handleAddPortfolio}
+          onEditPortfolio={() => setEditingPortfolio(activePortfolio)}
+          onDeletePortfolio={() => setPortfolioToDelete(activePortfolio)}
+        />
+      )}
+
       {addPortfolioSheetOpen && (
         <AddPortfolioSheet
           onClose={() => setAddPortfolioSheetOpen(false)}
           onAdd={handleCreatePortfolio}
           submitting={creatingPortfolio}
+        />
+      )}
+
+      {editingPortfolio && (
+        <AddPortfolioSheet
+          mode="edit"
+          initialValues={{
+            name: editingPortfolio.name,
+            currency: editingPortfolio.currency,
+            pillars: editingPortfolio.categories.map(
+              (category) => category.kind,
+            ),
+          }}
+          onClose={() => setEditingPortfolio(null)}
+          onAdd={handleUpdatePortfolio}
+          submitting={updatingPortfolio}
+        />
+      )}
+
+      {portfolioToDelete && (
+        <ConfirmDialog
+          title="Usunąć portfolio?"
+          message={`Portfolio ${portfolioToDelete.name}, jego pozycje i historia zostaną trwale usunięte. Tej operacji nie można cofnąć.`}
+          confirmLabel="Usuń portfolio"
+          icon="trash-outline"
+          destructive
+          onConfirm={() => {
+            const portfolio = portfolioToDelete;
+            setPortfolioToDelete(null);
+            void handleDeletePortfolio(portfolio);
+          }}
+          onClose={() => setPortfolioToDelete(null)}
         />
       )}
 
@@ -612,19 +784,6 @@ const styles = StyleSheet.create({
     maxWidth: 1280,
     alignSelf: "center",
     paddingHorizontal: 32,
-  },
-  headerButtons: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-    marginRight: 4,
-  },
-  addButton: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    alignItems: "center",
-    justifyContent: "center",
   },
   addCard: {
     width: "48%",

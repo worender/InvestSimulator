@@ -1,7 +1,13 @@
+/**
+ * Karta podsumowania wybranego portfela na pulpicie.
+ *
+ * @module src/components/PortfolioOverviewCard
+ */
 import { StyleSheet, View } from "react-native";
 import { usePortfolios } from "../portfolio/PortfolioProvider";
-import { SinglePortfolioCard } from "./SinglePortfolioCard";
+import { BalancePortfolioCard } from "./BalancePortfolioCard";
 
+/** Karta salda wybranego portfela; nic nie renderuje, gdy brak portfela. */
 export function PortfolioOverviewCard() {
   const { activePortfolio } = usePortfolios();
 
@@ -9,7 +15,7 @@ export function PortfolioOverviewCard() {
 
   return (
     <View style={styles.wrapper}>
-      <SinglePortfolioCard portfolio={activePortfolio} />
+      <BalancePortfolioCard portfolio={activePortfolio} />
     </View>
   );
 }

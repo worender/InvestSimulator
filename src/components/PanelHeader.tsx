@@ -111,12 +111,12 @@ export function PanelHeader({
     setWidth(event.nativeEvent.layout.width);
   };
 
-  // Po wejściu w pole zaznaczamy całe zapamiętane zapytanie, gotowe do podmiany
   const handleFocus = () => {
+    const input = inputRef.current;
     const length = (search?.value ?? "").length;
-    if (length > 0) {
-      inputRef.current?.setSelection(0, length);
-    }
+    if (!input || length === 0) return;
+    if (typeof input.setSelection !== "function") return;
+    input.setSelection(0, length);
   };
 
   const runSearchAction = () => {

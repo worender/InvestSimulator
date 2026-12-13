@@ -12,7 +12,6 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useRef, useState, type ComponentRef } from "react";
 import {
   ActivityIndicator,
-  BackHandler,
   Platform,
   Pressable,
   ScrollView,
@@ -24,9 +23,11 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { PANEL_HEADER_HEIGHT, PanelHeader } from "../../components/PanelHeader";
 import { AccentColorPicker } from "../../components/settings/AccentColorPicker";
+import { CreateAccountSheet } from "../../components/account/CreateAccountSheet";
+import { DeleteAccountSheet } from "../../components/account/DeleteAccountSheet";
 import { AccountFormSheet } from "../../components/settings/AccountFormSheet";
 import { AccountSwitcher } from "../../components/settings/AccountSwitcher";
-import { useAvatarPicker } from "../../components/settings/AvatarSourceModal";
+import { useAvatarPicker } from "../../components/settings/useAvatarPicker";
 import {
   ChoiceSlider,
   type ChoiceOption,
@@ -142,9 +143,11 @@ export default function SettingsScreen() {
   const { isDesktop, isWeb } = useLayoutMode();
   const scrollRef = useRef<ScrollViewInstance>(null);
   const router = useRouter();
+  const { pick: pickAvatar, cropper: avatarCropper } = useAvatarPicker();
   const params = useLocalSearchParams<{
     section?: string;
     openAccounts?: string;
+    addAccount?: string;
   }>();
   const isDark = mode === "dark";
   const appName = Constants.expoConfig?.name ?? "InvestSimulator";
@@ -168,7 +171,7 @@ export default function SettingsScreen() {
     { mode: "add" } | { mode: "edit"; custom: CustomAccentColor } | null
   >(null);
   const [logoutOpen, setLogoutOpen] = useState(false);
-  const [leaveOpen, setLeaveOpen] = useState(false);
+  const [deleteAccountOpen, setDeleteAccountOpen] = useState(false);
   const [resetDatabaseOpen, setResetDatabaseOpen] = useState(false);
 
   // Po opuszczeniu zakładki listy w panelu wracają do stanu początkowego.
@@ -200,6 +203,18 @@ export default function SettingsScreen() {
 
     return () => clearTimeout(timeout);
   }, [params.openAccounts, router]);
+
+  // Wejście z menu konta („Dodaj konto”) otwiera od razu panel zakładania konta.
+  useEffect(() => {
+    if (params.addAccount !== "1") return;
+
+    const timeout = setTimeout(() => {
+      setAddAccountOpen(true);
+      router.setParams({ addAccount: undefined });
+    }, 0);
+
+    return () => clearTimeout(timeout);
+  }, [params.addAccount, router]);
 
   useEffect(() => {
     if (params.section !== "account" || accountSectionY <= 0) return;
@@ -241,19 +256,30 @@ export default function SettingsScreen() {
     }, 90);
   };
 
-  const { pick: changeAvatar, modal: avatarSourceModal } = useAvatarPicker(
-    async (avatarUri) => {
-      const success = await updateAccount({ avatar_uri: avatarUri });
-      if (!success) return;
-
+  const changeAvatar = async () => {
+    let avatarUri: string | null;
+    try {
+      avatarUri = await pickAvatar();
+    } catch {
       notify({
-        variant: "success",
-        title: "Zdjęcie profilowe zmienione",
+        variant: "error",
+        title: "Nie udało się wczytać zdjęcia",
         category: NOTIFICATION_GROUPS.account,
-        message: "Nowe zdjęcie jest już widoczne na Twoim koncie.",
+        message: "Spróbuj wybrać inny plik (PNG, JPG lub WebP).",
       });
-    },
-  );
+      return;
+    }
+    if (!avatarUri) return;
+
+    // Błąd zapisu zgłasza już updateAccount — nie pokazujemy wtedy sukcesu.
+    if (!(await updateAccount({ avatar_uri: avatarUri }))) return;
+    notify({
+      variant: "success",
+      title: "Zdjęcie profilowe zmienione",
+      category: NOTIFICATION_GROUPS.account,
+      message: "Nowe zdjęcie jest już widoczne na Twoim koncie.",
+    });
+  };
 
   const toggleBiometrics = async (enabled: boolean) => {
     if (Platform.OS === "web") return;
@@ -307,19 +333,6 @@ export default function SettingsScreen() {
       variant: "success",
       title: "Biometria włączona",
       message: "Możesz logować się do aplikacji odciskiem palca lub twarzą.",
-    });
-  };
-
-  const confirmLeave = () => {
-    setLeaveOpen(false);
-    if (Platform.OS === "android") {
-      BackHandler.exitApp();
-      return;
-    }
-    notify({
-      variant: "info",
-      title: "Do zobaczenia!",
-      message: `Możesz teraz zamknąć ${appName}.`,
     });
   };
 
@@ -785,19 +798,23 @@ export default function SettingsScreen() {
             </Pressable>
 
             <Pressable
-              onPress={() => setLeaveOpen(true)}
+              onPress={() => setDeleteAccountOpen(true)}
               accessibilityRole="button"
-              accessibilityLabel={`Opuść ${appName}`}
+              accessibilityLabel="Usuń konto"
               style={({ pressed }) => [
-                styles.leaveButton,
+                styles.deleteAccountButton,
                 {
                   backgroundColor: colors.negative,
                   opacity: pressed ? 0.8 : 1,
                 },
               ]}
             >
-              <Ionicons name="exit-outline" size={20} color="#ffffff" />
-              <Text style={styles.leaveText}>Opuść {appName}</Text>
+              <Ionicons
+                name="person-remove-outline"
+                size={20}
+                color="#ffffff"
+              />
+              <Text style={styles.deleteAccountText}>Usuń konto</Text>
             </Pressable>
 
             <Pressable
@@ -865,24 +882,44 @@ export default function SettingsScreen() {
         </ScrollView>
       </BlurTargetView>
 
-      {addAccountOpen ? (
-        <AccountFormSheet
-          title="Nowe konto"
-          subtitle="Dodaj konto"
-          submitLabel="Utwórz konto"
-          onClose={() => setAddAccountOpen(false)}
-          onSaved={async ({ name, avatarUri }) => {
+      {avatarCropper}
+
+      {deleteAccountOpen && activeAccount ? (
+        <DeleteAccountSheet
+          account={activeAccount}
+          isLastAccount={accounts.length <= 1}
+          onClose={() => setDeleteAccountOpen(false)}
+          onDeleted={(username) => {
             setFontSizeDraft(null);
             setCurrencyDraft(null);
-            const profile = await addAccount({ username: name, avatarUri });
+            notify({
+              variant: "success",
+              title: "Konto usunięte",
+              category: NOTIFICATION_GROUPS.account,
+              message: `Konto ${username} i jego dane zostały usunięte.`,
+            });
+          }}
+        />
+      ) : null}
 
-            if (!profile) return;
+      {addAccountOpen ? (
+        <CreateAccountSheet
+          onClose={() => setAddAccountOpen(false)}
+          onSubmit={async ({ name, avatarUri, password, biometric }) => {
+            const profile = await addAccount({
+              username: name,
+              avatarUri,
+              password,
+              biometric,
+            });
 
+            setFontSizeDraft(null);
+            setCurrencyDraft(null);
             notify({
               variant: "success",
               title: "Konto utworzone",
               category: NOTIFICATION_GROUPS.account,
-              message: `${name} jest teraz aktywnym kontem.`,
+              message: `${profile.username} jest teraz aktywnym kontem.`,
             });
           }}
         />
@@ -979,18 +1016,6 @@ export default function SettingsScreen() {
         />
       ) : null}
 
-      {leaveOpen ? (
-        <ConfirmDialog
-          title={`Opuścić ${appName}?`}
-          message="Niedokończone zmiany w ustawieniach są już zapisane. Do zobaczenia!"
-          confirmLabel="Opuść aplikację"
-          icon="exit-outline"
-          destructive
-          onConfirm={confirmLeave}
-          onClose={() => setLeaveOpen(false)}
-        />
-      ) : null}
-
       {resetDatabaseOpen ? (
         <ConfirmDialog
           title="Usunąć lokalną bazę danych?"
@@ -1003,7 +1028,6 @@ export default function SettingsScreen() {
         />
       ) : null}
 
-      {avatarSourceModal}
     </View>
   );
 }
@@ -1084,7 +1108,7 @@ const styles = StyleSheet.create({
   logoutText: {
     fontSize: 14,
   },
-  leaveButton: {
+  deleteAccountButton: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
@@ -1092,7 +1116,7 @@ const styles = StyleSheet.create({
     height: 50,
     borderRadius: 14,
   },
-  leaveText: {
+  deleteAccountText: {
     color: "#ffffff",
     fontSize: 14,
   },

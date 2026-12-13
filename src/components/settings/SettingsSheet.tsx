@@ -51,6 +51,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useLockScreenWhileActive } from "../../interactionLock";
 import { NotificationHost } from "../../notifications";
 import { useTheme } from "../../theme";
+import { toSentenceCase, useWebDialog, WebDialog } from "../web/WebDialog";
 
 /**
  * Właściwości {@link SettingsSheet}.
@@ -71,17 +72,60 @@ type SettingsSheetProps = PropsWithChildren<{
   contentHorizontalPadding?: number;
 }>;
 
+/** Wartość kontekstu klawiatury arkusza. */
 type SettingsSheetKeyboardContextValue = {
+  /** Przewija treść arkusza tak, by pole było widoczne nad klawiaturą. */
   scrollToInput: (input: TextInputInstance | null) => void;
 };
 
+/** Kontekst klawiatury arkusza; poza arkuszem `scrollToInput` nic nie robi. */
 const SettingsSheetKeyboardContext =
   createContext<SettingsSheetKeyboardContextValue>({
     scrollToInput: () => undefined,
   });
 
+/**
+ * Dostęp do przewijania arkusza do pola z fokusem.
+ *
+ * @returns Wartość kontekstu klawiatury.
+ */
 export function useSettingsSheetKeyboard() {
   return useContext(SettingsSheetKeyboardContext);
+}
+
+/**
+ * Okno formularza: na telefonie (i w wąskiej przeglądarce) arkusz wysuwany
+ * od dołu, na szerokim ekranie w przeglądarce — wyśrodkowane okno
+ * dialogowe ({@link WebDialog}).
+ *
+ * @param props Właściwości komponentu.
+ */
+export function SettingsSheet(props: SettingsSheetProps) {
+  const isWebDialog = useWebDialog();
+
+  if (isWebDialog) {
+    // Arkusze prawie na cały ekran (np. lista kategorii) dostają szersze okno.
+    // Wysokość zawsze dopasowuje się do treści (z limitem ekranu).
+    const isTall =
+      typeof props.height === "string" &&
+      props.height !== "auto" &&
+      parseFloat(props.height) >= 85;
+
+    return (
+      <WebDialog
+        title={props.title}
+        subtitle={props.subtitle && toSentenceCase(props.subtitle)}
+        onClose={props.onClose}
+        size={isTall ? "lg" : "md"}
+        contentPaddingX={props.contentHorizontalPadding}
+        contentPaddingBottom={props.contentBottomPadding}
+      >
+        {props.children}
+      </WebDialog>
+    );
+  }
+
+  return <MobileSettingsSheet {...props} />;
 }
 
 /**
@@ -93,7 +137,7 @@ export function useSettingsSheetKeyboard() {
  *
  * @param props Właściwości komponentu.
  */
-export function SettingsSheet({
+function MobileSettingsSheet({
   title,
   subtitle,
   onClose,
@@ -116,7 +160,8 @@ export function SettingsSheet({
   useLockScreenWhileActive(true);
 
   const scrollToInput = useCallback((input: TextInputInstance | null) => {
-    if (!input) return;
+    // Na webie nie ma klawiatury ekranowej, a `findNodeHandle` rzuca wyjątek.
+    if (!input || Platform.OS === "web") return;
     focusedInputRef.current = input;
 
     const scroll = () => {
@@ -171,10 +216,7 @@ export function SettingsSheet({
       ? Math.max(windowHeight - keyboardHeight - top, 0)
       : "100%"
     : height === "auto"
-      ? Math.min(
-          windowHeight - top,
-          82 + contentHeight + 12,
-        )
+      ? Math.min(windowHeight - top, 82 + contentHeight + 12)
       : height;
 
   useEffect(() => {
@@ -339,8 +381,7 @@ export function SettingsSheet({
             style={[
               styles.modalRoot,
               {
-                paddingTop:
-                  isKeyboardOpen && Platform.OS !== "ios" ? top : 0,
+                paddingTop: isKeyboardOpen && Platform.OS !== "ios" ? top : 0,
               },
             ]}
           >
@@ -366,7 +407,10 @@ export function SettingsSheet({
               ]}
             >
               <View
-                style={[styles.header, { borderBottomColor: colors.borderGlass }]}
+                style={[
+                  styles.header,
+                  { borderBottomColor: colors.borderGlass },
+                ]}
               >
                 <GestureDetector gesture={dragGesture}>
                   <View

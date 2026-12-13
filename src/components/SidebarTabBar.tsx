@@ -6,11 +6,10 @@
 
 import Ionicons from '@expo/vector-icons/Ionicons';
 import type { BottomTabBarProps } from 'expo-router/js-tabs';
-import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { getWallets, type Wallet } from '../database/database';
 import { useDisplayCurrency } from '../displayCurrency';
+import { usePortfolios } from '../portfolio/PortfolioProvider';
 import { useTheme } from '../theme';
 
 /**
@@ -39,43 +38,13 @@ export const SIDEBAR_COMPACT_WIDTH = 72;
  * @param props Właściwości komponentu (patrz `SidebarTabBarProps`).
  */
 export function SidebarTabBar({ state, descriptors, navigateToTab, compact = false, tabIcon }: SidebarTabBarProps) {
-  const { colors, activeAccount } = useTheme();
+  const { colors } = useTheme();
   const display = useDisplayCurrency();
   const { top, bottom } = useSafeAreaInsets();
-  const [wallet, setWallet] = useState<Wallet | null>(null);
-  
-
-  useEffect(() => {
-  let active = true;
-  
-
-  if (!activeAccount) {
-    
-    return () => {
-      active = false;
-    };
-  }
-
-  const userId = activeAccount.id;
-
-  getWallets(userId)
-    .then((wallets) => {
-      if (active) {
-        setWallet(wallets[0] ?? null);
-       
-      }
-    })
-    .catch((error) => {
-      console.error('Nie udało się wczytać portfeli:', error);
-      if (!active) return; 
-      setWallet(null);
-      
-    });
-
-  return () => {
-    active = false;
-  };
-}, [activeAccount]);
+  // Saldo głównego portfela z PortfolioProvider — odświeża się po wpłacie,
+  // wypłacie i transakcjach (wcześniej było czytane z bazy tylko raz).
+  const { portfolios } = usePortfolios();
+  const wallet = portfolios[0] ?? null;
 
   return (
     <View
@@ -103,7 +72,7 @@ export function SidebarTabBar({ state, descriptors, navigateToTab, compact = fal
           <Text style={[styles.accountBalance, { color: colors.text }]}>
             {wallet
               ? `${display
-                  .convertForDisplay(wallet.balance, wallet.currency)
+                  .convertForDisplay(wallet.cashBalance, wallet.currency)
                   .toLocaleString('pl-PL', {
                     minimumFractionDigits: 2,
                     maximumFractionDigits: 2,

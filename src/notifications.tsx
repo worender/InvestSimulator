@@ -23,6 +23,7 @@ import { StyleSheet, View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { NotificationCard } from "./components/NotificationCard";
+import { hapticForNotification } from "./haptics";
 import {
   mergeNotificationQueue,
   notify,
@@ -286,6 +287,10 @@ type NotificationViewportProps = {
 /**
  * Pozycjonuje kartę powiadomienia u góry ekranu, z uwzględnieniem bezpiecznego obszaru.
  *
+ * Przy pierwszym pokazaniu powiadomienia odtwarza wibrację dopasowaną do jego
+ * rodzaju. Powiadomienie przeniesione do innej warstwy (`alreadyShown`) nie
+ * wibruje ponownie.
+ *
  * @param props Właściwości komponentu (patrz `NotificationViewportProps`).
  */
 function NotificationViewport({
@@ -294,10 +299,22 @@ function NotificationViewport({
   getTiming,
 }: NotificationViewportProps) {
   const { top } = useSafeAreaInsets();
+  const hapticNotificationId = useRef<string | null>(null);
+  const timing = notification
+    ? getTiming(notification)
+    : { duration: 0, alreadyShown: true };
+
+  useEffect(() => {
+    if (!notification || timing.alreadyShown) return;
+    if (hapticNotificationId.current === notification.id) return;
+
+    hapticNotificationId.current = notification.id;
+    hapticForNotification(notification.variant);
+  }, [notification, timing.alreadyShown]);
 
   if (!notification) return null;
 
-  const { duration, alreadyShown } = getTiming(notification);
+  const { duration, alreadyShown } = timing;
 
   return (
     <View

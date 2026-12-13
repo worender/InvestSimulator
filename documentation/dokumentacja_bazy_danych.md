@@ -18,8 +18,7 @@ tworzy tabele oraz włącza kontrolę kluczy obcych. Operacje na danych wykonuje
 
 
 ## Diagram
-![alt text](<baza danych svg.svg>)
-
+![alt text](<bada danych 13 grudnia.svg>)
 ## Opis tabel
 
 Poniższe tabele opisują kolumny, ich typy oraz najważniejsze ograniczenia. Kolumny
@@ -110,6 +109,26 @@ Tabela przechowuje historię transakcji instrumentami oraz powiązane z nimi kos
 | `financing_cost` | `real` | `NOT NULL`, domyślnie `0` | Koszt finansowania transakcji |
 | `tax` | `real` | `NOT NULL`, domyślnie `0` | Podatek naliczony dla transakcji |
 
+### `dividend_payments`
+Tabela przechowuje zaksięgowane wypłaty dywidend dla portfeli. Ograniczenie
+unikalności zapobiega ponownemu zapisaniu tej samej wypłaty dla portfela,
+instrumentu i dnia bez prawa do dywidendy (`ex_date`).
+
+| Kolumna | Typ | Ograniczenia / wartość domyślna | Opis |
+| --- | --- | --- | --- |
+| `id` | `integer` | Klucz główny, autoincrement, `NOT NULL` | Unikalny identyfikator wypłaty |
+| `id_wallet` | `integer` | `NOT NULL`, klucz obcy do `wallet.id` | Portfel, na który zaksięgowano dywidendę |
+| `symbol` | `text` | `NOT NULL` | Giełdowy symbol instrumentu |
+| `ex_date` | `integer` | `NOT NULL` | Dzień bez prawa do dywidendy zapisany jako znacznik czasu |
+| `quantity` | `real` | `NOT NULL` | Liczba jednostek uprawniających do wypłaty |
+| `amount_per_share` | `real` | `NOT NULL` | Kwota dywidendy przypadająca na jedną jednostkę |
+| `currency` | `text` | `NOT NULL` | Waluta dywidendy |
+| `gross_amount` | `real` | `NOT NULL` | Kwota dywidendy przed podatkiem |
+| `tax_amount` | `real` | `NOT NULL` | Kwota pobranego podatku |
+| `net_amount` | `real` | `NOT NULL` | Kwota dywidendy po podatku |
+| `fx_rate` | `real` | `NOT NULL` | Kurs wymiany użyty przy księgowaniu |
+| `processed_at` | `integer` | `NOT NULL` | Czas zaksięgowania wypłaty |
+
 ### `orders`
 Tabela przechowuje zlecenia inwestycyjne, ich parametry wykonania oraz aktualny status.
 
@@ -129,6 +148,7 @@ Tabela przechowuje zlecenia inwestycyjne, ich parametry wykonania oraz aktualny 
 | `fx_rate` | `real` | — | Kurs wymiany waluty użyty dla zlecenia |
 | `reserved_amount` | `real` | `NOT NULL`, domyślnie `0` | Kwota zarezerwowana na potrzeby zlecenia |
 | `leverage` | `real` | `NOT NULL`, domyślnie `1` | Dźwignia zastosowana dla zlecenia |
+| `position_id` | `integer` | — | Identyfikator powiązanej pozycji, jeśli zlecenie jej dotyczy |
 | `status` | `text` | `NOT NULL`, domyślnie `'PENDING'` | Bieżący status zlecenia |
 | `scheduled_at` | `integer` | `NOT NULL` | Zaplanowany czas sprawdzenia lub realizacji zlecenia |
 | `created_at` | `integer` | `NOT NULL` | Czas utworzenia zlecenia |
@@ -257,6 +277,7 @@ Tabela przechowuje odpowiedzi zewnętrznych usług API wraz z kluczem i czasem p
 | `positions` | `category_id` | `category_assets` | `id` |
 | `portfolio_snapshots` | `wallet_id` | `wallet` | `id` |
 | `transactions` | `id_wallet` | `wallet` | `id` |
+| `dividend_payments` | `id_wallet` | `wallet` | `id` |
 | `orders` | `id_wallet` | `wallet` | `id` |
 | `favorite_assets` | `user_id` | `users` | `id` |
 | `notification_settings` | `user_id` | `users` | `id` |
