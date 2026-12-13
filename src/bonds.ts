@@ -1,33 +1,60 @@
+/**
+ * Obligacje skarbowe (detaliczne): katalog emisji, wyszukiwanie, wycena i opisy.
+ *
+ * Obligacje nie są notowane na giełdzie — aplikacja wycenia je sama z
+ * oprocentowania pierwszego okresu (uproszczenie: dla obligacji zmiennych
+ * i indeksowanych inflacją kolejne okresy też liczone są tą stopą).
+ * Wartość nominalna jednej obligacji to {@link BOND_NOMINAL_VALUE} zł.
+ *
+ * @module src/bonds
+ */
+/** Kod „giełdy” obligacji skarbowych używany w aplikacji zamiast prawdziwej giełdy. */
 export const BOND_EXCHANGE = "OBLIGACJE";
+/** Nazwa „giełdy” obligacji wyświetlana użytkownikowi. */
 export const BOND_EXCHANGE_NAME = "Obligacje skarbowe";
+/** Wartość nominalna jednej obligacji (zł) — cena zakupu i wykupu. */
 export const BOND_NOMINAL_VALUE = 100;
+/** Waluta obligacji skarbowych. */
 export const BOND_CURRENCY = "PLN";
 
+/** Rodzaj oprocentowania obligacji. */
 export type TreasuryBondRateType = "stałe" | "zmienne" | "indeksowane inflacją";
 
+/** Czy odsetki są doliczane do kapitału co roku (procent składany). */
 export type TreasuryBondCapitalization = "brak" | "roczna";
 
+/** Kiedy wypłacane są odsetki. */
 export type TreasuryBondInterestPayment =
   | "comiesięczna"
   | "roczna"
   | "przy wykupie";
 
+/** Pytanie i odpowiedź z opisu obligacji (sekcja „Najczęstsze pytania”). */
 export interface TreasuryBondQa {
   question: string;
   answer: string;
 }
 
+/** Emisja obligacji skarbowych z katalogu {@link TREASURY_BONDS}. */
 export interface TreasuryBond {
+  /** Symbol emisji, np. `EDO`, `COI`. */
   symbol: string;
+  /** Pełna nazwa. */
   name: string;
+  /** Krótka nazwa do list. */
   shortName: string;
+  /** Oprocentowanie w pierwszym okresie (% w skali roku). */
   ratePercent: number;
   rateType: TreasuryBondRateType;
+  /** Okres do wykupu (miesiące). */
   maturityMonths: number;
   capitalization: TreasuryBondCapitalization;
   interestPayment: TreasuryBondInterestPayment;
+  /** Marża nad stopą NBP lub inflacją (% — obligacje zmienne i indeksowane). */
   marginPercent?: number;
+  /** Opłata za przedterminowy wykup jednej obligacji (zł; 0 = brak). */
   earlyRedemptionFeePln: number;
+  /** Opis do karty instrumentu. */
   description: string;
   qa: TreasuryBondQa[];
 }
@@ -212,6 +239,7 @@ const ROD_QA: TreasuryBondQa[] = [
   TAX_QA,
 ];
 
+/** Katalog emisji obligacji skarbowych dostępnych w symulatorze. */
 export const TREASURY_BONDS: TreasuryBond[] = [
   {
     symbol: "OTS",
@@ -337,11 +365,25 @@ const BONDS_BY_SYMBOL = new Map(
   TREASURY_BONDS.map((bond) => [bond.symbol.toUpperCase(), bond]),
 );
 
+/**
+ * Znajduje emisję po symbolu (bez rozróżniania wielkości liter).
+ *
+ * @param symbol Symbol, np. `edo`.
+ * @returns Emisja albo `null`.
+ */
 export function getTreasuryBond(symbol?: string | null): TreasuryBond | null {
   if (!symbol) return null;
   return BONDS_BY_SYMBOL.get(symbol.trim().toUpperCase()) ?? null;
 }
 
+/**
+ * Czy instrument jest obligacją skarbową z katalogu. Gdy podano giełdę,
+ * musi to być „giełda” obligacji ({@link BOND_EXCHANGE} lub jej nazwa).
+ *
+ * @param symbol Symbol instrumentu.
+ * @param exchange Kod giełdy (opcjonalnie).
+ * @returns `true` dla obligacji skarbowej.
+ */
 export function isTreasuryBond(
   symbol?: string | null,
   exchange?: string | null,
@@ -356,6 +398,12 @@ export function isTreasuryBond(
   );
 }
 
+/**
+ * Wyszukuje emisje po symbolu, nazwie, rodzaju oprocentowania, opisie lub stopie (np. `6,8%`).
+ *
+ * @param query Fraza (min. 2 znaki).
+ * @returns Pasujące emisje.
+ */
 export function searchTreasuryBonds(query: string): TreasuryBond[] {
   const normalized = query.trim().toLowerCase();
   if (normalized.length < 2) return [];
@@ -371,6 +419,14 @@ export function searchTreasuryBonds(query: string): TreasuryBond[] {
   );
 }
 
+/**
+ * Data wykupu: data zakupu + okres emisji. Gdy w docelowym miesiącu nie ma
+ * tego dnia (np. 31), wypada ostatniego dnia miesiąca.
+ *
+ * @param bond Emisja.
+ * @param purchaseDate Czas zakupu (ms).
+ * @returns Data wykupu.
+ */
 export function getBondRedemptionDate(
   bond: TreasuryBond,
   purchaseDate: number,
@@ -388,6 +444,13 @@ export function getBondRedemptionDate(
   return date;
 }
 
+/**
+ * Wartość jednej obligacji w dniu wykupu (nominał + odsetki za cały okres,
+ * z kapitalizacją roczną albo bez).
+ *
+ * @param bond Emisja.
+ * @returns Wartość w zł.
+ */
 export function getBondMaturityUnitValue(bond: TreasuryBond): number {
   const years = bond.maturityMonths / 12;
   const annualRate = bond.ratePercent / 100;
@@ -397,6 +460,15 @@ export function getBondMaturityUnitValue(bond: TreasuryBond): number {
   return BOND_NOMINAL_VALUE * (1 + annualRate * years);
 }
 
+/**
+ * Bieżąca wartość jednej obligacji z odsetkami naliczonymi od zakupu
+ * (najdalej do dnia wykupu).
+ *
+ * @param bond Emisja.
+ * @param purchaseDate Czas zakupu (ms).
+ * @param now Bieżący czas (ms).
+ * @returns Wartość w zł.
+ */
 export function getBondAccruedUnitValue(
   bond: TreasuryBond,
   purchaseDate: number,
@@ -414,6 +486,12 @@ export function getBondAccruedUnitValue(
   return BOND_NOMINAL_VALUE * (1 + annualRate * years);
 }
 
+/**
+ * Liczba z dwoma miejscami po przecinku (format polski).
+ *
+ * @param value Liczba.
+ * @returns Np. `6,80`.
+ */
 export function formatBondDecimal(value: number): string {
   return value.toLocaleString("pl-PL", {
     minimumFractionDigits: 2,
@@ -421,6 +499,12 @@ export function formatBondDecimal(value: number): string {
   });
 }
 
+/**
+ * Opis oprocentowania, np. „6,80% w pierwszym okresie, następnie inflacja + 2,00%”.
+ *
+ * @param bond Emisja.
+ * @returns Opis do karty instrumentu.
+ */
 export function getBondRateLabel(bond: TreasuryBond): string {
   if (bond.rateType === "stałe") {
     return `${formatBondDecimal(bond.ratePercent)}% w skali roku, stałe`;
@@ -453,6 +537,12 @@ function polishPlural(
   return many;
 }
 
+/**
+ * Okres do wykupu po polsku, np. „10 lat”, „3 miesiące”.
+ *
+ * @param bond Emisja.
+ * @returns Opis okresu.
+ */
 export function getBondMaturityLabel(bond: TreasuryBond): string {
   if (bond.maturityMonths % 12 === 0) {
     const years = bond.maturityMonths / 12;
@@ -462,6 +552,12 @@ export function getBondMaturityLabel(bond: TreasuryBond): string {
   return `${months} ${polishPlural(months, "miesiąc", "miesiące", "miesięcy")}`;
 }
 
+/**
+ * Opis opłaty za przedterminowy wykup.
+ *
+ * @param bond Emisja.
+ * @returns Np. „2,00 zł za sztukę”.
+ */
 export function getBondEarlyRedemptionFeeLabel(bond: TreasuryBond): string {
   if (bond.earlyRedemptionFeePln <= 0) {
     return "Brak opłaty, ale odsetki nie są naliczane";
@@ -469,6 +565,12 @@ export function getBondEarlyRedemptionFeeLabel(bond: TreasuryBond): string {
   return `${formatBondDecimal(bond.earlyRedemptionFeePln)} zł za sztukę`;
 }
 
+/**
+ * Ostrzeżenie o utracie odsetek przy przedterminowym wykupie.
+ *
+ * @param bond Emisja.
+ * @returns Tekst ostrzeżenia.
+ */
 export function getBondEarlyRedemptionWarning(bond: TreasuryBond): string {
   if (bond.earlyRedemptionFeePln <= 0) {
     return "Przedterminowy wykup przed dniem wykupu oznacza utratę naliczonych odsetek.";
@@ -476,6 +578,12 @@ export function getBondEarlyRedemptionWarning(bond: TreasuryBond): string {
   return `Przedterminowy wykup przed dniem wykupu oznacza utratę części naliczonych odsetek z powodu opłaty ${formatBondDecimal(bond.earlyRedemptionFeePln)} zł za sztukę.`;
 }
 
+/**
+ * Data w formacie `DD.MM.RRRR`.
+ *
+ * @param date Data.
+ * @returns Np. `12.12.2036`.
+ */
 export function formatBondDate(date: Date): string {
   return date.toLocaleDateString("pl-PL", {
     day: "2-digit",

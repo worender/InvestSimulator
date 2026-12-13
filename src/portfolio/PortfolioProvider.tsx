@@ -1,3 +1,14 @@
+/**
+ * Kontekst portfeli zalogowanego konta. Wczytuje portfele z bazy, łączy
+ * pozycje z notowaniami w {@link Portfolio} i odświeża dane: przy zmianie
+ * notowań, co 2 minuty i po powrocie aplikacji na pierwszy plan. Przy
+ * pierwszym wczytaniu konta realizuje zlecenia oczekujące, po każdym
+ * wczytaniu zapisuje dzienne snapshoty portfeli, a co najmniej co minutę
+ * sprawdza pozycje z dźwignią i likwiduje te, których cena dotknęła ceny
+ * likwidacji (na podstawie historii świec).
+ *
+ * @module src/portfolio/PortfolioProvider
+ */
 import {
   createContext,
   useCallback,
@@ -52,23 +63,40 @@ import type {
   TransactionHistoryItem,
 } from "./types";
 
+/** Wartość kontekstu zwracana przez {@link usePortfolios}. */
 type PortfolioContextValue = {
+  /** Wszystkie portfele konta. */
   portfolios: Portfolio[];
+  /** Wybrany portfel (domyślnie pierwszy). */
   activePortfolio: Portfolio | null;
+  /** Identyfikator wybranego portfela. */
   activeWalletId: number | null;
+  /** Zmienia wybrany portfel. */
   setActiveWalletId: (walletId: number) => void;
+  /** Czy trwa wczytywanie pierwszoplanowe. */
   loading: boolean;
+  /** Wczytuje portfele ponownie i zwraca nowy stan. */
   reload: () => Promise<Portfolio[]>;
 };
 
 const PortfolioContext = createContext<PortfolioContextValue | null>(null);
 
+/** Klucz notowania w mapie: `symbol_giełda`. */
 const quoteKey = (symbol: string, exchange?: string | null) =>
   `${symbol}_${exchange || ""}`;
 
+/** Data `YYYY-MM-DD` (UTC) z czasu w ms. */
 const dateOnly = (timestamp: number) =>
   new Date(timestamp).toISOString().slice(0, 10);
 
+/**
+ * Historia transakcji jednego typu dla symbolu, od najstarszej.
+ *
+ * @param transactions Transakcje portfela.
+ * @param symbol Symbol instrumentu.
+ * @param type Kupno albo sprzedaż.
+ * @returns Wpisy historii.
+ */
 function buildHistory(
   transactions: Transaction[],
   symbol: string,
@@ -91,6 +119,14 @@ function buildHistory(
     }));
 }
 
+/**
+ * Historia zakupów z otwartych lotów (pozostała ilość, dźwignia i koszt
+ * finansowania naliczony do teraz).
+ *
+ * @param lots Loty jednego symbolu.
+ * @param kind Filar (wyznacza stopę finansowania).
+ * @returns Wpisy historii, od najstarszego lotu.
+ */
 function buildActivePurchaseHistory(
   lots: Position[],
   kind: PortfolioPillarKey,
@@ -124,6 +160,19 @@ function buildActivePurchaseHistory(
     });
 }
 
+/**
+ * Buduje kategorię portfela: grupuje otwarte loty po symbolu, liczy średnią
+ * cenę, dźwignię, depozyt, koszt finansowania, cenę likwidacji i zysk, a
+ * potem sumy kategorii w walucie portfela.
+ *
+ * @param category Wiersz kategorii.
+ * @param positions Wszystkie pozycje portfela.
+ * @param transactions Wszystkie transakcje portfela.
+ * @param quotes Notowania według {@link quoteKey}.
+ * @param walletCurrency Waluta portfela.
+ * @param rates Kursy walut.
+ * @returns Kategoria z pozycjami.
+ */
 function buildCategory(
   category: AssetCategory,
   positions: Position[],
@@ -309,6 +358,12 @@ function buildCategory(
   };
 }
 
+/**
+ * Dostawca kontekstu portfeli; musi być wewnątrz `ThemeProvider`
+ * (konto, kursy walut, stan logowania).
+ *
+ * @param props Elementy potomne.
+ */
 export function PortfolioProvider({ children }: PropsWithChildren) {
   const { activeAccount, rates, loggedIn } = useTheme();
   const [portfolios, setPortfolios] = useState<Portfolio[]>([]);
@@ -693,6 +748,12 @@ export function PortfolioProvider({ children }: PropsWithChildren) {
   );
 }
 
+/**
+ * Dostęp do portfeli i ich odświeżania.
+ *
+ * @returns Wartość kontekstu portfeli.
+ * @throws Error Poza {@link PortfolioProvider}.
+ */
 export function usePortfolios(): PortfolioContextValue {
   const context = useContext(PortfolioContext);
   if (!context) {

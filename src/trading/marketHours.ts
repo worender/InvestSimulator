@@ -1,16 +1,39 @@
+/**
+ * Godziny notowań giełd: harmonogram dla instrumentu, sprawdzanie, czy rynek
+ * jest otwarty, i najbliższe otwarcie.
+ *
+ * Harmonogram jest wybierany z kodu giełdy, symbolu i typu notowania Yahoo
+ * ({@link getMarketSchedule}). Godziny liczone są w strefie czasowej giełdy
+ * (`Intl.DateTimeFormat`), więc zmiana czasu letniego jest uwzględniona.
+ * Święta giełdowe nie są uwzględniane. Nieznana giełda → GPW (Warszawa).
+ *
+ * @module src/trading/marketHours
+ */
 import { isTreasuryBond } from "../bonds";
 
+/**
+ * Rodzaj sesji:
+ * - `regular` — dni robocze w godzinach otwarcia,
+ * - `weekdays` — całe dni robocze,
+ * - `always` — całą dobę (krypto, obligacje),
+ * - `futures` — od niedzieli (otwarcie) do piątku (zamknięcie) bez przerwy (kontrakty, indeksy, waluty).
+ */
 export type MarketSessionKind = "regular" | "weekdays" | "always" | "futures";
 
+/** Godziny sesji giełdy w jej strefie czasowej. */
 export interface MarketSchedule {
+  /** Strefa czasowa IANA, np. `Europe/Warsaw`. */
   timeZone: string;
+  /** Godzina otwarcia (czas lokalny giełdy). */
   openHour: number;
   openMinute: number;
+  /** Godzina zamknięcia (czas lokalny giełdy). */
   closeHour: number;
   closeMinute: number;
   kind: MarketSessionKind;
 }
 
+/** Składniki daty w strefie czasowej giełdy (`weekday`: 0 = niedziela). */
 interface ZonedParts {
   year: number;
   month: number;
@@ -237,6 +260,7 @@ const MEXICO_CITY: MarketSchedule = {
   kind: "regular",
 };
 
+/** Rynek otwarty zawsze: kryptowaluty i obligacje skarbowe. */
 const ALWAYS: MarketSchedule = {
   timeZone: "UTC",
   openHour: 0,
@@ -246,6 +270,7 @@ const ALWAYS: MarketSchedule = {
   kind: "always",
 };
 
+/** Kontrakty, indeksy i waluty: od niedzieli 18:00 do piątku 17:00 czasu nowojorskiego. */
 const FUTURES: MarketSchedule = {
   timeZone: "America/New_York",
   openHour: 18,
@@ -255,6 +280,7 @@ const FUTURES: MarketSchedule = {
   kind: "futures",
 };
 
+/** Harmonogram po kodzie giełdy (słowie z pola `exchange`), np. `GPW`, `NMS`. */
 const TOKEN_SCHEDULES: Record<string, MarketSchedule> = {
   WARSAW: WARSAW,
   GPW: WARSAW,
@@ -345,6 +371,7 @@ const TOKEN_SCHEDULES: Record<string, MarketSchedule> = {
   MEX: MEXICO_CITY,
 };
 
+/** Harmonogram po pełnej nazwie giełdy, gdy kod nie pasuje do {@link TOKEN_SCHEDULES}. */
 const PHRASE_SCHEDULES: [string, MarketSchedule][] = [
   ["WARSAW STOCK EXCHANGE", WARSAW],
   ["NEW YORK STOCK EXCHANGE", NEW_YORK],
@@ -375,8 +402,10 @@ const PHRASE_SCHEDULES: [string, MarketSchedule][] = [
   ["BOLSA MEXICANA", MEXICO_CITY],
 ];
 
+/** Formatery dat dla stref czasowych — tworzenie `Intl.DateTimeFormat` jest kosztowne. */
 const formatterCache = new Map<string, Intl.DateTimeFormat>();
 
+/** Numer dnia tygodnia (0 = niedziela) dla skrótów z `Intl.DateTimeFormat`. */
 const WEEKDAY_INDEX: Record<string, number> = {
   Sun: 0,
   Mon: 1,
@@ -387,6 +416,12 @@ const WEEKDAY_INDEX: Record<string, number> = {
   Sat: 6,
 };
 
+/**
+ * Formater dat dla strefy czasowej (z pamięci podręcznej).
+ *
+ * @param timeZone Strefa IANA.
+ * @returns Formater zwracający rok, miesiąc, dzień, godzinę i dzień tygodnia.
+ */
 function getFormatter(timeZone: string): Intl.DateTimeFormat {
   const cached = formatterCache.get(timeZone);
   if (cached) return cached;
@@ -405,6 +440,13 @@ function getFormatter(timeZone: string): Intl.DateTimeFormat {
   return formatter;
 }
 
+/**
+ * Rozkłada chwilę na składniki daty w strefie giełdy.
+ *
+ * @param timestamp Czas (ms).
+ * @param timeZone Strefa IANA.
+ * @returns Rok, miesiąc, dzień, godzina, minuta, sekunda i dzień tygodnia.
+ */
 function getZonedParts(timestamp: number, timeZone: string): ZonedParts {
   const parts = getFormatter(timeZone).formatToParts(new Date(timestamp));
   const values: Record<string, string> = {};
@@ -422,6 +464,18 @@ function getZonedParts(timestamp: number, timeZone: string): ZonedParts {
   };
 }
 
+/**
+ * Zamienia czas lokalny w strefie giełdy na chwilę UTC (ms). Przesunięcie
+ * strefy jest dobierane iteracyjnie, więc działa także w dniach zmiany czasu.
+ *
+ * @param year Rok.
+ * @param month Miesiąc (1–12).
+ * @param day Dzień miesiąca.
+ * @param hour Godzina.
+ * @param minute Minuta.
+ * @param timeZone Strefa IANA.
+ * @returns Czas w ms.
+ */
 function zonedTimeToUtc(
   year: number,
   month: number,
@@ -451,10 +505,23 @@ function zonedTimeToUtc(
   return timestamp;
 }
 
+/**
+ * Czy dzień tygodnia jest roboczy (poniedziałek–piątek).
+ *
+ * @param weekday 0 = niedziela … 6 = sobota.
+ * @returns `true` dla dni roboczych.
+ */
 function isWeekday(weekday: number): boolean {
   return weekday >= 1 && weekday <= 5;
 }
 
+/**
+ * Północ najbliższego dnia roboczego po danym dniu (w strefie giełdy).
+ *
+ * @param parts Bieżąca data w strefie giełdy.
+ * @param schedule Harmonogram (strefa czasowa).
+ * @returns Czas w ms.
+ */
 function nextWeekdayMidnight(
   parts: ZonedParts,
   schedule: MarketSchedule,
@@ -477,6 +544,16 @@ function nextWeekdayMidnight(
   return Date.now();
 }
 
+/**
+ * Wybiera harmonogram sesji dla instrumentu: obligacje i krypto → całą dobę,
+ * kontrakty, indeksy i waluty → {@link MarketSessionKind | futures}, w pozostałych
+ * przypadkach giełda po kodzie albo nazwie; nieznana → GPW.
+ *
+ * @param exchange Kod lub nazwa giełdy.
+ * @param symbol Symbol (np. `BTC-USD`, `^GSPC`, `GC=F`).
+ * @param quoteType Typ notowania Yahoo (np. `CRYPTOCURRENCY`, `INDEX`).
+ * @returns Harmonogram.
+ */
 export function getMarketSchedule(
   exchange?: string | null,
   symbol?: string,
@@ -537,6 +614,13 @@ export function isScheduleAuthoritative(schedule: MarketSchedule): boolean {
   return schedule.kind === "always" || schedule.kind === "futures";
 }
 
+/**
+ * Czy rynek jest otwarty w danej chwili (bez świąt giełdowych).
+ *
+ * @param timestamp Czas (ms).
+ * @param schedule Harmonogram.
+ * @returns `true`, gdy trwa sesja.
+ */
 export function isMarketOpenAt(
   timestamp: number,
   schedule: MarketSchedule,
@@ -562,6 +646,14 @@ export function isMarketOpenAt(
   return currentMinutes >= openMinutes && currentMinutes < closeMinutes;
 }
 
+/**
+ * Najbliższe otwarcie rynku od danej chwili. Gdy rynek jest otwarty,
+ * zwraca tę samą chwilę.
+ *
+ * @param timestamp Czas (ms).
+ * @param schedule Harmonogram.
+ * @returns Czas otwarcia (ms).
+ */
 export function resolveNextMarketOpen(
   timestamp: number,
   schedule: MarketSchedule,
@@ -630,6 +722,15 @@ export function resolveNextMarketOpen(
   return timestamp + 24 * 60 * 60 * 1000;
 }
 
+/**
+ * Data i godzina w strefie czasowej giełdy instrumentu, np. „poniedziałek, 15.12.2026, 09:00”.
+ *
+ * @param timestamp Czas (ms).
+ * @param exchange Kod giełdy.
+ * @param symbol Symbol.
+ * @param quoteType Typ notowania Yahoo.
+ * @returns Sformatowana data.
+ */
 export function formatMarketDateTime(
   timestamp: number,
   exchange?: string | null,
