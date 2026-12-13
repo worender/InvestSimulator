@@ -38,33 +38,51 @@ export function PortfolioTransactionHistorySheet({
 }: PortfolioTransactionHistorySheetProps) {
   const { colors } = useTheme();
   const display = useDisplayCurrency();
-  const [transactions, setTransactions] = useState<Transaction[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [historyState, setHistoryState] = useState<
+    | { walletId: number; status: "loading" }
+    | {
+        walletId: number;
+        status: "success";
+        transactions: Transaction[];
+      }
+    | { walletId: number; status: "error"; error: string }
+  >(() => ({ walletId, status: "loading" }));
+  const currentHistoryState =
+    historyState.walletId === walletId
+      ? historyState
+      : { walletId, status: "loading" as const };
+  const loading = currentHistoryState.status === "loading";
+  const error =
+    currentHistoryState.status === "error"
+      ? currentHistoryState.error
+      : null;
+  const transactions =
+    currentHistoryState.status === "success"
+      ? currentHistoryState.transactions
+      : [];
 
   useEffect(() => {
     let active = true;
-    setLoading(true);
-    setError(null);
 
     getTransactions(walletId)
       .then((result) => {
-        if (active) setTransactions(result);
+        if (active) {
+          setHistoryState({ walletId, status: "success", transactions: result });
+        }
       })
       .catch((reason: unknown) => {
         if (active) {
-          setError(
-            reason instanceof Error
-              ? reason.message
-              : "Nie udało się wczytać historii transakcji.",
-          );
+          setHistoryState({
+            walletId,
+            status: "error",
+            error:
+              reason instanceof Error
+                ? reason.message
+                : "Nie udało się wczytać historii transakcji.",
+          });
         }
-      })
-      .finally(() => {
-        if (active) setLoading(false);
       });
 
-    
     return () => {
       active = false;
     };
