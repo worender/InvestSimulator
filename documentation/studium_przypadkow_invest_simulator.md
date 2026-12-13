@@ -18,7 +18,7 @@ Prace rozpoczęto od stworzenia podstawowego szkieletu nawigacji (zakładki _Inv
 
 ### 2. Zmiana API giełdowego (z Finnhub na yahoo-finance2)
 
-- **Problem:** Początkowo zintegrowano Finnhub i zbudowano pod niego backendowy serwer pośredniczący między aplikacją kliencką a zewnętrznym API. W trakcie testów okazało się jednak, że darmowy plan nakłada restrykcyjne limity zapytań (_rate limiting_) i ogranicza dostęp do wybranych danych historycznych oraz rynków.
+- **Problem:** Początkowo zintegrowano Finnhub i zbudowano pod niego backendowy serwer pośredniczący między aplikacją kliencką a zewnętrznym API. W trakcie testów okazało się jednak, że darmowy plan nakłada limity zapytań (_rate limiting_) i ogranicza dostęp do wybranych danych historycznych oraz rynków.
 - **Rozwiązanie:** Przejście na bibliotekę `yahoo-finance2` po stronie serwera pośredniczącego (`backend/`). Architektura proxy została zachowana — klient (`src/api/marketService.ts`) nie odpytuje zewnętrznego dostawcy bezpośrednio, lecz komunikuje się z własnym backendem uwierzytelnianym tokenem JWT (`POST /api/guest`) oraz stosuje cache w pamięci (_stale-while-revalidate_) i deduplikację równoległych zapytań.
 
 ```ts
@@ -47,7 +47,8 @@ Zaimplementowano pierwszy interaktywny wykres świeczkowy w aplikacji mobilnej z
 Aplikacja przeszła całkowitą przebudowę wizualną:
 
 - wprowadzono dolną nawigację w stylu pływającej wyspy (na urządzeniach mobilnych) oraz panel boczny dla szerokich ekranów (Web),
-- zaprojektowano nowy ekran Portfolio z obsługą trybu jasnego i ciemnego (`src/theme.tsx`),
+- zaprojektowano nowy ekran Portfolio 
+- wprowadzono obsługę trybu jasnego i ciemnego (`src/theme.tsx`),
 - przygotowano szczegółowe widoki spółek (np. PKO Bank Polski) z wyborem zakresu czasowego, interwałów oraz panelem wartości `O / H / L / C`.
 
 <table align="center">
@@ -195,7 +196,7 @@ Początkowy schemat bazy danych (`wallet`, `transactions`, `assets`, `category_a
 
 ### 10. Błąd współbieżności / blokada zakupu
 
-W trakcie rozwoju wykryto błąd w strukturze relacji bazy danych, który blokował możliwość zakupu tego samego instrumentu przez wielu użytkowników lokalnych jednocześnie. Doprowadziło to do przebudowy relacji między tabelami (`assets_copy`, `category_assets_copy`, `users`, `settings`, `notification_settings`) oraz odseparowania definicji instrumentów od pozycji konkretnego portfela.
+W trakcie rozwoju wykryto błąd w strukturze relacji bazy danych, który blokował możliwość zakupu tego samego instrumentu przez wielu użytkowników lokalnych jednocześnie. Doprowadziło to do przebudowy relacji między tabelami (`assets`, `category_assets`, `wallet`, `user`, `transaction`) oraz odseparowania transakcji od pozycji konkretnego portfela i jego kategorii.
 
 <table align="center">
   <tr>
@@ -211,6 +212,8 @@ W trakcie rozwoju wykryto błąd w strukturze relacji bazy danych, który blokow
     </td>
   </tr>
 </table>
+
+Ustawienia szczegółowe powiadomień zostały wydzielone z głównej tabeli ustawień, aby rozdzielić odpowiedzialności oraz uprościć i ograniczyć rozmiar tabeli settings.
 
 <p align="center">
   <img src="./images/baza3.png" alt="Rozbudowany schemat bazy danych" width="760" />
@@ -283,15 +286,17 @@ const positions = await database.getAllAsync<
 
 Dodano sekcję Artykułów edukacyjnych (21 materiałów tematycznych przechowywanych w bazie wraz z funkcją zapisywania ulubionych) oraz agregator wiadomości rynkowych z Polski i ze świata (`src/api/newsService.ts`).
 
-### 15. Dokumentacja
-
-- Ze względu na rosnącą objętość kodu wdrożono automatyczne generowanie dokumentacji z komentarzy za pomocą narzędzia TypeDoc.
-
 <p align="center">
   <img src="./images/artykuly.png" alt="Artykuły edukacyjne i newsy" width="640" />
   <br />
   <sub>Moduł artykułów edukacyjnych oraz wiadomości rynkowych</sub>
 </p>
+
+
+### 15. Dokumentacja
+
+- Ze względu na rosnącą objętość kodu wdrożono automatyczne generowanie dokumentacji z komentarzy za pomocą narzędzia TypeDoc.
+
 
 ### 16. Obsługa zleceń i poczekalnia
 
