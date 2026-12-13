@@ -19,6 +19,8 @@ import { USERNAME_MAX_LENGTH } from "../../database/checkSecurityParam";
 import { hapticLight } from "../../haptics";
 import { NOTIFICATION_GROUPS, notify } from "../../notificationBus";
 import { useTheme } from "../../theme";
+import { useWebDialog } from "../web/webDialogBase";
+import { webDialogStyles } from "../web/webDialogStyles";
 import { AccountAvatar } from "./AccountAvatar";
 import { SettingsSheet, useSettingsSheetKeyboard } from "./SettingsSheet";
 import { useAvatarPicker } from "./useAvatarPicker";
@@ -61,6 +63,7 @@ export function AccountFormSheet({
   onSaved,
 }: AccountFormSheetProps) {
   const { colors } = useTheme();
+  const isWeb = useWebDialog();
   const { pick: pickAvatar, cropper } = useAvatarPicker();
   const { scrollToInput } = useSettingsSheetKeyboard();
   const nameInputRef = useRef<TextInputInstance | null>(null);
@@ -187,6 +190,7 @@ export function AccountFormSheet({
         disabled={!name.trim() || saving}
         style={({ pressed }) => [
           styles.saveButton,
+          isWeb && webDialogStyles.submit,
           {
             backgroundColor: colors.accent,
             opacity: !name.trim() || saving ? 0.45 : pressed ? 0.8 : 1,
@@ -199,10 +203,14 @@ export function AccountFormSheet({
           <>
             <Ionicons
               name="checkmark-circle-outline"
-              size={19}
+              size={isWeb ? 16 : 19}
               color="#ffffff"
             />
-            <Text style={styles.saveText}>{submitLabel}</Text>
+            <Text
+              style={[styles.saveText, isWeb && webDialogStyles.submitText]}
+            >
+              {submitLabel}
+            </Text>
           </>
         )}
       </Pressable>

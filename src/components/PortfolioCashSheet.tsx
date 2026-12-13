@@ -1,3 +1,8 @@
+/**
+ * Arkusz operacji gotówkowych portfela: wpłata, wypłata i przelew między portfelami.
+ *
+ * @module src/components/PortfolioCashSheet
+ */
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { useMemo, useState } from "react";
 import {
@@ -20,9 +25,18 @@ import { NotificationHost } from "../notifications";
 import type { Currency } from "../theme";
 import { useTheme } from "../theme";
 import { SettingsSheet } from "./settings/SettingsSheet";
+import { useWebDialog } from "./web/WebDialog";
+import {
+  useWebDialogBackdropColor,
+  useWebDialogCardColors,
+  useWebSecondaryButtonColors,
+  webDialogStyles,
+} from "./web/webDialogStyles";
 
+/** Rodzaj operacji gotówkowej. */
 type CashOperation = "deposit" | "withdraw" | "transfer";
 
+/** Portfel widoczny jako cel przelewu. */
 interface CashPortfolio {
   id: string;
   name: string;
@@ -31,14 +45,17 @@ interface CashPortfolio {
   totalValue: number;
 }
 
+/** Właściwości {@link PortfolioCashSheet}. */
 interface PortfolioCashSheetProps {
   portfolioId: string;
   portfolioName: string;
   portfolioCurrency: string;
   cashBalance: number;
   portfolioTotalValue: number;
+  /** Wszystkie portfele konta (cele przelewu). */
   portfolios: CashPortfolio[];
   onClose: () => void;
+  /** Wykonuje operację; zwraca `true`, gdy się udała (arkusz się zamyka). */
   onConfirm: (input: {
     operation: CashOperation;
     amount: number;
@@ -48,8 +65,14 @@ interface PortfolioCashSheetProps {
   }) => Promise<boolean>;
 }
 
+/** Waluty wpłat i wypłat. */
 const CURRENCIES: Currency[] = ["PLN", "EUR", "USD"];
 
+/**
+ * Arkusz wpłat, wypłat i przelewów.
+ *
+ * @param props Właściwości arkusza.
+ */
 export function PortfolioCashSheet({
   portfolioId,
   portfolioName,
@@ -61,6 +84,10 @@ export function PortfolioCashSheet({
   onConfirm,
 }: PortfolioCashSheetProps) {
   const { colors, mode, rates } = useTheme();
+  const isWeb = useWebDialog();
+  const webCard = useWebDialogCardColors();
+  const webBackdrop = useWebDialogBackdropColor();
+  const webSecondary = useWebSecondaryButtonColors();
   const [operation, setOperation] = useState<CashOperation>("deposit");
   const [amount, setAmount] = useState("");
   const [sourceCurrency, setSourceCurrency] = useState<Currency>("PLN");
@@ -355,13 +382,14 @@ export function PortfolioCashSheet({
           disabled={!canContinue}
           style={({ pressed }) => [
             styles.submit,
+            isWeb && webDialogStyles.submit,
             {
               backgroundColor: colors.accent,
               opacity: !canContinue ? 0.45 : pressed ? 0.8 : 1,
             },
           ]}
         >
-          <Text style={styles.submitText}>Potwierdź operację</Text>
+          <Text style={[styles.submitText, isWeb && webDialogStyles.submitText]}>Potwierdź operację</Text>
         </Pressable>
 
         <Modal
@@ -383,10 +411,12 @@ export function PortfolioCashSheet({
                     ? "rgba(13, 17, 23, 0.82)"
                     : "rgba(31, 35, 40, 0.58)",
               },
+              isWeb && [webDialogStyles.backdrop, webBackdrop],
             ]}
           >
             <Pressable
-              style={StyleSheet.absoluteFill}
+              style={[StyleSheet.absoluteFill, isWeb && webDialogStyles.backdropPress]}
+              tabIndex={isWeb ? -1 : undefined}
               onPress={() => setConfirmationOpen(false)}
               accessibilityLabel="Zamknij potwierdzenie operacji"
             />
@@ -397,12 +427,14 @@ export function PortfolioCashSheet({
                   backgroundColor: colors.surface,
                   shadowColor: "#000",
                 },
+                isWeb && [webDialogStyles.card, webCard],
               ]}
             >
-              <View style={styles.confirmHeader}>
+              <View style={[styles.confirmHeader, isWeb && styles.confirmHeaderWeb]}>
                 <View
                   style={[
                     styles.confirmIcon,
+                    isWeb && webDialogStyles.hidden,
                     {
                       backgroundColor:
                         operation === "deposit"
@@ -423,7 +455,7 @@ export function PortfolioCashSheet({
                   color={colors.accent}
                 />
                 </View>
-                <Text style={[styles.confirmTitle, { color: colors.text }]}>
+                <Text style={[styles.confirmTitle, { color: colors.text }, isWeb && webDialogStyles.title]}>
                   {operation === "deposit"
                     ? "Potwierdź wpłatę"
                     : operation === "withdraw"
@@ -513,19 +545,21 @@ export function PortfolioCashSheet({
                 </View>
               </View>
 
-              <View style={styles.confirmActions}>
+              <View style={[styles.confirmActions, isWeb && webDialogStyles.actions]}>
                 <Pressable
                   onPress={() => setConfirmationOpen(false)}
                   style={[
                     styles.confirmAction,
+                    isWeb && webDialogStyles.button,
                     {
                       backgroundColor: "transparent",
                       borderColor: colors.textMuted + "55",
                       borderWidth: StyleSheet.hairlineWidth,
                     },
+                    isWeb && webSecondary,
                   ]}
                 >
-                  <Text style={[styles.confirmActionText, { color: colors.textMuted }]}>
+                  <Text style={[styles.confirmActionText, { color: colors.textMuted }, isWeb && [webDialogStyles.buttonText, { color: colors.text }]]}>
                     Odrzuć
                   </Text>
                 </Pressable>
@@ -534,6 +568,7 @@ export function PortfolioCashSheet({
                   disabled={busy}
                   style={[
                     styles.confirmAction,
+                    isWeb && webDialogStyles.button,
                     {
                       backgroundColor: colors.accent,
                       opacity: busy ? 0.7 : 1,
@@ -543,7 +578,7 @@ export function PortfolioCashSheet({
                   {busy ? (
                     <ActivityIndicator color="#ffffff" />
                   ) : (
-                    <Text style={styles.confirmActionTextWhite}>Potwierdź</Text>
+                    <Text style={[styles.confirmActionTextWhite, isWeb && webDialogStyles.buttonText]}>Potwierdź</Text>
                   )}
                 </Pressable>
               </View>
@@ -663,6 +698,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     marginBottom: 18,
   },
+  confirmHeaderWeb: { alignItems: "flex-start", marginBottom: 12 },
   confirmIcon: {
     width: 52,
     height: 52,

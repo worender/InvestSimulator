@@ -28,6 +28,8 @@ import {
 import { hapticLight, hapticWarning } from "../../haptics";
 import { NOTIFICATION_GROUPS, notify } from "../../notificationBus";
 import { useTheme } from "../../theme";
+import { useWebDialog } from "../web/webDialogBase";
+import { webDialogStyles } from "../web/webDialogStyles";
 import { PasswordField } from "./PasswordField";
 import { SettingsSheet } from "./SettingsSheet";
 
@@ -64,6 +66,7 @@ export function PasswordSheet({
   onRemoved,
 }: PasswordSheetProps) {
   const { colors, biometricEnabled, setBiometricEnabled } = useTheme();
+  const isWeb = useWebDialog();
   const [checking, setChecking] = useState(true);
   const [configured, setConfigured] = useState(false);
   const [currentPassword, setCurrentPassword] = useState("");
@@ -253,6 +256,7 @@ export function PasswordSheet({
             disabled={saving}
             style={({ pressed }) => [
               styles.saveButton,
+              isWeb && webDialogStyles.submit,
               {
                 backgroundColor: colors.accent,
                 opacity: saving ? 0.6 : pressed ? 0.8 : 1,
@@ -265,10 +269,12 @@ export function PasswordSheet({
               <>
                 <Ionicons
                   name="checkmark-circle-outline"
-                  size={19}
+                  size={isWeb ? 16 : 19}
                   color="#ffffff"
                 />
-                <Text style={styles.saveText}>
+                <Text
+                  style={[styles.saveText, isWeb && webDialogStyles.submitText]}
+                >
                   {configured ? "Zmień hasło" : "Ustaw hasło"}
                 </Text>
               </>
@@ -281,6 +287,7 @@ export function PasswordSheet({
               disabled={saving}
               style={({ pressed }) => [
                 styles.removeButton,
+                isWeb && webDialogStyles.submit,
                 {
                   borderColor: colors.negative,
                   opacity: saving ? 0.6 : pressed ? 0.75 : 1,
@@ -289,10 +296,16 @@ export function PasswordSheet({
             >
               <Ionicons
                 name="trash-outline"
-                size={18}
+                size={isWeb ? 16 : 18}
                 color={colors.negative}
               />
-              <Text style={[styles.removeText, { color: colors.negative }]}>
+              <Text
+                style={[
+                  styles.removeText,
+                  isWeb && webDialogStyles.submitText,
+                  { color: colors.negative },
+                ]}
+              >
                 Usuń hasło
               </Text>
             </Pressable>
