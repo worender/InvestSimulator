@@ -18,10 +18,16 @@ import {
   hasPassword,
   PASSWORD_UNREADABLE_MESSAGE,
 } from "../../database/passwords";
+import { hapticWarning } from "../../haptics";
 import { useTheme } from "../../theme";
 import { AccountAvatar } from "../settings/AccountAvatar";
 import { PasswordField } from "../settings/PasswordField";
 import { SettingsSheet } from "../settings/SettingsSheet";
+import { useWebDialog } from "../web/WebDialog";
+import {
+  useWebSecondaryButtonColors,
+  webDialogStyles,
+} from "../web/webDialogStyles";
 import { PANEL_MAX_WIDTH } from "./CreateAccountPanel";
 
 /** Właściwości {@link DeleteAccountSheet}. */
@@ -54,7 +60,10 @@ export function DeleteAccountSheet({
   onClose,
   onDeleted,
 }: DeleteAccountSheetProps) {
-  const { colors, deleteAccount } = useTheme();
+  const { colors, mode, deleteAccount } = useTheme();
+  const isDark = mode === "dark";
+  const isWeb = useWebDialog();
+  const webSecondary = useWebSecondaryButtonColors();
   const [checking, setChecking] = useState(true);
   const [protectedAccount, setProtectedAccount] = useState(false);
   const [password, setPassword] = useState("");
@@ -97,6 +106,7 @@ export function DeleteAccountSheet({
           return;
         }
       }
+      hapticWarning();
       await deleteAccount(account.id);
       onDeleted(account.username);
       onClose();
@@ -117,7 +127,7 @@ export function DeleteAccountSheet({
     <SettingsSheet
       title="Usuń konto"
       subtitle="Operacja nieodwracalna"
-      height="72%"
+      height="auto"
       onClose={onClose}
     >
       <View style={styles.root}>
@@ -127,7 +137,10 @@ export function DeleteAccountSheet({
             name={account.username}
             size={64}
           />
-          <Text style={[styles.accountName, { color: colors.text }]}>
+          <Text
+            numberOfLines={1}
+            style={[styles.accountName, { color: colors.text }]}
+          >
             {account.username}
           </Text>
         </View>
@@ -136,9 +149,14 @@ export function DeleteAccountSheet({
           style={[
             styles.warningBox,
             {
-              backgroundColor: colors.negativeGlass,
-              borderColor: colors.borderGlass,
+              backgroundColor: isLastAccount
+                ? colors.accentGlass
+                : colors.negativeGlass,
+              borderColor: isLastAccount
+                ? colors.borderGlass
+                : `${colors.negative}44`,
             },
+            isWeb && webDialogStyles.box,
           ]}
         >
           <Ionicons
@@ -146,9 +164,16 @@ export function DeleteAccountSheet({
               isLastAccount ? "information-circle-outline" : "warning-outline"
             }
             size={20}
-            color={colors.negative}
+            color={isLastAccount ? colors.accent : colors.negative}
+            style={styles.warningIcon}
           />
-          <Text style={[styles.warningText, { color: colors.text }]}>
+          <Text
+            style={[
+              styles.warningText,
+              { color: colors.text },
+              isWeb && webDialogStyles.text,
+            ]}
+          >
             {isLastAccount
               ? "To jedyne konto w aplikacji, więc nie można go usunąć. Najpierw utwórz inne konto."
               : "Zostaną trwale usunięte portfele, pozycje, historia transakcji, ulubione instrumenty, zapisane artykuły i ustawienia tego konta. Tej operacji nie można cofnąć."}
@@ -181,41 +206,77 @@ export function DeleteAccountSheet({
           </Text>
         ) : null}
 
-        <Pressable
-          onPress={confirm}
-          disabled={disabled}
-          accessibilityRole="button"
-          accessibilityState={{ disabled, busy: deleting }}
-          style={({ pressed }) => [
-            styles.deleteButton,
-            {
-              backgroundColor: colors.negative,
-              opacity: disabled ? 0.45 : pressed ? 0.8 : 1,
-            },
+        <View
+          style={[
+            styles.actions,
+            isWeb && [
+              webDialogStyles.actions,
+              webDialogStyles.actionsPrimaryLast,
+            ],
           ]}
         >
-          {deleting ? (
-            <ActivityIndicator color="#ffffff" />
-          ) : (
-            <>
-              <Ionicons name="trash-outline" size={19} color="#ffffff" />
-              <Text style={styles.deleteText}>Usuń konto na zawsze</Text>
-            </>
-          )}
-        </Pressable>
+          {!isLastAccount ? (
+            <Pressable
+              onPress={confirm}
+              disabled={disabled}
+              accessibilityRole="button"
+              accessibilityState={{ disabled, busy: deleting }}
+              style={({ pressed }) => [
+                styles.deleteButton,
+                {
+                  backgroundColor: colors.negative,
+                  opacity: disabled ? 0.45 : pressed ? 0.8 : 1,
+                },
+                isWeb && webDialogStyles.button,
+              ]}
+            >
+              {deleting ? (
+                <ActivityIndicator color="#ffffff" />
+              ) : (
+                <>
+                  <Ionicons
+                    name="trash-outline"
+                    size={isWeb ? 16 : 19}
+                    color="#ffffff"
+                  />
+                  <Text
+                    style={[
+                      styles.deleteText,
+                      isWeb && webDialogStyles.buttonText,
+                    ]}
+                  >
+                    Usuń konto na zawsze
+                  </Text>
+                </>
+              )}
+            </Pressable>
+          ) : null}
 
-        <Pressable
-          onPress={onClose}
-          accessibilityRole="button"
-          style={({ pressed }) => [
-            styles.cancelButton,
-            { opacity: pressed ? 0.6 : 1 },
-          ]}
-        >
-          <Text style={[styles.cancelText, { color: colors.textMuted }]}>
-            Anuluj
-          </Text>
-        </Pressable>
+          <Pressable
+            onPress={onClose}
+            accessibilityRole="button"
+            style={({ pressed }) => [
+              styles.cancelButton,
+              {
+                backgroundColor: isDark
+                  ? "rgba(255, 255, 255, 0.06)"
+                  : "rgba(0, 0, 0, 0.05)",
+                opacity: pressed ? 0.7 : 1,
+              },
+              isWeb && [webDialogStyles.button, webSecondary],
+            ]}
+          >
+            <Text
+              style={[
+                styles.cancelText,
+                { color: colors.text },
+                isWeb && webDialogStyles.buttonText,
+              ]}
+            >
+              {isLastAccount ? "Zamknij" : "Anuluj"}
+            </Text>
+          </Pressable>
+        </View>
       </View>
     </SettingsSheet>
   );
@@ -224,17 +285,23 @@ export function DeleteAccountSheet({
 const styles = StyleSheet.create({
   root: { width: "100%", maxWidth: PANEL_MAX_WIDTH, alignSelf: "center" },
   accountBlock: { alignItems: "center", marginBottom: 18 },
-  accountName: { fontSize: 17, fontWeight: "800", marginTop: 10 },
+  accountName: {
+    fontSize: 17,
+    fontWeight: "700",
+    letterSpacing: -0.25,
+    marginTop: 10,
+  },
   warningBox: {
     flexDirection: "row",
     alignItems: "flex-start",
     gap: 10,
-    padding: 12,
+    padding: 14,
     borderRadius: 14,
     borderWidth: 1,
     marginBottom: 18,
   },
-  warningText: { flex: 1, fontSize: 12, lineHeight: 18 },
+  warningIcon: { marginTop: 1 },
+  warningText: { flex: 1, fontSize: 13, lineHeight: 19 },
   loader: { marginBottom: 18 },
   error: {
     fontSize: 12,
@@ -242,6 +309,7 @@ const styles = StyleSheet.create({
     textAlign: "center",
     marginBottom: 12,
   },
+  actions: { gap: 10 },
   deleteButton: {
     flexDirection: "row",
     alignItems: "center",
@@ -250,12 +318,12 @@ const styles = StyleSheet.create({
     height: 48,
     borderRadius: 14,
   },
-  deleteText: { color: "#ffffff", fontSize: 14, fontWeight: "800" },
+  deleteText: { color: "#ffffff", fontSize: 14, fontWeight: "700" },
   cancelButton: {
-    height: 44,
+    height: 48,
+    borderRadius: 14,
     alignItems: "center",
     justifyContent: "center",
-    marginTop: 6,
   },
   cancelText: { fontSize: 14, fontWeight: "700" },
 });

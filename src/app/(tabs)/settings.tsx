@@ -12,7 +12,6 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useRef, useState, type ComponentRef } from "react";
 import {
   ActivityIndicator,
-  BackHandler,
   Platform,
   Pressable,
   ScrollView,
@@ -173,7 +172,6 @@ export default function SettingsScreen() {
   >(null);
   const [logoutOpen, setLogoutOpen] = useState(false);
   const [deleteAccountOpen, setDeleteAccountOpen] = useState(false);
-  const [leaveOpen, setLeaveOpen] = useState(false);
   const [resetDatabaseOpen, setResetDatabaseOpen] = useState(false);
 
   // Po opuszczeniu zakładki listy w panelu wracają do stanu początkowego.
@@ -335,19 +333,6 @@ export default function SettingsScreen() {
       variant: "success",
       title: "Biometria włączona",
       message: "Możesz logować się do aplikacji odciskiem palca lub twarzą.",
-    });
-  };
-
-  const confirmLeave = () => {
-    setLeaveOpen(false);
-    if (Platform.OS === "android") {
-      BackHandler.exitApp();
-      return;
-    }
-    notify({
-      variant: "info",
-      title: "Do zobaczenia!",
-      message: `Możesz teraz zamknąć ${appName}.`,
     });
   };
 
@@ -817,39 +802,19 @@ export default function SettingsScreen() {
               accessibilityRole="button"
               accessibilityLabel="Usuń konto"
               style={({ pressed }) => [
-                styles.logoutButton,
-                {
-                  borderColor: colors.negative,
-                  backgroundColor: pressed
-                    ? colors.negativeGlass
-                    : "transparent",
-                },
-              ]}
-            >
-              <Ionicons
-                name="person-remove-outline"
-                size={19}
-                color={colors.negative}
-              />
-              <Text style={[styles.logoutText, { color: colors.negative }]}>
-                Usuń konto
-              </Text>
-            </Pressable>
-
-            <Pressable
-              onPress={() => setLeaveOpen(true)}
-              accessibilityRole="button"
-              accessibilityLabel={`Opuść ${appName}`}
-              style={({ pressed }) => [
-                styles.leaveButton,
+                styles.deleteAccountButton,
                 {
                   backgroundColor: colors.negative,
                   opacity: pressed ? 0.8 : 1,
                 },
               ]}
             >
-              <Ionicons name="exit-outline" size={20} color="#ffffff" />
-              <Text style={styles.leaveText}>Opuść {appName}</Text>
+              <Ionicons
+                name="person-remove-outline"
+                size={20}
+                color="#ffffff"
+              />
+              <Text style={styles.deleteAccountText}>Usuń konto</Text>
             </Pressable>
 
             <Pressable
@@ -1051,18 +1016,6 @@ export default function SettingsScreen() {
         />
       ) : null}
 
-      {leaveOpen ? (
-        <ConfirmDialog
-          title={`Opuścić ${appName}?`}
-          message="Niedokończone zmiany w ustawieniach są już zapisane. Do zobaczenia!"
-          confirmLabel="Opuść aplikację"
-          icon="exit-outline"
-          destructive
-          onConfirm={confirmLeave}
-          onClose={() => setLeaveOpen(false)}
-        />
-      ) : null}
-
       {resetDatabaseOpen ? (
         <ConfirmDialog
           title="Usunąć lokalną bazę danych?"
@@ -1155,7 +1108,7 @@ const styles = StyleSheet.create({
   logoutText: {
     fontSize: 14,
   },
-  leaveButton: {
+  deleteAccountButton: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
@@ -1163,7 +1116,7 @@ const styles = StyleSheet.create({
     height: 50,
     borderRadius: 14,
   },
-  leaveText: {
+  deleteAccountText: {
     color: "#ffffff",
     fontSize: 14,
   },
