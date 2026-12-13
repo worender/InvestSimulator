@@ -24,25 +24,22 @@ import { roundMoney } from "../currency";
 import type { PortfolioPillarKey } from "../portfolio/types";
 import { applyTradePricing } from "../pricing";
 import { MAX_CUSTOM_ACCENTS, normalizeHexColor } from "../settings/color";
-import {
-  calculateFinancingCost,
-  getFinancingRate,
-} from "../trading/financing";
+import { calculateFinancingCost, getFinancingRate } from "../trading/financing";
 import { calculateCapitalGainsTax } from "../trading/tax";
 import {
   normalizeAndValidateSymbol,
   validateAvatarUrl,
+  validateBoolean,
   validateCurrencyCode,
   validateDate,
   validateIconWallet,
-  validateNumberReal,
   validateId,
+  validateNumberPositiveInteger,
+  validateNumberReal,
   validateUserId,
   validateUserName,
   validateWalletId,
   validateWalletName,
-  validateBoolean,
-  validateNumberPositiveInteger,
 } from "./checkSecurityParam";
 import { acquireDbLock } from "./dbLock";
 import {
@@ -700,12 +697,7 @@ async function migrateDatabase(database: SQLite.SQLiteDatabase): Promise<void> {
     "reserved_amount",
     "REAL NOT NULL DEFAULT 0",
   );
-  await ensureColumn(
-    database,
-    "orders",
-    "leverage",
-    "REAL NOT NULL DEFAULT 1",
-  );
+  await ensureColumn(database, "orders", "leverage", "REAL NOT NULL DEFAULT 1");
 }
 
 async function ensureDefaultWallet(
@@ -1939,9 +1931,7 @@ export async function createPosition(
   }
 
   const leverage =
-    data.leverage !== undefined
-      ? validateNumberReal(data.leverage)
-      : 1;
+    data.leverage !== undefined ? validateNumberReal(data.leverage) : 1;
 
   if (leverage < 1 || leverage > 100) {
     throw new Error("Nieprawidłowa dźwignia finansowa");
@@ -2087,8 +2077,7 @@ function calculateSaleSettlement(
       position.remaining_quantity,
       quantityToSell,
     );
-    const positionLeverage =
-      position.leverage > 0 ? position.leverage : 1;
+    const positionLeverage = position.leverage > 0 ? position.leverage : 1;
     const positionBuyPrice =
       position.buy_price_wallet && position.buy_price_wallet > 0
         ? position.buy_price_wallet
@@ -2098,15 +2087,12 @@ function calculateSaleSettlement(
     const borrowed = Math.max(0, notional - margin);
     const lotFinancing = calculateFinancingCost(
       borrowed,
-      getFinancingRate(
-        position.category_kind as PortfolioPillarKey | null,
-      ),
+      getFinancingRate(position.category_kind as PortfolioPillarKey | null),
       position.opened_at,
       createdAt,
     );
     const profit =
-      (sellUnitValue - positionBuyPrice) * soldFromPosition -
-      lotFinancing;
+      (sellUnitValue - positionBuyPrice) * soldFromPosition - lotFinancing;
 
     financingCost += lotFinancing;
     realizedProfit += profit;
@@ -2129,8 +2115,7 @@ function calculateSaleSettlement(
 }
 
 /**
- * Szacuje wpływ i podatek tą samą metodą FIFO co `createTransaction`,
- * bez zmieniania pozycji, salda ani historii.
+ * Szacuje wpływ i podatek tą samą metodą co `createTransaction`,
  */
 export async function estimateSaleSettlement(
   input: SaleEstimateInput,
@@ -2201,12 +2186,6 @@ export async function estimateSaleSettlement(
     accountCredit: settlement.accountCredit,
     tax: settlement.tax,
   };
-}
-
-export async function estimateSaleTax(
-  input: SaleEstimateInput,
-): Promise<number> {
-  return (await estimateSaleSettlement(input)).tax;
 }
 
 /**
@@ -2320,10 +2299,7 @@ export async function createTransaction(
           "Dla transakcji kupna wymagany jest identyfikator kategorii",
         );
       }
-      categoryId = validateId(
-        input.category_id,
-        "identyfikator kategorii",
-      );
+      categoryId = validateId(input.category_id, "identyfikator kategorii");
 
       const category = await database.getFirstAsync<AssetCategory>(
         `SELECT id, name, wallet_id
@@ -2407,7 +2383,9 @@ export async function createTransaction(
         );
       }
 
-      console.log(`Sprzedaż ${quantity} ${symbol} z portfela ${input.id_wallet}: zysk ${settlement.realizedProfit.toFixed(2)}, podatek ${tax.toFixed(2)}`);
+      console.log(
+        `Sprzedaż ${quantity} ${symbol} z portfela ${input.id_wallet}: zysk ${settlement.realizedProfit.toFixed(2)}, podatek ${tax.toFixed(2)}`,
+      );
 
       await database.runAsync(
         `UPDATE wallet
@@ -2600,7 +2578,7 @@ export async function createDailySnapshots(
  * @throws Gdy identyfikator jest niepoprawny.
  */
 export async function getFavoriteAssets(
-  userId: number
+  userId: number,
 ): Promise<FavoriteAsset[]> {
   validateUserId(userId);
 
@@ -2610,7 +2588,6 @@ export async function getFavoriteAssets(
     `SELECT * FROM favorite_assets WHERE user_id = ? ORDER BY id ASC`,
     userId,
   );
-  
 }
 
 /**
@@ -2623,7 +2600,7 @@ export async function getFavoriteAssets(
  */
 export async function getFavoriteAsset(
   userId: number,
-  symbol: string
+  symbol: string,
 ): Promise<FavoriteAsset | null> {
   validateUserId(userId);
   const normalizedSymbol = normalizeAndValidateSymbol(symbol);
@@ -2634,7 +2611,7 @@ export async function getFavoriteAsset(
     (await database.getFirstAsync<FavoriteAsset>(
       `SELECT * FROM favorite_assets WHERE user_id = ? AND symbol = ?`,
       userId,
-      normalizedSymbol
+      normalizedSymbol,
     )) ?? null
   );
 }
@@ -2654,7 +2631,7 @@ export async function getFavoriteAsset(
 export async function addFavoriteAsset(
   userId: number,
   symbol: string,
-  favorite?: number
+  favorite?: number,
 ): Promise<FavoriteAsset> {
   validateUserId(userId);
   const normalizedSymbol = normalizeAndValidateSymbol(symbol);
@@ -2670,12 +2647,12 @@ export async function addFavoriteAsset(
     userId,
     normalizedSymbol,
     counter,
-    favorite === undefined ? 0 : favorite
+    favorite === undefined ? 0 : favorite,
   );
 
   const favoriteAsset = await database.getFirstAsync<FavoriteAsset>(
     `SELECT * FROM favorite_assets WHERE id = ?`,
-    result.lastInsertRowId
+    result.lastInsertRowId,
   );
 
   if (!favoriteAsset) {
@@ -2694,7 +2671,7 @@ export async function addFavoriteAsset(
  */
 export async function removeFavoriteAsset(
   userId: number,
-  symbol: string
+  symbol: string,
 ): Promise<void> {
   validateUserId(userId);
   const normalizedSymbol = normalizeAndValidateSymbol(symbol);
@@ -2704,7 +2681,7 @@ export async function removeFavoriteAsset(
   await database.runAsync(
     `DELETE FROM favorite_assets WHERE user_id = ? AND symbol = ?`,
     userId,
-    normalizedSymbol
+    normalizedSymbol,
   );
 }
 
@@ -2721,15 +2698,13 @@ export async function updateFavoriteAsset(
 ): Promise<void> {
   validateUserId(userId);
   const normalizedSymbol = normalizeAndValidateSymbol(symbol);
-  
 
   const database = await getReadyDatabase();
 
   const existingAsset = await getFavoriteAssets(userId);
 
-
   const currentAsset = existingAsset.find(
-    (asset) => asset.symbol === normalizedSymbol
+    (asset) => asset.symbol === normalizedSymbol,
   );
 
   if (!currentAsset) {
@@ -2740,7 +2715,7 @@ export async function updateFavoriteAsset(
     `UPDATE favorite_assets SET favorite = ? WHERE user_id = ? AND symbol = ?`,
     currentAsset.favorite === 1 ? 0 : 1,
     userId,
-    normalizedSymbol
+    normalizedSymbol,
   );
 }
 
@@ -2757,7 +2732,7 @@ export async function updateFavoriteAsset(
  */
 export async function addCounterToFavoriteAsset(
   userId: number,
-  symbol: string
+  symbol: string,
 ): Promise<void> {
   validateUserId(userId);
   const normalizedSymbol = normalizeAndValidateSymbol(symbol);
@@ -2766,9 +2741,8 @@ export async function addCounterToFavoriteAsset(
 
   const existingAsset = await getFavoriteAssets(userId);
   const assetExists = existingAsset.some(
-    (asset) => asset.symbol === normalizedSymbol
+    (asset) => asset.symbol === normalizedSymbol,
   );
-
 
   if (!assetExists) {
     await addFavoriteAsset(userId, normalizedSymbol, 0);
@@ -2782,7 +2756,7 @@ export async function addCounterToFavoriteAsset(
   await database.runAsync(
     `UPDATE favorite_assets SET counter = counter + 1 WHERE user_id = ? AND symbol = ?`,
     userId,
-    normalizedSymbol
+    normalizedSymbol,
   );
 }
 
@@ -2824,7 +2798,7 @@ export async function getTopFavoriteAssets(
  */
 export async function getWatchlistAssets(
   userId: number,
-  limit = 10
+  limit = 10,
 ): Promise<FavoriteAsset[]> {
   validateUserId(userId);
   validateNumberPositiveInteger(limit);
@@ -2838,7 +2812,7 @@ export async function getWatchlistAssets(
      ORDER BY favorite DESC, counter DESC, id DESC
      LIMIT ?`,
     userId,
-    limit
+    limit,
   );
 }
 
@@ -2872,7 +2846,6 @@ export async function clearLocalDatabase(): Promise<void> {
     await database.runAsync("DELETE FROM settings");
     await database.runAsync("DELETE FROM custom_accent_colors");
     await database.runAsync("DELETE FROM users");
-    
   });
 }
 
@@ -3039,10 +3012,7 @@ export async function getApiCache<T>(
   const row = await database.getFirstAsync<{
     payload: string;
     fetched_at: number;
-  }>(
-    "SELECT payload, fetched_at FROM api_cache WHERE cache_key = ?",
-    cacheKey,
-  );
+  }>("SELECT payload, fetched_at FROM api_cache WHERE cache_key = ?", cacheKey);
 
   if (!row) return null;
 
@@ -3055,7 +3025,9 @@ export async function getApiCache<T>(
       "DELETE FROM api_cache WHERE cache_key = ?",
       cacheKey,
     );
-    throw new Error(`Nie można odczytać uszkodzonych danych cache: ${cacheKey}`);
+    throw new Error(
+      `Nie można odczytać uszkodzonych danych cache: ${cacheKey}`,
+    );
   }
 
   if (!isValid(data)) {
@@ -3071,7 +3043,6 @@ export async function getApiCache<T>(
     fetchedAt: row.fetched_at,
   };
 }
-
 
 /**
  * Typ wartości, które mogą być użyte w parametrach cache API.
@@ -3115,7 +3086,9 @@ export async function setApiCache<T>(
   isValid: ApiCacheValidator<T>,
 ): Promise<number> {
   if (!isValid(data)) {
-    throw new Error(`Dane API nie przeszły walidacji przed zapisem: ${cacheKey}`);
+    throw new Error(
+      `Dane API nie przeszły walidacji przed zapisem: ${cacheKey}`,
+    );
   }
 
   const payload = JSON.stringify(data);
