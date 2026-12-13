@@ -7,6 +7,7 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { Pressable, StyleSheet, View } from "react-native";
 import type { CustomAccentColor } from "../../database/database";
+import { hapticSelection } from "../../haptics";
 import { MAX_CUSTOM_ACCENTS } from "../../settings/color";
 import {
   ACCENT_PRESETS,
@@ -57,7 +58,10 @@ export function AccentColorPicker({
         return (
           <Pressable
             key={preset.key}
-            onPress={() => onChange(preset.key)}
+            onPress={() => {
+              hapticSelection();
+              onChange(preset.key);
+            }}
             accessibilityRole="button"
             accessibilityLabel={`Kolor akcentu: ${preset.label}`}
             accessibilityState={{ selected }}
@@ -92,7 +96,10 @@ export function AccentColorPicker({
         return (
           <View key={custom.id} style={styles.customItem}>
             <Pressable
-              onPress={() => onChange(custom.color)}
+              onPress={() => {
+                hapticSelection();
+                onChange(custom.color);
+              }}
               accessibilityRole="button"
               accessibilityLabel={`Własny kolor akcentu: ${custom.color}`}
               accessibilityState={{ selected }}

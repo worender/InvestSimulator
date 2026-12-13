@@ -1,3 +1,10 @@
+/**
+ * Kategorie rynkowe instrumentów (akcje, ETF, obligacje, CFD, krypto): ustalanie
+ * kategorii instrumentu, opisy z poziomem ryzyka i szablony sekcji panelu
+ * szczegółów rynkowych (jakie pola danych finansowych pokazać dla danej kategorii).
+ *
+ * @module src/instrumentCategories
+ */
 import type { StockFinancialData } from "./api/marketService";
 import { isTreasuryBond } from "./bonds";
 import type { AssetCategoryKey } from "./portfolio/types";
@@ -14,6 +21,7 @@ export type InstrumentMarketCategory =
   | "cfd"
   | "crypto";
 
+/** Kategoria w filtrach wyszukiwarki i listach rynku (zapis wielkimi literami). */
 export type InstrumentFilterCategory =
   | "STOCKS"
   | "BONDS"
@@ -21,7 +29,10 @@ export type InstrumentFilterCategory =
   | "CRYPTO"
   | "ETF";
 
-// Sposób formatowania pojedynczego pola danych rynkowych
+/**
+ * Sposób formatowania pola danych rynkowych: kwota w walucie, zmiana (ze znakiem),
+ * zmiana procentowa, procent, wskaźnik, liczba, data albo podział akcji (np. 2:1).
+ */
 export type MarketDetailFormat =
   | "currency"
   | "change"
@@ -32,23 +43,31 @@ export type MarketDetailFormat =
   | "date"
   | "split";
 
-// Pojedyncze pole panelu szczegółów rynkowych
+/** Pojedyncze pole panelu szczegółów rynkowych. */
 export interface MarketDetailField {
+  /** Pole danych finansowych instrumentu. */
   key: keyof StockFinancialData;
+  /** Etykieta wyświetlana przy wartości. */
   label: string;
   format: MarketDetailFormat;
-  // Pola takie jak cena czy zmiana mogą legalnie mieć wartość 0
+  /**
+   * Czy wartość 0 oznacza brak danych (pole jest wtedy ukrywane). Bez tej flagi:
+   * tak dla wszystkich pól poza ceną i zmianami (`change`, `changePercent`),
+   * które mogą legalnie wynosić 0. Stopy zwrotu ustawiają `false` jawnie.
+   */
   zeroIsMissing?: boolean;
 }
 
-// Sekcja panelu szczegółów rynkowych z listą pól
+/** Sekcja panelu szczegółów rynkowych z listą pól. */
 export interface MarketDetailSection {
+  /** Identyfikator sekcji. */
   key: string;
+  /** Nagłówek sekcji. */
   label: string;
   fields: MarketDetailField[];
 }
 
-// Nazwy kategorii
+/** Nazwy kategorii rynkowych wyświetlane użytkownikowi. */
 export const MARKET_CATEGORY_LABELS: Record<InstrumentMarketCategory, string> =
   {
     stocks: "Akcje",
@@ -58,21 +77,23 @@ export const MARKET_CATEGORY_LABELS: Record<InstrumentMarketCategory, string> =
     crypto: "Krypto",
   };
 
-// Poziom ryzyka
+/** Poziom ryzyka kategorii instrumentów (do opisu w karcie instrumentu). */
 export type InstrumentRiskLevel =
   | "Niski"
   | "Umiarkowany"
   | "Wysoki"
   | "Bardzo wysoki";
 
-// Opis i charakterystyka instrumentu
+/** Opis i charakterystyka kategorii instrumentów. */
 export interface MarketInstrumentInfo {
+  /** Krótki opis kategorii. */
   description: string;
   riskLevel: InstrumentRiskLevel;
+  /** Charakterystyka klasy aktywów (jak działa, od czego zależy cena). */
   assetClassInfo: string;
 }
 
-// Domyślne informacje o instrumencie dla każdej kategorii rynkowej
+/** Domyślne opisy instrumentów dla każdej kategorii rynkowej. */
 export const MARKET_INSTRUMENT_INFO: Record<
   InstrumentMarketCategory,
   MarketInstrumentInfo
@@ -114,6 +135,7 @@ export const MARKET_INSTRUMENT_INFO: Record<
   },
 };
 
+/** Pola sekcji „Dane rynkowe” (cena, zmiana, wolumen, zakresy cen). */
 const MARKET_FIELDS: MarketDetailField[] = [
   { key: "price", label: "Cena", format: "currency", zeroIsMissing: false },
   { key: "change", label: "Zmiana", format: "change", zeroIsMissing: false },
@@ -127,6 +149,7 @@ const MARKET_FIELDS: MarketDetailField[] = [
   { key: "averageVolume", label: "Wolumen średni 10d", format: "number" },
 ];
 
+/** Pola sekcji wskaźników wyceny (P/E, P/B, marże). */
 const VALUATION_FIELDS: MarketDetailField[] = [
   { key: "trailingPE", label: "P/E (trailing)", format: "ratio" },
   { key: "forwardPE", label: "P/E (forward)", format: "ratio" },
@@ -137,6 +160,7 @@ const VALUATION_FIELDS: MarketDetailField[] = [
   { key: "profitMargins", label: "Marża zysku", format: "percent" },
 ];
 
+/** Pola sekcji dywidend. */
 const DIVIDEND_FIELDS: MarketDetailField[] = [
   { key: "dividendYield", label: "Stopa dywidendy", format: "percent" },
   { key: "dividendRate", label: "Kwota dywidendy", format: "currency" },
@@ -149,6 +173,7 @@ const DIVIDEND_FIELDS: MarketDetailField[] = [
   },
 ];
 
+/** Pola sekcji „Wycena i akcje” (kapitalizacja, liczba akcji, wartość księgowa, beta). */
 const SHARES_FIELDS: MarketDetailField[] = [
   { key: "marketCap", label: "Kapitalizacja rynkowa", format: "currency" },
   { key: "sharesOutstanding", label: "Liczba akcji", format: "number" },
@@ -157,6 +182,7 @@ const SHARES_FIELDS: MarketDetailField[] = [
   { key: "beta", label: "Beta", format: "ratio" },
 ];
 
+/** Pola sekcji wyników historycznych (stopy zwrotu). */
 const PERFORMANCE_FIELDS: MarketDetailField[] = [
   {
     key: "performance1Y",
@@ -202,6 +228,7 @@ const PERFORMANCE_FIELDS: MarketDetailField[] = [
   },
 ];
 
+/** Pola sekcji „Dane dodatkowe” (wartość przedsiębiorstwa, krótka sprzedaż, ostatni split). */
 const ADDITIONAL_FIELDS: MarketDetailField[] = [
   {
     key: "enterpriseValue",
@@ -223,7 +250,7 @@ const ADDITIONAL_FIELDS: MarketDetailField[] = [
   { key: "lastSplitFactor", label: "Ostatni split", format: "split" },
 ];
 
-// Jawne szablony sekcji dla każdej kategorii
+/** Sekcje panelu szczegółów rynkowych dla każdej kategorii. */
 const MARKET_DETAIL_TEMPLATES: Record<
   InstrumentMarketCategory,
   MarketDetailSection[]
@@ -327,9 +354,10 @@ const MARKET_DETAIL_TEMPLATES: Record<
 };
 
 /**
- * Zwraca szablon sekcji danych rynkowych dla wybranej kategorii instrumentu
- * @param category
- * @returns
+ * Zwraca szablon sekcji danych rynkowych dla wybranej kategorii instrumentu.
+ *
+ * @param category Kategoria instrumentu (domyślnie akcje).
+ * @returns Sekcje z polami do wyświetlenia; nieznana kategoria → szablon akcji.
  */
 export function getMarketDetailTemplate(
   category: InstrumentMarketCategory = "stocks",
@@ -337,6 +365,13 @@ export function getMarketDetailTemplate(
   return MARKET_DETAIL_TEMPLATES[category] ?? MARKET_DETAIL_TEMPLATES.stocks;
 }
 
+/**
+ * Czy instrument jest kryptowalutą (giełda `CCC`/`CRYPTO` albo symbol `…-USD`).
+ *
+ * @param symbol Symbol.
+ * @param exchange Kod giełdy.
+ * @returns `true` dla krypto.
+ */
 function isCryptoInstrument(symbol: string, exchange: string): boolean {
   const normalizedExchange = exchange.toUpperCase();
   if (normalizedExchange === "CCC" || normalizedExchange === "CRYPTO") {
@@ -345,6 +380,14 @@ function isCryptoInstrument(symbol: string, exchange: string): boolean {
   return /-USD$/i.test(symbol);
 }
 
+/**
+ * Czy instrument jest handlowany jako CFD: indeks (`^…`), kontrakt (`…=F`),
+ * para walutowa (`…=X`) albo giełda indeksów, surowców lub walut.
+ *
+ * @param symbol Symbol.
+ * @param exchange Kod giełdy.
+ * @returns `true` dla CFD.
+ */
 function isCfdInstrument(symbol: string, exchange: string): boolean {
   const normalizedExchange = exchange.toUpperCase();
   if (["INDEX", "COMEX", "NYMEX", "FOREX"].includes(normalizedExchange)) {
@@ -354,9 +397,13 @@ function isCfdInstrument(symbol: string, exchange: string): boolean {
 }
 
 /**
- * Ustala kategorię instrumentu na podstawie kategorii portfela, symbolu lub giełdy
- * @param input
- * @returns
+ * Ustala kategorię instrumentu. Najpierw z jawnej kategorii (portfela lub
+ * filtra; `cfd_crypto` rozstrzyga symbol), a bez niej z symbolu i giełdy:
+ * obligacja skarbowa → krypto (`-USD`, giełda `CCC`) → CFD (`^`, `=F`, `=X`,
+ * indeksy, surowce, waluty) → akcje.
+ *
+ * @param input Kategoria, symbol i giełda — wszystkie opcjonalne.
+ * @returns Kategoria rynkowa.
  */
 export function resolveMarketCategory(input: {
   category?:

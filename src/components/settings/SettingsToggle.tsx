@@ -12,6 +12,7 @@ import Reanimated, {
   useSharedValue,
   withTiming,
 } from "react-native-reanimated";
+import { hapticSelection } from "../../haptics";
 import { useTheme } from "../../theme";
 
 /**
@@ -60,7 +61,10 @@ export function SettingsToggle({
       accessibilityLabel={accessibilityLabel}
       accessibilityState={{ checked: value, disabled }}
       disabled={disabled}
-      onPress={() => onChange(!value)}
+      onPress={() => {
+        hapticSelection();
+        onChange(!value);
+      }}
       hitSlop={8}
       style={styles.hitArea}
     >

@@ -9,6 +9,7 @@ import { BlurView } from "expo-blur";
 import { Modal, Pressable, StyleSheet, Text, View } from "react-native";
 import type { TradeInstrument } from "../portfolio/types";
 import { useDisplayCurrency } from "../displayCurrency";
+import { hapticLight } from "../haptics";
 import { NotificationHost } from "../notifications";
 import { useTheme } from "../theme";
 
@@ -75,7 +76,10 @@ export function MarketClosedNoticeModal({
           tint={isDark ? "dark" : "light"}
           style={StyleSheet.absoluteFill}
         />
-        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
+        <Pressable
+          style={StyleSheet.absoluteFill}
+          onPress={onClose}
+        />
 
         <View
           style={[
@@ -184,7 +188,10 @@ export function MarketClosedNoticeModal({
           {/* Przyciski akcji */}
           <View style={styles.actionsCol}>
             <Pressable
-              onPress={onConfirmPendingOrder}
+              onPress={() => {
+                hapticLight();
+                onConfirmPendingOrder();
+              }}
               style={({ pressed }) => [
                 styles.confirmBtn,
                 { backgroundColor: colors.accent, opacity: pressed ? 0.8 : 1 },

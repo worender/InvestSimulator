@@ -18,6 +18,7 @@ import Reanimated, {
   useSharedValue,
   withTiming,
 } from "react-native-reanimated";
+import { hapticSelection } from "../../haptics";
 import { useTheme } from "../../theme";
 
 /**
@@ -86,6 +87,7 @@ export function ChoiceSlider<T extends string>({
     (next: number) => {
       if (next === activeIndex.current) return;
       activeIndex.current = next;
+      hapticSelection();
       // eslint-disable-next-line react-hooks/immutability
       position.value = withTiming(next, {
         duration: 150,
