@@ -70,6 +70,7 @@ import {
 import { useInstrumentQuote } from "../quotes";
 import { useTheme } from "../theme";
 import { DEFAULT_LEVERAGE, getMaxLeverage } from "../trading/leverage";
+import { getLiquidationPrice } from "../trading/liquidation";
 import { reconcileSelectedSalePosition } from "../trading/positionSelection";
 import {
   calculateFinancingCost,
@@ -1367,56 +1368,93 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
                   <Text style={[styles.modalText, { color: colors.textMuted }]}>
                     Sprzedaż dotyczy wyłącznie wybranej partii {instrument.symbol}.
                   </Text>
-                  {salePositions.map((position) => (
-                    <Pressable
-                      key={position.id}
-                      onPress={() => {
-                        setSelectedSalePosition(position);
-                        setTradeModal(null);
-                      }}
-                      accessibilityRole="button"
-                      style={[
-                        styles.positionOption,
-                        {
-                          backgroundColor: colors.surfaceMuted,
-                          borderColor:
-                            activeSelectedSalePosition?.id === position.id
-                              ? colors.accent
-                              : colors.borderGlass,
-                        },
-                      ]}
-                    >
-                      <View style={styles.positionOptionText}>
-                        <Text
-                          style={[
-                            styles.positionOptionTitle,
-                            { color: colors.text },
-                          ]}
-                        >
-                          {position.name ?? position.symbol}
-                        </Text>
-                        <Text
-                          style={[
-                            styles.positionOptionDetail,
-                            { color: colors.textMuted },
-                          ]}
-                        >
-                          {position.remaining_quantity} szt. ·{" "}
-                          {position.leverage}:1 · zakup{" "}
-                          {new Date(position.opened_at).toLocaleDateString(
-                            "pl-PL",
-                          )}
-                        </Text>
-                      </View>
-                      {activeSelectedSalePosition?.id === position.id ? (
-                        <Ionicons
-                          name="checkmark-circle"
-                          size={20}
-                          color={colors.accent}
-                        />
-                      ) : null}
-                    </Pressable>
-                  ))}
+                  {salePositions.map((position) => {
+                    const positionCurrency =
+                      position.currency?.trim().toUpperCase() ||
+                      instrumentCurrency;
+                    const purchaseValue =
+                      position.remaining_quantity *
+                      (position.buy_price_wallet && position.buy_price_wallet > 0
+                        ? position.buy_price_wallet
+                        : position.buy_price * fxRate);
+                    const liquidationPrice = getLiquidationPrice(
+                      position.buy_price,
+                      position.leverage,
+                    );
+
+                    return (
+                      <Pressable
+                        key={position.id}
+                        onPress={() => {
+                          setSelectedSalePosition(position);
+                          setTradeModal(null);
+                        }}
+                        accessibilityRole="button"
+                        style={[
+                          styles.positionOption,
+                          {
+                            backgroundColor: colors.surfaceMuted,
+                            borderColor:
+                              activeSelectedSalePosition?.id === position.id
+                                ? colors.accent
+                                : colors.borderGlass,
+                          },
+                        ]}
+                      >
+                        <View style={styles.positionOptionText}>
+                          <Text
+                            style={[
+                              styles.positionOptionTitle,
+                              { color: colors.text },
+                            ]}
+                          >
+                            {position.name ?? position.symbol}
+                          </Text>
+                          <Text
+                            style={[
+                              styles.positionOptionDetail,
+                              { color: colors.textMuted },
+                            ]}
+                          >
+                            {position.remaining_quantity} szt. ·{" "}
+                            {position.leverage}:1 · zakup{" "}
+                            {new Date(position.opened_at).toLocaleDateString(
+                              "pl-PL",
+                            )}
+                          </Text>
+                          <Text
+                            style={[
+                              styles.positionOptionValue,
+                              { color: colors.textMuted },
+                            ]}
+                          >
+                            Wartość zakupu:{" "}
+                            {formatDisplayMoney(purchaseValue, portfolioCurrency)}
+                          </Text>
+                          <Text
+                            style={[
+                              styles.positionOptionValue,
+                              { color: colors.textMuted },
+                            ]}
+                          >
+                            {liquidationPrice > 0
+                              ? `Likwidacja przy: ${formatDisplayMoney(
+                                  liquidationPrice,
+                                  positionCurrency,
+                                )}`
+                              : "Brak ceny likwidacji"}
+                          </Text>
+                        </View>
+                        {activeSelectedSalePosition?.id === position.id ? (
+                          <Ionicons
+                            name="checkmark-circle"
+                            size={20}
+                            color={colors.accent}
+                          />
+                        ) : null}
+                      </Pressable>
+                    );
+                  })}
                   <View style={styles.modalActions}>
                     <Pressable
                       onPress={() => setTradeModal(null)}
@@ -1517,24 +1555,6 @@ export function TradePanel({ instrument, ownedQuantity }: TradePanelProps) {
                           style={[styles.summaryVal, { color: colors.text }]}
                         >
                           {pillar.title}
-                        </Text>
-                      </View>
-                    ) : null}
-                    {orderDraft?.position ? (
-                      <View style={styles.summaryMetaColumn}>
-                        <Text
-                          style={[
-                            styles.summaryKey,
-                            { color: colors.textMuted },
-                          ]}
-                        >
-                          POZYCJA DO ZAMKNIĘCIA
-                        </Text>
-                        <Text
-                          style={[styles.summaryVal, { color: colors.text }]}
-                        >
-                          #{orderDraft.position.id} ·{" "}
-                          {orderDraft.position.leverage}:1
                         </Text>
                       </View>
                     ) : null}
@@ -2100,6 +2120,11 @@ const styles = StyleSheet.create({
     fontSize: 11,
     lineHeight: 16,
     marginTop: 4,
+  },
+  positionOptionValue: {
+    fontSize: 11,
+    lineHeight: 16,
+    marginTop: 2,
   },
   summaryLabel: {
     fontSize: 10,
