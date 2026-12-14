@@ -50,8 +50,6 @@ import { Section } from "../../components/Section";
 import { Skeleton } from "../../components/Skeleton";
 import { isTreasuryBond } from "../../bonds";
 import { StockCandleChart } from "../../components/StockCandleChart";
-import { TradePanel } from "../../components/TradePanel";
-import { useTradeInstrument } from "../../components/useTradeInstrument";
 import { resolveCurrency } from "../../currency";
 import { addCounterToFavoriteAsset, getWatchlistAssets } from "../../database/database";
 import { hapticSelection } from "../../haptics";
@@ -882,8 +880,8 @@ export default function MarketScreen() {
 }
 
 /**
- * Prawy panel na desktopie: wykres, panel kupna/sprzedaży i szczegóły finansowe
- * wybranego instrumentu (na mobile to samo jest w modalu).
+ * Prawy panel na desktopie: wykres i szczegóły finansowe wybranego instrumentu
+ * (na mobile to samo jest w modalu).
  *
  * @param props Właściwości panelu.
  * @param props.instrument Wybrany instrument (z walutą).
@@ -906,15 +904,6 @@ function InstrumentPanel({
 
   const isBond = isTreasuryBond(instrument.symbol, instrument.exchange);
 
-  const { tradeInstrument, ownedQuantity } = useTradeInstrument({
-    symbol: instrument.symbol,
-    name: instrument.name.toUpperCase(),
-    exchange: instrument.exchange,
-    currency: financialData?.currency ?? instrument.currency,
-    marketCategory,
-    financialData,
-  });
-
   return (
     <ScrollView
       style={styles.detailPanel}
@@ -929,13 +918,6 @@ function InstrumentPanel({
           exchange={instrument.exchange}
         />
       )}
-      <View style={styles.tradeSection}>
-        <TradePanel
-          key={`${instrument.symbol}_${instrument.exchange}`}
-          instrument={tradeInstrument}
-          ownedQuantity={ownedQuantity}
-        />
-      </View>
       <InstrumentDetails
         financialData={financialData}
         loading={loading}
@@ -953,12 +935,6 @@ const styles = StyleSheet.create({
   listPanel: { flexGrow: 0, borderRightWidth: 1 },
   stockRowDesktop: { paddingHorizontal: 10, borderRadius: 8 },
   detailPanel: { flex: 1 },
-  tradeSection: {
-    width: "100%",
-    maxWidth: 560,
-    alignSelf: "center",
-    marginTop: 16,
-  },
   detailContent: {
     width: "100%",
     maxWidth: 1000,
