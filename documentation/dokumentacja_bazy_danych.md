@@ -1,7 +1,4 @@
 # Baza danych
-
-> [← Powrót do README](../README.md#23-sqlite3) · [Architektura (Baza danych)](architektura.md#baza-danych) · [Studium przypadków (Ewolucja bazy)](studium_przypadkow_invest_simulator.md#faza-3-ewolucja-bazy-danych) · [Dynamiczna analiza](dynamiczna_analiza_oprogramowania.md)
-
 ## Wykorzystana technologia
 
 ### SQLite
