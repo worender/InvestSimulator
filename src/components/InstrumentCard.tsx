@@ -32,11 +32,7 @@ import Reanimated, {
   withTiming,
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import {
-  getInstrumentQuote,
-  getStockQuoteDetails,
-  StockFinancialData,
-} from "../api/marketService";
+import { StockFinancialData } from "../api/marketService";
 import {
   InstrumentMarketCategory,
   MARKET_CATEGORY_LABELS,
@@ -51,9 +47,6 @@ import {
   updateFavoriteAsset,
 } from "../database/database";
 import { resolvePillarFromQuoteType } from "../portfolio/pillars";
-import { usePortfolios } from "../portfolio/PortfolioProvider";
-import { useInstrumentQuote } from "../quotes";
-import type { TradeInstrument } from "../portfolio/types";
 import { useTheme } from "../theme";
 import { useWebDialog, WebDialog, WebDialogIconButton } from "./web/WebDialog";
 import { CategorySelector } from "./CategorySelector";
@@ -64,6 +57,7 @@ import {
 } from "./InstrumentDetails";
 import { StockCandleChart } from "./StockCandleChart";
 import { TradePanel } from "./TradePanel";
+import { useTradeInstrument } from "./useTradeInstrument";
 import { getTreasuryBond } from "../bonds";
 
 /**
@@ -136,7 +130,6 @@ export function InstrumentCard({
   const { bottom } = useSafeAreaInsets();
   const isWebDialog = useWebDialog();
   const { height: windowHeight } = useWindowDimensions();
-  const { activePortfolio } = usePortfolios();
   const { activeAccount } = theme;
 
   // Blokuje gesty ekranu pod spodem
@@ -144,7 +137,6 @@ export function InstrumentCard({
 
   const [activeTab, setActiveTab] = useState<InstrumentCardTab>("instrument");
   const [financialRefreshKey, setFinancialRefreshKey] = useState(0);
-  const [isMarketOpen, setIsMarketOpen] = useState(false);
   const [isFavoriteState, setIsFavoriteState] = useState(false);
 
   const activeSymbol = instrument.stock || instrument.symbol;
@@ -159,7 +151,6 @@ export function InstrumentCard({
     activeExchange,
   );
   const marketCategory = instrument.marketCategory ?? quotePillar;
-  const pillarKey = marketCategory;
 
   const attachedFinancialData = propFinancialData ?? instrument.financialData;
 
@@ -179,75 +170,15 @@ export function InstrumentCard({
     financialRefreshKey,
   );
 
-  useEffect(() => {
-    let active = true;
-
-    getInstrumentQuote(activeSymbol, activeExchange).then((quote) => {
-      if (active) setIsMarketOpen(quote?.isOpen ?? false);
-    });
-
-    return () => {
-      active = false;
-    };
-  }, [activeExchange, activeSymbol]);
-
-  const liveQuote = useInstrumentQuote(activeSymbol, activeExchange);
-
-  useEffect(() => {
-    if (!activeSymbol) return;
-    void getStockQuoteDetails(activeSymbol, activeExchange);
-  }, [activeExchange, activeSymbol]);
-
-  const currentPrice =
-    liveQuote && liveQuote.price > 0
-      ? liveQuote.price
-      : (financialData?.price ?? 0);
-  const currentCurrency = liveQuote?.currency ?? activeCurrency;
-  const currentChangePercent =
-    liveQuote?.changePercent ?? financialData?.changePercent ?? 0;
-
-  const tradeInstrument = useMemo<TradeInstrument>(
-    () => ({
-      symbol: activeSymbol,
-      name: activeName,
-      exchange: activeExchange,
-      currency: currentCurrency,
-      price: currentPrice,
-      changePercent: currentChangePercent,
-      isMarketOpen,
-      categoryLabel: `${MARKET_CATEGORY_LABELS[marketCategory]} · ${activeExchange}`,
-      pillarKey,
-      quoteType: instrument.quoteType,
-      marketOpenTimeInfo: "Rynek jest obecnie zamknięty.",
-    }),
-    [
-      activeExchange,
-      activeName,
-      activeSymbol,
-      currentChangePercent,
-      currentCurrency,
-      currentPrice,
-      instrument.quoteType,
-      isMarketOpen,
-      marketCategory,
-      pillarKey,
-    ],
-  );
-
-  const ownedQuantity = useMemo(() => {
-    const symbol = activeSymbol.toUpperCase();
-    const alias = symbol.endsWith("-USD") ? symbol.slice(0, -4) : null;
-    return (
-      activePortfolio?.categories
-        .flatMap((category) => category.items)
-        .filter(
-          (item) =>
-            item.symbol.toUpperCase() === symbol ||
-            (alias !== null && item.symbol.toUpperCase() === alias),
-        )
-        .reduce((sum, item) => sum + item.ownedQuantity, 0) ?? 0
-    );
-  }, [activePortfolio, activeSymbol]);
+  const { tradeInstrument, ownedQuantity } = useTradeInstrument({
+    symbol: activeSymbol,
+    name: activeName,
+    exchange: activeExchange,
+    currency: activeCurrency,
+    marketCategory,
+    quoteType: instrument.quoteType,
+    financialData,
+  });
 
   const isFavorite = Boolean(activeAccount && activeSymbol && isFavoriteState);
 
