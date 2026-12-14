@@ -953,7 +953,12 @@ const styles = StyleSheet.create({
   listPanel: { flexGrow: 0, borderRightWidth: 1 },
   stockRowDesktop: { paddingHorizontal: 10, borderRadius: 8 },
   detailPanel: { flex: 1 },
-  tradeSection: { width: "100%", maxWidth: 520, marginTop: 16 },
+  tradeSection: {
+    width: "100%",
+    maxWidth: 560,
+    alignSelf: "center",
+    marginTop: 16,
+  },
   detailContent: {
     width: "100%",
     maxWidth: 1000,
