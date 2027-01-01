@@ -1,5 +1,7 @@
 # Dynamiczna analiza oprogramowania - InvestSimulator
 
+> [← Powrót do README](../README.md#5-dynamiczna-analiza-oprogramowania) · [Architektura (Testy)](architektura.md#testy-i-dokumentacja) · [Baza danych (Testy)](dokumentacja_bazy_danych.md#testy) · [Studium przypadków](studium_przypadkow_invest_simulator.md)
+
 Niniejszy dokument opisuje, w jaki sposób weryfikujemy działanie aplikacji **w trakcie jej rzeczywistego wykonywania**. Obejmuje to zarówno automatyczne testy jednostkowe, integracyjne, funkcjonalne i wydajnościowe, jak i sposoby diagnozowania błędów (debugowania) oraz zasady doboru wykorzystanych narzędzi. Wszystkie opisane poniżej mechanizmy i testy znajdują się bezpośrednio w repozytorium projektu i można je uruchomić za pomocą pojedynczych poleceń. Przedstawione wyniki pochodzą z rzeczywistych przebiegów wykonanych 12 grudnia 2026 roku.
 
 ## Spis treści
@@ -73,7 +75,7 @@ Zadaniem testu jednostkowego jest sprawdzenie **jednej, ściśle wydzielonej fun
 
 Przy pisaniu testów jednostkowych w projekcie kierujemy się czterema głównymi zasadami:
 
-- **Schemat Przygotuj–Wykonaj–Sprawdź** (_Arrange–Act–Assert_) - każdy test ma czytelną strukturę i weryfikuje jedną konkretną właściwość lub zachowanie programu.
+- **Schemat Przygotuj-Wykonaj-Sprawdź** (_Arrange-Act-Assert_) - każdy test ma czytelną strukturę i weryfikuje jedną konkretną właściwość lub zachowanie programu.
 - **Opisowe nazwy w języku polskim** - tytuły testów formułujemy tak, aby raport z ich wykonania czytało się jak czytelną specyfikację wymagań, na przykład: `odrzuca hasło krótsze niż 8 znaków`.
 - **Niezależność od kolejności wykonania** - testy nie mogą na siebie wpływać. Każdy przypadek startuje z czystym stanem, co zapewniamy poprzez tworzenie nowej bazy w pamięci, resetowanie modułów (`jest.resetModules`) oraz czyszczenie pamięci podręcznej.
 - **Powtarzalne (deterministyczne) dane** - zamiast bieżącego czasu systemowego czy losowych identyfikatorów używamy stałego zegara (`jest.spyOn(Date, "now")`) oraz przewidywalnych wartości, dzięki czemu test zawsze daje ten sam wynik.
@@ -181,7 +183,7 @@ Testy integracyjne zostały podzielone na cztery poziomy, które stopniowo łąc
 | -------------------------------- | ----------------------------------------------------- | ------------: | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Backend przez protokół HTTP      | `backend/__tests__/server.integration.test.js`        |            36 | Serwer Express uruchomiony na losowym porcie, mechanizm bezpieczeństwa CORS, parsowanie JSON, autoryzacja tokenem JWT, normalizacja symboli giełdowych, mapowanie odpowiedzi, pamięć podręczna z czasem wygasania oraz pobieranie newsów RSS |
 | Śledzenie żądań na backendzie    | `backend/__tests__/server.tracing.test.js`            |             3 | Generowanie logów diagnostycznych oraz nagłówków śledzących (opisane szerzej w rozdziale 6)                                                                                                                                                  |
-| Komunikacja aplikacja – backend  | `src/api/__tests__/marketService.integration.test.ts` |            10 | Moduł `marketService.ts` aplikacji wysyła prawdziwe żądania HTTP do serwera backendowego działającego w tym samym procesie testowym                                                                                                          |
+| Komunikacja aplikacja - backend  | `src/api/__tests__/marketService.integration.test.ts` |            10 | Moduł `marketService.ts` aplikacji wysyła prawdziwe żądania HTTP do serwera backendowego działającego w tym samym procesie testowym                                                                                                          |
 | Pełny przepływ realizacji zleceń | `src/database/__tests__/orders.integration.test.ts`   |             4 | Cała ścieżka: złożenie zlecenia, zapis w SQLite, zapytanie z `marketService` przez HTTP do backendu, realizacja transakcji i aktualizacja salda                                                                                              |
 | **Razem**                        |                                                       |        **53** |                                                                                                                                                                                                                                              |
 

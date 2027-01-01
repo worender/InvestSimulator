@@ -1,5 +1,7 @@
 # Architektura aplikacji
 
+> [← Powrót do README](../README.md) · [Baza danych](dokumentacja_bazy_danych.md) · [API Yahoo Finance](dokumentacja_api_yahoo_finance.md) · [Logowanie](dokumentacja_logowania.md) · [Dynamiczna analiza](dynamiczna_analiza_oprogramowania.md) · [Studium przypadków](studium_przypadkow_invest_simulator.md) · [TypeDoc](../docs/index.html)
+
 Dokument opisuje, z jakich części składa się InvestSimulator, jak przepływają
 między nimi dane i gdzie szukać kodu. Szczegóły funkcji i typów są w
 dokumentacji technicznej generowanej przez TypeDoc (`npm run docs`, wynik w
@@ -185,4 +187,4 @@ zamknięte w kilku miejscach:
 
 > Logowanie backendu (`backend/logger.js`), podział testów na projekty Jest
 > oraz testy funkcjonalne w przeglądarce (`tests/`) dochodzą w PR #123 —
-> opisuje je dokument `dynamiczna_analiza_oprogramowania.md` z tego PR.
+> opisuje je dokument [dynamiczna_analiza_oprogramowania.md](dynamiczna_analiza_oprogramowania.md) z tego PR.
